@@ -158,7 +158,7 @@ pub fn schemas() -> Value {
         tool("terminal_lire", "Lit le texte affiché dans le terminal Konsole actif de l'utilisateur (erreurs, résultats).", json!({"lignes": {"type": "integer"}}), &[]),
         tool("terminal_ecrire", "Écrit du texte dans le terminal Konsole actif ; entree=true le valide comme une commande.",
              json!({"texte": s("texte"), "entree": {"type": "boolean"}}), &["texte"]),
-        tool("mails", "Liste les derniers mails (non lus par défaut) : numéro, expéditeur, objet, date. Ne les marque pas comme lus.",
+        tool("mails", "Liste les derniers mails (non lus par défaut) : numéro, expéditeur, objet, date. Ne les marque pas comme lus. Sans compte relié, lit Vivaldi Mail sur place (7 derniers jours, lecture seule).",
              json!({"non_lus": {"type": "boolean"}, "nombre": {"type": "integer"}, "compte": s("nom ou adresse du compte (optionnel)")}), &[]),
         tool("mail_lire", "Lit un mail par son numéro (donné par l'outil mails).", json!({"numero": {"type": "integer"}, "compte": s("compte (optionnel)")}), &["numero"]),
         tool("mail_envoyer", "Envoie un mail, avec pièces jointes facultatives. Le texte complet et les fichiers joints sont montrés à l'utilisateur qui valide avant l'envoi.",
@@ -439,6 +439,18 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
                 Ok("Refusé par l'utilisateur.".into())
             }
         }
+        // Aucun compte relié mais Vivaldi Mail utilisé : ses mails, lus sur place (lecture seule).
+        "mails" if cfg.mail.is_empty() && crate::vivaldi::disponible() => {
+            let non_lus = a.get("non_lus").and_then(Value::as_bool).unwrap_or(true);
+            let n = a.get("nombre").and_then(Value::as_u64).unwrap_or(10) as usize;
+            let l = crate::vivaldi::liste(7, non_lus, n);
+            Ok(if l.is_empty() {
+                format!("Aucun mail {}dans Vivaldi Mail ces 7 derniers jours.", if non_lus { "non lu " } else { "" })
+            } else {
+                external(format!("Vivaldi Mail (● = non lu) :\n{}", crate::vivaldi::texte_liste(&l)))
+            })
+        }
+        "mail_lire" if cfg.mail.is_empty() && crate::vivaldi::disponible() => crate::vivaldi::lire(a.get("numero").and_then(Value::as_u64).unwrap_or(0)).map(external),
         "mails" => compte(cfg, arg(a, "compte")).and_then(|c| {
             let non_lus = a.get("non_lus").and_then(Value::as_bool).unwrap_or(true);
             let n = a.get("nombre").and_then(Value::as_u64).unwrap_or(10) as usize;

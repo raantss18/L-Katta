@@ -8,6 +8,7 @@ mod autonomie;
 mod briefing;
 mod echeances;
 mod majsys;
+mod vivaldi;
 mod menage;
 mod sauvegarde;
 mod brain;

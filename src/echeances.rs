@@ -98,20 +98,36 @@ fn jour_semaine(mot: &str) -> Option<Weekday> {
     Some([Weekday::Mon, Weekday::Tue, Weekday::Wed, Weekday::Thu, Weekday::Fri, Weekday::Sat, Weekday::Sun][i])
 }
 
-/// Première date lisible du texte.
+/// Date du texte : une date écrite en clair (« 5 décembre », « 30/11 ») d'abord, sinon un mot
+/// relatif (« demain », « samedi »).
 fn date(texte: &str, aujourdhui: NaiveDate) -> Option<NaiveDate> {
+    date_passe(texte, aujourdhui, true).or_else(|| date_passe(texte, aujourdhui, false))
+}
+
+fn date_passe(texte: &str, aujourdhui: NaiveDate, en_clair: bool) -> Option<NaiveDate> {
     let bas = texte.to_lowercase();
     let mots: Vec<&str> = bas.split(|c: char| c.is_whitespace() || c == ',').filter(|m| !m.is_empty()).collect();
     for (i, m) in mots.iter().enumerate() {
         let propre = m.trim_matches(|c: char| !c.is_alphanumeric() && c != '/' && c != '-' && c != '\'');
-        match propre {
-            "aujourd'hui" | "aujourd’hui" | "today" | "tonight" => return Some(aujourdhui),
-            "demain" | "tomorrow" => return Some(aujourdhui + Duration::days(1)),
-            "après-demain" => return Some(aujourdhui + Duration::days(2)),
-            _ => {}
-        }
-        if propre == "ce" && mots.get(i + 1).is_some_and(|s| s.starts_with("soir")) {
-            return Some(aujourdhui);
+        if !en_clair {
+            match propre {
+                "aujourd'hui" | "aujourd’hui" | "today" | "tonight" => return Some(aujourdhui),
+                "demain" | "tomorrow" => return Some(aujourdhui + Duration::days(1)),
+                "après-demain" => return Some(aujourdhui + Duration::days(2)),
+                _ => {}
+            }
+            if propre == "ce" && mots.get(i + 1).is_some_and(|s| s.starts_with("soir")) {
+                return Some(aujourdhui);
+            }
+            // « lundi », « vendredi prochain », « on Friday ».
+            if let Some(w) = jour_semaine(m) {
+                let mut x = aujourdhui + Duration::days(1);
+                while x.weekday() != w {
+                    x += Duration::days(1);
+                }
+                return Some(x);
+            }
+            continue;
         }
         // 30/11, 30/11/2026, 2026-11-30.
         let nums: Vec<&str> = propre.split(['/', '-', '.']).collect();
@@ -137,14 +153,6 @@ fn date(texte: &str, aujourdhui: NaiveDate) -> Option<NaiveDate> {
             if m.chars().all(char::is_alphabetic) {
                 return avec_annee(aujourdhui, mo, d);
             }
-        }
-        // « lundi », « vendredi prochain », « on Friday ».
-        if let Some(w) = jour_semaine(m) {
-            let mut x = aujourdhui + Duration::days(1);
-            while x.weekday() != w {
-                x += Duration::days(1);
-            }
-            return Some(x);
         }
     }
     None
@@ -198,6 +206,25 @@ pub fn detecter(titre: &str, texte: &str, maintenant: DateTime<Local>) -> Option
     let quoi = if titre.trim().chars().count() >= 4 { titre.trim() } else { texte.trim() };
     let quoi: String = quoi.lines().next().unwrap_or("").chars().take(100).collect();
     Some(Echeance { quoi, jour, heure: heure(&tout) })
+}
+
+/// Expéditeurs publicitaires : leurs « offre valable jusqu'à demain » ne sont pas des échéances.
+const EXPEDITEURS_PUB: &[&str] = &["newsletter", "marketing", "promo", "deals", "offers", "offres", "shop", "store", "aliexpress", "amazon", "jobalerts", "news@", "info@", "hello@"];
+
+/// Expéditeurs scolaires ou administratifs : leurs envois en masse (Pronote, université, ENT,
+/// Moodle…) gardent leurs échéances.
+const INSTITUTIONS: &[&str] = &["education", "edu", "univ", "ac-", "gouv", "pronote", "ent.", "moodle", "classroom", "ecole", "lycee", "college", "school"];
+
+/// Une échéance dans un mail (expéditeur, objet, début du texte) ? `masse` : envoi en masse
+/// (désinscription en un clic, `List-Unsubscribe-Post`) : seulement d'une institution.
+pub fn depuis_mail(de: &str, sujet: &str, corps: &str, masse: bool, maintenant: DateTime<Local>) -> Option<Echeance> {
+    let d = de.to_lowercase();
+    let domaine = d.rsplit('@').next().unwrap_or("");
+    if EXPEDITEURS_PUB.iter().any(|p| d.contains(p)) || masse && !INSTITUTIONS.iter().any(|i| domaine.contains(i)) {
+        return None;
+    }
+    let debut: String = corps.chars().take(800).collect();
+    detecter(sujet, &debut, maintenant).map(|e| Echeance { quoi: if sujet.trim().is_empty() { e.quoi } else { sujet.trim().chars().take(100).collect() }, ..e })
 }
 
 /// Quand le rappeler : une heure avant si l'heure est connue ; sinon la veille à 18 h, ou le
@@ -286,6 +313,21 @@ mod tests {
         assert!(bruit("Last Chance: Black Friday Deals on Amazon End Tomorrow", ""));
         assert!(detecter("Last Chance: Black Friday Deals on Amazon End Tomorrow", "Due tomorrow", le(2026, 11, 28, 9)).is_none(), "une pub n'est pas une échéance");
         assert!(!bruit("UE2 Pédagogie 2 - Travail intermédiaire temps 2", "Nov 30, Tomorrow"));
+    }
+
+    #[test]
+    fn deadlines_in_mails_but_not_in_ads() {
+        let n = le(2026, 11, 28, 10);
+        let e = depuis_mail("Tuteur Unicaen <tuteur@unicaen.fr>", "Travail intermédiaire", "Bonjour, merci de rendre votre travail avant le 1er décembre.", false, n).unwrap();
+        assert_eq!((e.quoi.as_str(), e.jour), ("Travail intermédiaire", NaiveDate::from_ymd_opt(2026, 12, 1).unwrap()));
+        assert!(depuis_mail("AliExpress <ae-edit@selections.aliexpress.com>", "Offre", "Paiement à régler avant demain !", false, n).is_none());
+        assert!(depuis_mail("Shop <deals@exemple.com>", "Votre panier", "expire demain", false, n).is_none());
+        // Envoi en masse : une publicité non, Pronote oui.
+        assert!(depuis_mail("Cloudflare <events@em1.cloudflare.com>", "Join us", "Register before December 1", true, n).is_none());
+        assert!(depuis_mail("Pronote <noreply@index-education.net>", "Devoir à rendre", "Devoir de maths à rendre pour le 3 décembre", true, n).is_some());
+        // Une date en clair l'emporte sur un jour de la semaine.
+        let e = depuis_mail("Collègue <x@gmail.com>", "Devoir en commun en 3e du samedi 5 décembre", "", false, n).unwrap();
+        assert_eq!(e.jour, NaiveDate::from_ymd_opt(2026, 12, 5).unwrap());
     }
 
     #[test]

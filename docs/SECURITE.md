@@ -139,6 +139,25 @@ le modèle :
 - Un lien `source:` de la bulle n'ouvre qu'un fichier que L Katta a lui-même cité (liste en
   mémoire), existant et non interdit : le modèle ne peut pas faire ouvrir un chemin inventé.
 
+## Usage réel : presse-papiers, mises à jour, échéances, Vivaldi Mail (2026-11-29)
+
+- **Presse-papiers** (src/clipboard.rs) : constaté chez Antsa, deux mots de passe et une quinzaine
+  de clés d'API gardés en clair dans l'historique, et un jeton envoyé à un modèle « pour
+  résumer ». `clipboard::secret` reconnaît mots de passe, clés (sk-, ghp_, hf_, AIza, AQ.,
+  JWT…), clés privées, « password = … » et codes de récupération : jamais enregistrés, jamais
+  proposés à un modèle, et purgés de l'historique au démarrage (accord d'Antsa). Choix assumé :
+  mieux vaut perdre une copie anodine qu'en garder une secrète.
+- **Mises à jour du système** (src/majsys.rs) : la commande vient du code (jamais du modèle),
+  passe par un terminal visible où l'utilisateur valide et tape lui-même son mot de passe ; le
+  suivi ne lit que des fichiers de L Katta et /var/log/pacman.log.
+- **Échéances** (src/echeances.rs) : notifications et mails lus sur place, rien n'est envoyé à
+  un modèle ; un rappel n'est créé que sur un clic.
+- **Vivaldi Mail** (src/vivaldi.rs) : `~/.config/vivaldi` reste interdit aux outils de fichiers
+  du modèle (cookies, mots de passe). Seul ce module lit les `.eml` de `<profil>/Mail/`, en
+  lecture seule ; le modèle ne reçoit que des numéros (jamais de chemins) et le contenu marqué
+  comme externe ; `mail_lire` vérifie que le fichier est bien un `.eml` sous un dossier Mail de
+  Vivaldi. Règle `lire_mails` respectée.
+
 ## Non corrigé, à décider
 
 - **Bac à sable hors accord.** Les commandes acceptées une par une par l'utilisateur tournent

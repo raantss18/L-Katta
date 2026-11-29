@@ -228,7 +228,7 @@ Vivaldi, aucun compte relié au maki. Choix d'Antsa, dans cet ordre :
       services en échec)
 - [x] **Échéances repérées** dans les notifications et les mails → rappel proposé d'un clic ;
       bruit (pubs, mises à jour Android) écarté des résumés
-- [ ] **Mails de Vivaldi** : lecture seule des mails dans les données locales de Vivaldi
+- [x] **Mails de Vivaldi** : lecture seule des mails dans les données locales de Vivaldi
 - (écarté pour l'instant : correction de copies d'étudiants)
 
 ## Mises à jour fiables (demandé par Antsa le 2026-11-21)

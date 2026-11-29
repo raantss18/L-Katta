@@ -160,7 +160,14 @@ pub fn du_soir(cfg: &Config, now: DateTime<Local>) -> Message {
 
 /// Mails non lus, tous comptes confondus (`None` : aucun compte, ou aucun n'a répondu).
 fn mails_non_lus(cfg: &Config) -> Option<usize> {
-    if cfg.mail.is_empty() || !crate::regles::load().internet || !crate::regles::load().lire_mails {
+    if !crate::regles::load().lire_mails {
+        return None;
+    }
+    // Sans compte relié : les mails de Vivaldi Mail, lus sur place (7 derniers jours).
+    if cfg.mail.is_empty() && crate::vivaldi::disponible() {
+        return Some(crate::vivaldi::liste(7, true, 999).len());
+    }
+    if cfg.mail.is_empty() || !crate::regles::load().internet {
         return None;
     }
     let n: Vec<usize> = cfg.mail.iter().filter_map(|c| crate::mail::list(c, true, 99).ok()).map(|v| v.len()).collect();

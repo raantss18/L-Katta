@@ -222,7 +222,7 @@ pub fn decode_header(s: &str) -> String {
     out
 }
 
-fn header_value(headers: &str, name: &str) -> String {
+pub(crate) fn header_value(headers: &str, name: &str) -> String {
     let mut val = String::new();
     let mut on = false;
     for l in headers.lines() {

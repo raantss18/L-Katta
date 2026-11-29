@@ -20,6 +20,12 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   une seule fois. Tout est lu sur place.
 - **Résumés de notifications sans bruit** : publicités, mises à jour d'applis du téléphone,
   économiseur de batterie… sont écartés et seulement comptés.
+- **Mails de Vivaldi Mail** : sans compte relié, L Katta lit les mails que Vivaldi garde sur la
+  machine (lecture seule, boîte de réception des 7 derniers jours, lus et non lus) : « résume
+  mes mails », `/mails`, le briefing du matin. Aucun mot de passe d'application à créer.
+- Les **échéances des nouveaux mails** (Vivaldi) sont proposées en rappel aussi ; les envois
+  publicitaires sont écartés (désinscription en un clic, sauf établissements scolaires et
+  administrations), et une date écrite en clair l'emporte sur un jour de la semaine.
 
 ## 0.3.6 — 2026-11-21
 

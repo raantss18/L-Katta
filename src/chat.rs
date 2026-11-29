@@ -1015,6 +1015,21 @@ Modèle local conseillé : {} ({} Go à télécharger).
             }
             "/mails" => {
                 let comptes = self.cfg.mail.clone();
+                if comptes.is_empty() && crate::regles::load().lire_mails && crate::vivaldi::disponible() {
+                    return Some(self.background(move || {
+                        let l = crate::vivaldi::liste(7, true, 12);
+                        Entry::Maki(if l.is_empty() {
+                            t!("Vivaldi Mail : aucun mail non lu ces 7 derniers jours.").to_string()
+                        } else {
+                            let mut out = vec![t!("Vivaldi Mail — {} non lu(s) ces 7 derniers jours :", l.len()).to_string()];
+                            for m in &l {
+                                let who = m.de.split('<').next().unwrap_or(&m.de).trim().trim_matches('"').to_string();
+                                out.push(format!("• {who} : {}", m.sujet));
+                            }
+                            out.join("\n")
+                        })
+                    }));
+                }
                 if comptes.is_empty() {
                     self.open_settings(4);
                     return Some(Entry::Info(t!("Aucun compte mail : branche-le dans l'onglet Mails (deux copier-coller).").into()));

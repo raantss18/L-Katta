@@ -403,6 +403,26 @@ fn watch_once(_cfg: &Config) -> Vec<crate::conseils::Message> {
     }
     st.vus = constats.iter().map(|c| c.id.clone()).collect();
 
+    // Échéances dans les nouveaux mails de Vivaldi Mail (sans compte relié) : arrivés depuis
+    // moins d'un jour, non lus, boîte de réception ; une seule proposition par échéance.
+    if _cfg.mail.is_empty() && crate::regles::load().lire_mails && crate::vivaldi::disponible() {
+        let maintenant = chrono::Local::now();
+        for m in crate::vivaldi::liste(1, true, 40) {
+            if m.date.is_none_or(|d| maintenant.signed_duration_since(d) > chrono::Duration::hours(24)) {
+                continue;
+            }
+            let corps = std::fs::read(&m.chemin).map(|b| crate::mail::body_text(&String::from_utf8_lossy(&b))).unwrap_or_default();
+            if let Some(e) = crate::echeances::depuis_mail(&m.de, &m.sujet, &corps, m.masse, maintenant) {
+                if !crate::echeances::deja_proposee(&e) {
+                    hints.push(
+                        Message::new(Kind::News, t!("Une échéance : {}", e.quoi), t!("Je t'en fais un rappel ? ({})", crate::echeances::quand_rappeler(&e, maintenant).format("%d/%m %H:%M")))
+                            .with_link(crate::echeances::lien(&e, maintenant)),
+                    );
+                }
+            }
+        }
+    }
+
     // Mises à jour du système : proposées d'un clic (le compte vient d'être fait par le bilan).
     let t = crate::maj::maintenant();
     let attente = crate::majsys::en_attente();
