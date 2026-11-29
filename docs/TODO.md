@@ -213,6 +213,24 @@ Une application généraliste qui s'adapte à chaque utilisateur. Ordre recomman
    Reste : compte AUR et premier envoi (Antsa) ; Flathub refuserait sans doute un Flatpak qui
    lance tout sur la machine.
 
+## D'après l'usage réel (analyse demandée par Antsa le 2026-11-29)
+
+Constats : 12 mises à jour système lancées depuis la bulle (2 coupées par un miroir lent) ;
+mots de passe et jeton gardés dans l'historique du presse-papiers (un jeton envoyé à un modèle
+« pour résumer ») ; échéances perdues dans les notifications du téléphone ; mails lus dans
+Vivaldi, aucun compte relié au maki. Choix d'Antsa, dans cet ordre :
+
+- [x] **Presse-papiers sans secrets** : mots de passe, clés et jetons reconnus (pas seulement
+      l'indice des gestionnaires de mots de passe), jamais gardés ni proposés à un modèle ;
+      ceux déjà enregistrés effacés (accord d'Antsa) ; texte UTF-16 décodé
+- [x] **Mises à jour pilotées** : nombre de mises à jour en attente, « Mettre à jour » d'un clic,
+      suivi de la fin, reprise si un miroir coupe, bilan (noyau → redémarrer, .pacnew,
+      services en échec)
+- [ ] **Échéances repérées** dans les notifications et les mails → rappel proposé d'un clic ;
+      bruit (pubs, mises à jour Android) écarté des résumés
+- [ ] **Mails de Vivaldi** : lecture seule des mails dans les données locales de Vivaldi
+- (écarté pour l'instant : correction de copies d'étudiants)
+
 ## Mises à jour fiables (demandé par Antsa le 2026-11-21)
 
 - [x] Vérification toutes les 6 h en heure réelle (veille comprise), `maj.json`

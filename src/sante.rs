@@ -3,7 +3,6 @@
 
 
 
-use crate::config::which;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Constat {
@@ -76,27 +75,14 @@ fn check_failed_services() -> Vec<Constat> {
 }
 
 fn check_updates() -> Vec<Constat> {
-    let (count, cmd) = if which("checkupdates") {
-        let n = run("checkupdates", &[]).map(|o| o.lines().filter(|l| !l.trim().is_empty()).count()).unwrap_or(0);
-        (n, if which("paru") { "paru -Syu" } else { "sudo pacman -Syu" })
-    } else if which("apt") {
-        let n = run("apt", &["list", "--upgradable"]).map(|o| o.lines().filter(|l| l.contains('/')).count()).unwrap_or(0);
-        (n, "sudo apt update && sudo apt upgrade")
-    } else if which("dnf") {
-        // dnf check-update renvoie 100 quand il y a des mises à jour : pas de `run`.
-        let n = crate::hote::commande("dnf").args(["-q", "check-update"]).output().ok()
-            .map(|o| String::from_utf8_lossy(&o.stdout).lines().filter(|l| l.chars().next().is_some_and(|c| c.is_alphanumeric())).count())
-            .unwrap_or(0);
-        (n, "sudo dnf upgrade")
-    } else {
-        return vec![];
-    };
+    // Compte et commande : src/majsys.rs (qui propose aussi de lancer la mise à jour, la suit
+    // et en fait le bilan). Ici, une simple information du bilan de santé.
+    let (Some(g), Some(count)) = (crate::majsys::gestionnaire(), crate::majsys::en_attente()) else { return vec![] };
     if count == 0 {
         return vec![];
     }
-    let g = if count >= 150 { "attention" } else { "info" };
-    vec![constat("maj", g, t!("Mises à jour disponibles"), t!("{} paquet(s) peuvent être mis à jour.", count),
-        t!("Mets le système à jour (tu valideras dans le terminal)."), cmd)]
+    vec![constat("maj", "info", t!("Mises à jour disponibles"), t!("{} paquet(s) peuvent être mis à jour.", count),
+        t!("Mets le système à jour (tu valideras dans le terminal)."), g.commande)]
 }
 
 fn check_journal() -> Vec<Constat> {

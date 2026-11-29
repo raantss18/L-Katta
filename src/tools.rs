@@ -152,6 +152,7 @@ pub fn schemas() -> Value {
         tool("bureaux", "Liste les bureaux virtuels KDE (→ = bureau courant) et les écrans.", json!({}), &[]),
         tool("aller_bureau", "Passe sur un bureau virtuel (numéro à partir de 1, ou nom).", json!({"bureau": s("numéro ou nom")}), &["bureau"]),
         tool("notifier", "Affiche une notification du bureau.", json!({"titre": s("titre"), "texte": s("texte")}), &["titre"]),
+        tool("mise_a_jour_systeme", "Met à jour tout le système (paquets de la distribution, puis Flatpak) dans un terminal visible où l'utilisateur valide ; L Katta suit la fin et fait le bilan tout seul (noyau, .pacnew, coupure). TOUJOURS l'utiliser pour une mise à jour du système, jamais terminal_executer.", json!({}), &[]),
         tool("terminal_executer", "Lance une commande dans le terminal de l'utilisateur, VISIBLE (pour les commandes longues, interactives ou avec sudo : l'utilisateur y tape lui-même son mot de passe).",
              json!({"commande": s("commande bash")}), &["commande"]),
         tool("terminal_lire", "Lit le texte affiché dans le terminal Konsole actif de l'utilisateur (erreurs, résultats).", json!({"lignes": {"type": "integer"}}), &[]),
@@ -223,6 +224,7 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
         "chercher_fichiers" => t!("je cherche « {} »", arg(a, "motif")),
         "chercher_texte" => t!("je cherche le texte « {} »", arg(a, "texte")),
         "documents_passages" => t!("je cherche dans tes documents « {} »", arg(a, "question")),
+        "mise_a_jour_systeme" => t!("je lance la mise à jour du système").to_string(),
         "lire_fichier" | "lister_dossier" => t!("je lis {}", arg(a, "chemin")),
         "commande" => format!("$ {}", arg(a, "commande")),
         "recherche_web" => t!("je cherche sur le web « {} »", arg(a, "requete")),
@@ -258,7 +260,7 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
     if let Some(e) = ["commande", "texte"].iter().filter(|k| matches!(name, "commande" | "terminal_executer" | "terminal_ecrire") && !arg(a, k).is_empty()).find_map(|k| regles.command_refusal(arg(a, k))) {
         return format!("REFUSÉ : {e}");
     }
-    let side_effects = matches!(name, "menage" | "sauvegarde" | "creer_fichier" | "commande" | "terminal_executer" | "terminal_ecrire" | "mail_envoyer" | "mail_repondre" | "mail_pieces_jointes" | "agenda_retirer" | "fenetre" | "taper" | "touches" | "son" | "lecteur" | "luminosite");
+    let side_effects = matches!(name, "menage" | "sauvegarde" | "mise_a_jour_systeme" | "creer_fichier" | "commande" | "terminal_executer" | "terminal_ecrire" | "mail_envoyer" | "mail_repondre" | "mail_pieces_jointes" | "agenda_retirer" | "fenetre" | "taper" | "touches" | "son" | "lecteur" | "luminosite");
     if regles.confirmer_tout && !side_effects && !host.confirm(&t!("Autoriser : {} ?", summary)) {
         return "Refusé par l'utilisateur.".into();
     }
@@ -398,9 +400,24 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
         }
         "oublier" => crate::memoire::oublier(arg(a, "texte")),
         "memoire" => Ok(crate::memoire::chercher(arg(a, "requete"))),
+        "mise_a_jour_systeme" => {
+            let cmd = crate::majsys::gestionnaire().map(|g| g.commande).unwrap_or("?");
+            if host.confirm(&t!("Mettre le système à jour dans un terminal visible ?\n$ {}", cmd)) {
+                crate::majsys::lancer()
+            } else {
+                Ok("Refusé par l'utilisateur.".into())
+            }
+        }
         "terminal_executer" => {
             let c = arg(a, "commande");
-            if crate::sante::dangereuse(c) {
+            if crate::majsys::est_mise_a_jour(c) {
+                // Une mise à jour du système passe par le suivi (fin, bilan, reprise).
+                if host.confirm(&t!("Mettre le système à jour dans un terminal visible ?\n$ {}", crate::majsys::gestionnaire().map(|g| g.commande).unwrap_or(c))) {
+                    crate::majsys::lancer()
+                } else {
+                    Ok("Refusé par l'utilisateur.".into())
+                }
+            } else if crate::sante::dangereuse(c) {
                 Ok("Commande refusée : elle peut détruire le système.".into())
             } else if host.confirm(&t!("Lancer dans un onglet Konsole visible ?\n$ {}", c)) {
                 crate::terminal::run_visible(c)

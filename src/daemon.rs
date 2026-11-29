@@ -292,6 +292,27 @@ pub fn run() -> Result<(), String> {
         std::thread::spawn(move || clipboard::watch(max, |_| {}));
     }
 
+    // Mise à jour du système lancée par L Katta : bilan dès qu'elle finit (même si le maki a
+    // été relancé entre-temps : tout est dans des fichiers).
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || loop {
+            if let Some(b) = crate::majsys::suivre() {
+                let (titre, texte) = crate::majsys::message(&b);
+                let m = crate::conseils::Message::new(if b.reussie { crate::conseils::Kind::Info } else { crate::conseils::Kind::News }, titre, texte);
+                let m = if b.coupure {
+                    m.with_link("majsys:relancer")
+                } else if !b.reussie || !b.pacnew.is_empty() {
+                    m.with_link("majsys:expliquer")
+                } else {
+                    m
+                };
+                let _ = tx.send(Msg::Bubble(m, true));
+            }
+            std::thread::sleep(Duration::from_secs(15));
+        });
+    }
+
     // Veille discrète : santé de la machine et nouvelles importantes.
     {
         let tx = tx.clone();
@@ -324,6 +345,18 @@ struct WatchState {
     /// Semaine du dernier bilan hebdomadaire (« 2026-W46 »).
     #[serde(default)]
     semaine: String,
+    /// Dernière proposition de mettre le système à jour (secondes Unix).
+    #[serde(default)]
+    maj_proposee: i64,
+}
+
+/// Proposer de mettre le système à jour : assez de paquets en attente, pas plus d'une fois tous
+/// les trois jours, pas pendant une mise à jour en cours.
+const MAJ_SEUIL: usize = 20;
+const MAJ_ECART: i64 = 3 * 24 * 3600;
+
+fn proposer_maj(attente: Option<usize>, en_cours: bool, derniere: i64, maintenant: i64) -> bool {
+    !en_cours && attente.is_some_and(|n| n >= MAJ_SEUIL) && (maintenant - derniere >= MAJ_ECART || maintenant < derniere)
 }
 
 /// Un passage de veille ; renvoie les remarques nouvelles (une seule fois par constat).
@@ -353,6 +386,18 @@ fn watch_once(_cfg: &Config) -> Vec<crate::conseils::Message> {
     }
     st.vus = constats.iter().map(|c| c.id.clone()).collect();
 
+    // Mises à jour du système : proposées d'un clic (le compte vient d'être fait par le bilan).
+    let t = crate::maj::maintenant();
+    let attente = crate::majsys::en_attente();
+    if proposer_maj(attente, crate::majsys::en_cours(), st.maj_proposee, t) {
+        st.maj_proposee = t;
+        let n = attente.unwrap_or(0);
+        hints.push(
+            Message::new(Kind::News, t!("{} mises à jour en attente", n), t!("Je lance la mise à jour ? Tu valideras dans le terminal, et je te dirai quand c'est fini."))
+                .with_link("majsys:lancer"),
+        );
+    }
+
     // Nouvelles Arch Linux (souvent une intervention manuelle avant mise à jour).
     if std::path::Path::new(&crate::hote::etc("/etc/arch-release")).exists() {
         if let Ok(items) = web::feed("https://archlinux.org/feeds/news/", 1) {
@@ -369,4 +414,20 @@ fn watch_once(_cfg: &Config) -> Vec<crate::conseils::Message> {
         let _ = paths::write_private(&path, s.as_bytes());
     }
     hints
+}
+
+#[cfg(test)]
+mod tests_maj {
+    use super::*;
+
+    #[test]
+    fn system_updates_are_proposed_sparingly() {
+        let j = 24 * 3600;
+        assert!(proposer_maj(Some(25), false, 0, 10 * j));
+        assert!(!proposer_maj(Some(5), false, 0, 10 * j), "trop peu de paquets");
+        assert!(!proposer_maj(None, false, 0, 10 * j), "compte impossible");
+        assert!(!proposer_maj(Some(25), true, 0, 10 * j), "mise à jour en cours");
+        assert!(!proposer_maj(Some(25), false, 9 * j, 10 * j), "proposée hier");
+        assert!(proposer_maj(Some(25), false, 7 * j, 10 * j));
+    }
 }

@@ -616,6 +616,9 @@ impl App {
             Kind::Reminder => vec!["C'est noté", "Dans 10 min"],
             Kind::Alert => vec!["Qu'en faire ?", "Plus tard"],
             Kind::News if m.link.as_deref().is_some_and(|l| l.starts_with("maj:")) => vec!["Mettre à jour", "Plus tard"],
+            _ if m.link.as_deref() == Some("majsys:lancer") => vec!["Lancer la mise à jour", "Plus tard"],
+            _ if m.link.as_deref() == Some("majsys:relancer") => vec!["Relancer", "Plus tard"],
+            _ if m.link.as_deref() == Some("majsys:expliquer") => vec!["Qu'en faire ?", "OK"],
             Kind::News if m.link.is_some() => vec!["Lire", "OK"],
             Kind::Answer => vec!["Lire en entier", "OK"],
             Kind::Mail => vec!["Résumer", "Plus tard"],
@@ -641,8 +644,19 @@ impl App {
                 if !self.chat.open {
                     self.toggle_chat();
                 }
-                self.chat.input.set(t!("{} : {}. Explique-moi simplement et dis-moi quoi faire.", b.msg.title, b.msg.text));
+                if b.msg.link.as_deref() == Some("majsys:expliquer") {
+                    self.chat.input.set(crate::majsys::question_bilan());
+                } else {
+                    self.chat.input.set(t!("{} : {}. Explique-moi simplement et dis-moi quoi faire.", b.msg.title, b.msg.text));
+                }
                 self.chat.submit();
+            }
+            "Lancer la mise à jour" | "Relancer" => {
+                // Le bouton vaut accord : la commande s'affiche dans un terminal où l'on valide.
+                match crate::majsys::lancer() {
+                    Ok(_) => self.maki.say(t!("C'est lancé dans le terminal « L Katta ». Je te dis quand c'est fini."), 5.0),
+                    Err(e) => self.maki.say(t!("Je n'ai pas pu lancer la mise à jour : {}", e), 6.0),
+                }
             }
             "Résumer" => {
                 if !self.chat.open {
