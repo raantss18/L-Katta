@@ -230,9 +230,7 @@ Vivaldi, aucun compte relié au maki. Choix d'Antsa, dans cet ordre :
       bruit (pubs, mises à jour Android) écarté des résumés
 - [x] **Mails de Vivaldi** : lecture seule des mails dans les données locales de Vivaldi
 - [x] Publié en 0.3.7 (2026-11-29) **sans le dépôt Flatpak** (Antsa loin de l'écran)
-- [ ] **Dépôt Flatpak 0.3.7** (Antsa devant l'écran, phrase de passe GPG) : rebâtir repo-flatpak
-      si besoin, `tool/depot-flatpak.sh`, `gh release upload v0.3.7 dist/flatpak-depot.tar.gz`,
-      `gh workflow run "Site vitrine"` ; d'ici là, `flatpak update` reste en 0.3.6
+- [x] Dépôt Flatpak 0.3.7 signé et joint à la version le 2026-11-29
 - (écarté pour l'instant : correction de copies d'étudiants)
 
 ## Mises à jour fiables (demandé par Antsa le 2026-11-21)
