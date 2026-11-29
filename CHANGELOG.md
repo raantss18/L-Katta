@@ -2,7 +2,7 @@
 
 Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
-## À venir
+## 0.3.7 — 2026-11-29
 
 - **Presse-papiers sans secrets** : ce qui ressemble à un mot de passe, une clé d'API, un jeton
   ou un code de récupération n'est plus jamais gardé dans l'historique ni proposé à un modèle
