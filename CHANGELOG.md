@@ -14,6 +14,12 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   le bilan : paquets mis à jour, nouveau noyau (redémarrer), fichiers .pacnew à fusionner. Coupée
   par un miroir lent ou le réseau : « Relancer » d'un clic. Une demande « mets à jour » dans la
   bulle prend ce chemin, côté Discussion aussi.
+- **Échéances repérées** : une notification qui annonce une date à ne pas manquer (« Travail à
+  rendre — Nov 30, Tomorrow », « réunion mardi à 14 h 30 », « date limite : 15 janvier »), en
+  français ou en anglais, fait proposer un rappel d'un clic (la veille à 18 h, ou une heure avant),
+  une seule fois. Tout est lu sur place.
+- **Résumés de notifications sans bruit** : publicités, mises à jour d'applis du téléphone,
+  économiseur de batterie… sont écartés et seulement comptés.
 
 ## 0.3.6 — 2026-11-21
 

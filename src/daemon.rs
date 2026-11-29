@@ -283,7 +283,24 @@ pub fn run() -> Result<(), String> {
 
     // Notifications reçues (gardées localement pour /notifs).
     if cfg.notifications {
-        std::thread::spawn(crate::notifs::ecouter);
+        // Une échéance dans une notification (« travail à rendre demain ») : rappel proposé.
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            crate::notifs::ecouter(move |n| {
+                let maintenant = chrono::Local::now();
+                if let Some(e) = crate::echeances::detecter(&n.titre, &n.texte, maintenant) {
+                    if !crate::echeances::deja_proposee(&e) {
+                        let m = crate::conseils::Message::new(
+                            crate::conseils::Kind::News,
+                            t!("Une échéance : {}", e.quoi),
+                            t!("Je t'en fais un rappel ? ({})", crate::echeances::quand_rappeler(&e, maintenant).format("%d/%m %H:%M")),
+                        )
+                        .with_link(crate::echeances::lien(&e, maintenant));
+                        let _ = tx.send(Msg::Bubble(m, true));
+                    }
+                }
+            })
+        });
     }
 
     // Presse-papiers.

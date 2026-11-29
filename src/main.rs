@@ -6,6 +6,7 @@ mod lang;
 mod apropos;
 mod autonomie;
 mod briefing;
+mod echeances;
 mod majsys;
 mod menage;
 mod sauvegarde;

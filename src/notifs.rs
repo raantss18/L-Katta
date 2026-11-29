@@ -44,8 +44,9 @@ fn ajouter(n: Notif) {
     }
 }
 
-/// Écoute les notifications (bloquant : à lancer dans un fil du démon).
-pub fn ecouter() {
+/// Écoute les notifications (bloquant : à lancer dans un fil du démon). `nouvelle` est
+/// appelée pour chacune (échéances repérées).
+pub fn ecouter(mut nouvelle: impl FnMut(&Notif)) {
     if !crate::config::which("dbus-monitor") {
         return;
     }
@@ -62,6 +63,7 @@ pub fn ecouter() {
     for line in BufReader::new(out).lines() {
         let Ok(line) = line else { break };
         if let Some(n) = p.ligne(&line) {
+            nouvelle(&n);
             ajouter(n);
         }
     }
@@ -130,11 +132,24 @@ fn nettoyer(s: &str) -> String {
     crate::web::strip_tags(s).trim().chars().take(600).collect()
 }
 
-/// Liste lisible (pour le cerveau ou la bulle), des plus récentes aux plus anciennes.
+/// Liste lisible (pour le cerveau ou la bulle), des plus récentes aux plus anciennes. Le bruit
+/// (publicités, mises à jour d'applis du téléphone…) est écarté et seulement compté.
 pub fn texte(l: &[Notif], n: usize) -> String {
     if l.is_empty() {
         return t!("Aucune notification ces dernières 24 heures.").into();
     }
+    let (bruit, utiles): (Vec<&Notif>, Vec<&Notif>) = l.iter().partition(|x| crate::echeances::bruit(&x.titre, &x.texte));
+    let mut s = lignes(&utiles, n);
+    if !bruit.is_empty() {
+        if !s.is_empty() {
+            s.push('\n');
+        }
+        s.push_str(&t!("({} notification(s) sans intérêt écartée(s) : publicités, mises à jour d'applis, rappels du téléphone.)", bruit.len()));
+    }
+    s
+}
+
+fn lignes(l: &[&Notif], n: usize) -> String {
     l.iter()
         .take(n)
         .map(|x| {
@@ -167,7 +182,7 @@ mod tests {
     #[test]
     #[ignore]
     fn ecoute_reelle() {
-        std::thread::spawn(ecouter);
+        std::thread::spawn(|| ecouter(|_| {}));
         std::thread::sleep(std::time::Duration::from_millis(800));
         let _ = crate::hote::commande("notify-send").args(["-a", "Essai L Katta", "Titre d'essai", "Corps d'essai"]).status();
         std::thread::sleep(std::time::Duration::from_millis(1200));

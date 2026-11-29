@@ -616,6 +616,7 @@ impl App {
             Kind::Reminder => vec!["C'est noté", "Dans 10 min"],
             Kind::Alert => vec!["Qu'en faire ?", "Plus tard"],
             Kind::News if m.link.as_deref().is_some_and(|l| l.starts_with("maj:")) => vec!["Mettre à jour", "Plus tard"],
+            _ if m.link.as_deref().is_some_and(|l| l.starts_with("echeance:")) => vec!["Ajouter aux rappels", "Non merci"],
             _ if m.link.as_deref() == Some("majsys:lancer") => vec!["Lancer la mise à jour", "Plus tard"],
             _ if m.link.as_deref() == Some("majsys:relancer") => vec!["Relancer", "Plus tard"],
             _ if m.link.as_deref() == Some("majsys:expliquer") => vec!["Qu'en faire ?", "OK"],
@@ -650,6 +651,14 @@ impl App {
                     self.chat.input.set(t!("{} : {}. Explique-moi simplement et dis-moi quoi faire.", b.msg.title, b.msg.text));
                 }
                 self.chat.submit();
+            }
+            "Ajouter aux rappels" => {
+                if let Some((quand, texte)) = b.msg.link.as_deref().and_then(crate::echeances::lire_lien) {
+                    match crate::reminders::add(quand, &texte) {
+                        Ok(_) => self.maki.say(t!("C'est noté : je te le rappelle le {}.", quand.format("%d/%m à %H:%M")), 4.5),
+                        Err(e) => self.maki.say(t!("Je n'ai pas pu l'ajouter : {}", e), 5.0),
+                    }
+                }
             }
             "Lancer la mise à jour" | "Relancer" => {
                 // Le bouton vaut accord : la commande s'affiche dans un terminal où l'on valide.

@@ -226,7 +226,7 @@ Vivaldi, aucun compte relié au maki. Choix d'Antsa, dans cet ordre :
 - [x] **Mises à jour pilotées** : nombre de mises à jour en attente, « Mettre à jour » d'un clic,
       suivi de la fin, reprise si un miroir coupe, bilan (noyau → redémarrer, .pacnew,
       services en échec)
-- [ ] **Échéances repérées** dans les notifications et les mails → rappel proposé d'un clic ;
+- [x] **Échéances repérées** dans les notifications et les mails → rappel proposé d'un clic ;
       bruit (pubs, mises à jour Android) écarté des résumés
 - [ ] **Mails de Vivaldi** : lecture seule des mails dans les données locales de Vivaldi
 - (écarté pour l'instant : correction de copies d'étudiants)
