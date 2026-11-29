@@ -1,7 +1,7 @@
 # Maintainer: RANIRIAMANJAKA Antsa <https://github.com/raantss18>
 # Fichier tenu dans https://github.com/raantss18/L-Katta (packaging/aur), mis à jour par tool/aur.sh.
 pkgname=lkatta-bin
-pkgver=0.3.6
+pkgver=0.3.7
 pkgrel=1
 pkgdesc="Petit maki (lémurien) assistant de bureau avec IA : discussion, fichiers, mails, agenda, fenêtres"
 arch=('x86_64')
@@ -22,7 +22,7 @@ optdepends=(
 provides=('lkatta')
 conflicts=('lkatta')
 source=("$url/releases/download/v$pkgver/lkatta-$pkgver-x86_64-linux.tar.gz")
-sha256sums=('9d6ed8566c679acf1e41532e3ceda4c6e57b74b28b8869db5899baed543b3747')
+sha256sums=('4765853f5de91fa280261ccdd64247ae159480215b98ead529cb167c3757b571')
 
 package() {
   cd "lkatta-$pkgver-x86_64-linux"
