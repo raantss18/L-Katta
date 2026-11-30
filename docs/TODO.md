@@ -213,6 +213,37 @@ Une application généraliste qui s'adapte à chaque utilisateur. Ordre recomman
    Reste : compte AUR et premier envoi (Antsa) ; Flathub refuserait sans doute un Flatpak qui
    lance tout sur la machine.
 
+## Liaison entre appareils et tablette (demandé par Antsa le 2026-11-30) — docs/LIAISON.md
+Choix d'Antsa : Tailscale + chiffrement de bout en bout (Noise) ; clés d'API, comptes mail,
+notifications en direct, outils à distance ; app Android légère (Rust egui).
+- [ ] 1. Identité au trousseau, appairage (QR + code, vérification à 6 chiffres des deux côtés),
+  canal Noise, appareils liés et révocation, écoute sur Tailscale seulement
+- [ ] 2. Notifications en direct entre ordinateurs
+- [ ] 3. Copie des clés et comptes mail entre ordinateurs (accord des deux côtés ; jamais vers la tablette)
+- [ ] 4. Outils à distance : maki d'un autre appareil, accords renvoyés au demandeur, terminal partagé
+- [ ] 5. App Android légère (cœur `lkatta-core` d'abord, docs/ANDROID.md)
+
+## Secrets hors de l'historique des échanges (demandé par Antsa le 2026-11-29) ✔ (pas encore publié)
+- [x] `souvenirs::masquer` : jetons longs, préfixes connus, valeur après « mot de passe : »,
+  cartes (clé de Luhn) ; pas de faux positif sur l'historique réel (commandes, fichiers, IPv6)
+- [x] Échange en cours masqué ; anciens secrets du journal masqués une fois au démarrage
+
+## Terminal dans la bulle (demandé par Antsa le 2026-11-29) ✔ (pas encore publié)
+Choix d'Antsa : seulement les commandes du maki (Konsole reste pour le reste) ; mot de passe
+sudo tapé dans la bulle ; lisible ET lu par un lecteur d'écran.
+- [x] Moteur : src/console.rs — commande détachée (script, setsid, scope systemd, tube nommé),
+  émulation `alacritty_terminal` ; un maki relancé s'y raccroche
+- [x] Mise à jour du système et commandes acceptées dans la bulle ; Konsole en repli ; terminal_lire
+  et terminal_ecrire (jamais dans une invite de mot de passe) sur le terminal de la bulle
+- [x] Carte : couleurs du thème (contraste AA), A− A+ / Ctrl ±, défilement, Copier, Interrompre,
+  Réduire, boutons Oui/Non des questions « [O/n] »
+- [x] Clavier au terminal (Échap rend la main), mot de passe à points (écho coupé lu par termios)
+- [x] Lecteur d'écran : src/acces.rs (AccessKit) pour toute la bulle, annonces polies
+- [x] Essai dans un KWin virtuel : reprise au démarrage, mot de passe, question, fin
+- [ ] Essayer avec Orca pour de vrai (annonces, ordre de lecture) et au clavier seul
+- [ ] Essayer une vraie mise à jour (paru) depuis la bulle, et le Flatpak (pas d'écho lisible :
+  repli sur le texte de l'invite)
+
 ## D'après l'usage réel (analyse demandée par Antsa le 2026-11-29)
 
 Constats : 12 mises à jour système lancées depuis la bulle (2 coupées par un miroir lent) ;

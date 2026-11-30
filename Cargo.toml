@@ -40,6 +40,9 @@ futures-lite = "2"
 wayland-protocols-wlr = { version = "0.3.12", features = ["client"] }
 x11rb = { version = "0.14", features = ["shape", "randr", "cursor"] }
 xkbcommon = { version = "0.8", default-features = false }
+alacritty_terminal = "0.26.0"
+accesskit = "0.25"
+accesskit_unix = "0.24.1"
 
 [profile.dev.package."*"]
 opt-level = 2

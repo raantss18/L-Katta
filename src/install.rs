@@ -260,6 +260,54 @@ pub fn preview_chat(out: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Terminal de la bulle : `lkatta apercu-terminal fichier.png` (avec un HOME d'essai). Trois
+/// états : question de pacman (clair), mot de passe (sombre), commande finie (sombre, réduite).
+pub fn preview_console(out: &str) -> Result<(), String> {
+    let text = draw::Text::load().ok_or(t!("pas de police"))?;
+    let u = 1.2;
+    let mut pm = Pixmap::new(2280, 900).unwrap();
+    pm.fill(tiny_skia::Color::from_rgba8(36, 38, 44, 255));
+    let base = std::env::temp_dir().join(format!("lkatta-apercu-console-{}", std::process::id()));
+    let journal = |n: &str, corps: &str, code: Option<&str>| {
+        let d = base.join(n);
+        let _ = std::fs::create_dir_all(&d);
+        let _ = std::fs::write(d.join("titre"), "Mise à jour du système");
+        let _ = std::fs::write(d.join("debut"), chrono::Local::now().timestamp().to_string());
+        let _ = std::fs::write(d.join("entree"), "");
+        let _ = std::fs::write(d.join("journal.txt"), format!("Script started on x\n{corps}"));
+        if let Some(c) = code {
+            let _ = std::fs::write(d.join("code"), c);
+        }
+        d
+    };
+    let pacman = "\x1b[1;34m::\x1b[0;1m Synchronisation des bases de données de paquets…\x1b[0m\r\n core                     \x1b[32m118,1 Kio\x1b[0m  1204 Kio/s 00:00 [######################] 100%\r\n extra                      \x1b[32m7,9 Mio\x1b[0m  12,1 Mio/s 00:01 [######################] 100%\r\n\x1b[1;34m::\x1b[0;1m Début de la mise à jour complète du système…\x1b[0m\r\n\x1b[1;34m::\x1b[0;1m Résolution des dépendances…\x1b[0m\r\n\x1b[1;33mavertissement :\x1b[0m firefox-140.0-1 est plus récent que extra\r\n\r\nPaquets (4) \x1b[1mfirefox-141.0-1  linux-6.19.2-1  mesa-1:26.0.1-1  vivaldi-7.8-1\x1b[0m\r\n\r\nTaille totale du téléchargement :   \x1b[1m248,30 Mio\x1b[0m\r\nTaille totale installée :        \x1b[1m712,04 Mio\x1b[0m\r\n\r\n\x1b[1;34m::\x1b[0;1m Procéder à l'installation ? [O/n] \x1b[0m";
+    let etats = [
+        ("clair", journal("question", pacman, None), false),
+        ("sombre", journal("mdp", "\x1b[1;34m::\x1b[0;1m Démarrage de la mise à jour…\x1b[0m\r\n[sudo] Mot de passe de antsa : ", None), false),
+        ("sombre", journal("fini", "\x1b[32m(4/4) mise à jour de vivaldi\x1b[0m\r\nterminé\r\n", Some("0")), true),
+    ];
+    for (i, (theme, d, reduite)) in etats.into_iter().enumerate() {
+        draw::set_theme(theme);
+        let mut chat = crate::chat::Chat::new(crate::config::Config::load());
+        chat.toggle();
+        chat.entries = vec![crate::chat::Entry::User("Mets le système à jour".into()), crate::chat::Entry::Maki("C'est lancé dans le terminal de la bulle.".into())];
+        let mut c = crate::console::Console::ouvrir(&d, draw::console_cols(&text, u));
+        c.reduite = reduite;
+        if i == 1 {
+            c.envoyer(b"abcdef");
+        }
+        chat.console = Some(c);
+        let cx = 20.0 + i as f32 * 750.0;
+        let w = draw::chat_width(&chat, u);
+        let _ = w;
+        draw::chat_bubble(&mut pm, &text, &chat, cx + 240.0, 890.0, true, cx, 880.0, u, true, true, 0.0);
+    }
+    let _ = std::fs::remove_dir_all(&base);
+    pm.save_png(out).map_err(|e| e.to_string())?;
+    println!("{}", t!("Discussion : {}", out));
+    Ok(())
+}
+
 /// Côtés, fils et historique : `lkatta apercu-fils fichier.png` (à lancer avec un HOME d'essai :
 /// il crée des fils de démonstration).
 pub fn preview_fils(out: &str) -> Result<(), String> {

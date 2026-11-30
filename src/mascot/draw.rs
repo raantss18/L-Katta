@@ -734,6 +734,8 @@ pub struct ChatLayout {
     /// Hauteur du contenu du panneau et de sa zone visible (px logiques non mis à l'échelle).
     pub panel_content: f32,
     pub panel_view: f32,
+    /// Boutons et zones de la carte du terminal.
+    pub console: Vec<(R, crate::console::Act)>,
 }
 
 /// Hauteur du sélecteur de modèles (avant mise à l'échelle).
@@ -1069,7 +1071,7 @@ fn chat_lines(text: &Text, chat: &crate::chat::Chat, size: f32, w: f32) -> Vec<L
 pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f32, ay: f32, above: bool, bx: f32, by: f32, s: f32, caret: bool, focused: bool, time: f32) -> ChatLayout {
     let size = 14.0 * s;
     let pad = 12.0 * s;
-    let w = 400.0 * s;
+    let w = chat_width(chat, s);
     let inner = w - pad * 2.0;
     let lh = text.line_height(size);
     let mut lay = ChatLayout::default();
@@ -1078,7 +1080,8 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     let max_lines = 13usize;
     let end = lines.len().saturating_sub(chat.scroll.min(lines.len().saturating_sub(1)));
     let start = end.saturating_sub(max_lines);
-    let shown = if zone(chat) { &lines[0..0] } else { &lines[start..end] };
+    let shown = if zone(chat) || console_visible(chat) { &lines[0..0] } else { &lines[start..end] };
+    let console_h = console_h(text, chat, s);
     let hist_h: f32 = shown.iter().map(|l| lh * l.k).sum();
 
     let confirm_lines = confirm_lignes(text, chat, size, inner - 16.0 * s);
@@ -1090,7 +1093,7 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     let presse = presse_visible(chat);
     let presse_h = if presse { 30.0 * s } else { 0.0 };
     let pieces_h = pieces_h(chat, s);
-    let h = pad + header_h + hist_h + confirm_h + presse_h + pieces_h + 8.0 * s + input_h + pad;
+    let h = pad + header_h + hist_h + console_h + confirm_h + presse_h + pieces_h + 8.0 * s + input_h + pad;
     let x = bx;
     let y = by;
     let _ = (y, h);
@@ -1255,11 +1258,16 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     if let Some(done) = copy_rect.take() {
         lay.copy.push(done);
     }
-    if start > 0 && !zone(chat) {
+    if start > 0 && !zone(chat) && !console_visible(chat) {
         tri(pm, x + w / 2.0, y + pad + header_h - 6.0 * s, 4.5 * s, true, th().faint);
     }
     if zone(chat) {
         cy = y + pad + header_h + zone_h(chat) * s;
+    }
+    // Terminal de la bulle (ou sa ligne repliée).
+    if console_h > 0.0 {
+        draw_console(pm, text, chat, (x + pad, cy, inner, console_h), s, time, &mut lay);
+        cy += console_h;
     }
 
     // Confirmation.
@@ -1430,10 +1438,17 @@ fn confirm_lignes(text: &Text, chat: &crate::chat::Chat, size: f32, largeur: f32
 pub fn chat_height(text: &Text, chat: &crate::chat::Chat, s: f32) -> f32 {
     let size = 14.0 * s;
     let lh = text.line_height(size);
-    let lines = chat_lines(text, chat, size, 400.0 * s - 24.0 * s);
+    let w = chat_width(chat, s);
+    let lines = chat_lines(text, chat, size, w - 24.0 * s);
     let n = lines.len().min(13);
-    let hist: f32 = if zone(chat) { zone_h(chat) * s } else { lines[lines.len() - n..].iter().map(|l| lh * l.k).sum() };
-    let confirm = match confirm_lignes(text, chat, size, 400.0 * s - 24.0 * s - 16.0 * s).len() {
+    let hist: f32 = if zone(chat) {
+        zone_h(chat) * s
+    } else if console_visible(chat) {
+        0.0
+    } else {
+        lines[lines.len() - n..].iter().map(|l| lh * l.k).sum()
+    } + console_h(text, chat, s);
+    let confirm = match confirm_lignes(text, chat, size, w - 24.0 * s - 16.0 * s).len() {
         0 => 0.0,
         n => n as f32 * lh + 48.0 * s,
     };
@@ -2644,5 +2659,342 @@ pub(crate) mod tests_texte {
             t.draw(&mut pm, 20.0, 12.0, 38.0, "Coche ✓, flèche ↳, puce ● · drapeau 🇲🇬 · peau 👍🏾", (43, 33, 24));
             pm.save_png(f).unwrap();
         }
+    }
+}
+
+// --- Terminal de la bulle -------------------------------------------------------------------
+
+/// Largeur de la bulle : plus large quand le terminal s'y affiche (une ligne de commande tient).
+pub fn chat_width(chat: &crate::chat::Chat, s: f32) -> f32 {
+    if console_visible(chat) { 600.0 * s } else { 400.0 * s }
+}
+
+/// La carte du terminal occupe la place de l'historique.
+fn console_visible(chat: &crate::chat::Chat) -> bool {
+    chat.console.as_ref().is_some_and(|c| !c.reduite) && !zone(chat)
+}
+
+/// Taille du texte du terminal (réglable : Ctrl + / Ctrl −, boutons A− A+).
+fn console_taille(s: f32) -> f32 {
+    12.5 * s * crate::console::facteur()
+}
+
+/// Largeur d'une colonne : avance du « M » de la police à chasse fixe.
+fn console_case(text: &Text, s: f32) -> f32 {
+    police(text, St::Code).width(console_taille(s), "M").max(1.0)
+}
+
+/// Colonnes qui tiennent dans la carte (le terminal de la commande prend cette largeur).
+pub fn console_cols(text: &Text, s: f32) -> usize {
+    let inner = 600.0 * s - 24.0 * s;
+    ((inner - 20.0 * s) / console_case(text, s)).floor().max(20.0) as usize
+}
+
+const CONSOLE_TETE: f32 = 30.0;
+const CONSOLE_PIED: f32 = 40.0;
+
+/// Hauteur de la carte (ou de sa ligne repliée), avant tout : la même pour le dessin et le placement.
+fn console_h(text: &Text, chat: &crate::chat::Chat, s: f32) -> f32 {
+    match &chat.console {
+        Some(c) if zone(chat) => {
+            let _ = c;
+            0.0
+        }
+        Some(c) if c.reduite => 34.0 * s,
+        Some(c) => {
+            let lh = police(text, St::Code).line_height(console_taille(s));
+            CONSOLE_TETE * s + c.lignes as f32 * lh + 16.0 * s + CONSOLE_PIED * s
+        }
+        None => 0.0,
+    }
+}
+
+fn lum(c: (u8, u8, u8)) -> f32 {
+    let f = |v: u8| {
+        let v = v as f32 / 255.0;
+        if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    };
+    0.2126 * f(c.0) + 0.7152 * f(c.1) + 0.0722 * f(c.2)
+}
+
+/// Rapport de contraste WCAG entre deux couleurs.
+pub fn contraste(a: (u8, u8, u8), b: (u8, u8, u8)) -> f32 {
+    let (la, lb) = (lum(a), lum(b));
+    (la.max(lb) + 0.05) / (la.min(lb) + 0.05)
+}
+
+/// Couleur rapprochée de l'encre jusqu'à un contraste de 4,5 sur le fond (niveau AA).
+pub fn lisible(c: (u8, u8, u8), fond: (u8, u8, u8), encre: (u8, u8, u8)) -> (u8, u8, u8) {
+    let mut k = 0.0;
+    let mut r = c;
+    while contraste(r, fond) < 4.5 && k < 1.0 {
+        k += 0.1;
+        r = mix(c, encre, k);
+    }
+    r
+}
+
+/// Fond et encre du terminal, accordés au papier de la bulle.
+fn console_fond() -> ((u8, u8, u8), (u8, u8, u8)) {
+    if th().sombre { ((24, 21, 18), (232, 222, 200)) } else { ((252, 248, 238), (36, 28, 20)) }
+}
+
+/// Couleurs ANSI adoucies (palette « terre » proche du thème), lues sur le fond du terminal.
+fn ansi(i: u8, sombre: bool) -> (u8, u8, u8) {
+    const CLAIRE: [(u8, u8, u8); 16] = [
+        (40, 34, 28), (168, 52, 36), (52, 118, 58), (150, 108, 20), (44, 86, 150), (128, 64, 132), (32, 120, 128), (120, 110, 96),
+        (96, 88, 78), (190, 70, 50), (64, 140, 70), (170, 128, 30), (60, 104, 176), (150, 80, 156), (40, 140, 150), (60, 52, 44),
+    ];
+    const FONCEE: [(u8, u8, u8); 16] = [
+        (70, 62, 54), (232, 120, 98), (140, 200, 130), (230, 196, 110), (130, 170, 230), (210, 150, 210), (120, 200, 200), (200, 190, 170),
+        (130, 120, 106), (246, 146, 122), (166, 222, 152), (244, 214, 134), (158, 192, 244), (226, 172, 226), (148, 220, 220), (244, 236, 220),
+    ];
+    if sombre { FONCEE[i as usize & 15] } else { CLAIRE[i as usize & 15] }
+}
+
+fn teinte_rgb(t: crate::console::Teinte, defaut: (u8, u8, u8), sombre: bool) -> (u8, u8, u8) {
+    match t {
+        crate::console::Teinte::Defaut => defaut,
+        crate::console::Teinte::Ansi(i) => ansi(i, sombre),
+        crate::console::Teinte::Rgb(r, g, b) => (r, g, b),
+    }
+}
+
+/// Calque du texte du terminal, redessiné seulement quand l'écran change.
+fn console_calque(text: &Text, c: &crate::console::Console, s: f32, w: f32, h: f32) -> Pixmap {
+    let mono = police(text, St::Code);
+    let sz = console_taille(s);
+    let cw = console_case(text, s);
+    let lh = mono.line_height(sz);
+    let sombre = th().sombre;
+    let (fond, encre) = console_fond();
+    let mut pm = Pixmap::new(w.ceil().max(1.0) as u32, h.ceil().max(1.0) as u32).expect("calque");
+    let (ecran, _) = c.ecran();
+    for (y, ligne) in ecran.iter().enumerate() {
+        let py = y as f32 * lh;
+        // Fonds colorés d'abord (barres, sélections de pacman, inversions).
+        for (x, k) in ligne.iter().enumerate() {
+            if k.bg != crate::console::Teinte::Defaut {
+                let b = mix(teinte_rgb(k.bg, fond, sombre), fond, 0.25);
+                rrect(&mut pm, (x as f32 * cw, py, cw + 0.5, lh), 0.0, &paint(b), None);
+            }
+        }
+        // Puis le texte, par morceaux de même couleur, chaque morceau à sa colonne.
+        let mut x = 0;
+        while x < ligne.len() {
+            let k = ligne[x];
+            if k.c == ' ' || k.c == '\0' {
+                x += 1;
+                continue;
+            }
+            let bg = if k.bg == crate::console::Teinte::Defaut { fond } else { mix(teinte_rgb(k.bg, fond, sombre), fond, 0.25) };
+            let fg = lisible(teinte_rgb(k.fg, encre, sombre), bg, if contraste(encre, bg) >= 4.5 { encre } else { fond });
+            let mut morceau = String::new();
+            let x0 = x;
+            while x < ligne.len() && ligne[x].fg == k.fg && ligne[x].bg == k.bg && ligne[x].gras == k.gras && !ligne[x].large && ligne[x].c != '\0' {
+                morceau.push(ligne[x].c);
+                x += 1;
+            }
+            if morceau.is_empty() {
+                // Caractère large (2 colonnes) : seul, à sa place.
+                mono.draw(&mut pm, sz, x0 as f32 * cw, py, &k.c.to_string(), fg);
+                x += 1;
+                continue;
+            }
+            let f = if k.gras { police(text, St::Gras) } else { mono };
+            if std::ptr::eq(f, mono) && (mono.width(sz, &morceau) - morceau.chars().count() as f32 * cw).abs() < 0.5 {
+                f.draw(&mut pm, sz, x0 as f32 * cw, py, morceau.trim_end(), fg);
+            } else {
+                // Police sans chasse fixe (gras, repli) : un caractère par colonne.
+                for (i, ch) in morceau.chars().enumerate() {
+                    if ch != ' ' {
+                        mono.draw(&mut pm, sz, (x0 + i) as f32 * cw, py, &ch.to_string(), fg);
+                    }
+                }
+            }
+        }
+    }
+    pm
+}
+
+/// Carte du terminal : en-tête (commande, état, boutons), écran, pied (mot de passe, question).
+fn draw_console(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s: f32, time: f32, lay: &mut ChatLayout) {
+    use crate::console::Act;
+    let Some(c) = &chat.console else { return };
+    let (x, y, w, _) = area;
+    let fs = 12.0 * s;
+    let g = police(text, St::Gras);
+    let (fond, encre) = console_fond();
+    // Ligne repliée : la commande, son état, « Afficher ».
+    if c.reduite {
+        let r = (x, y + 4.0 * s, w, 26.0 * s);
+        rrect(pm, r, 6.0 * s, &paint_a(th().field, 0.9), Some((th().field_border, 1.0)));
+        let etat = etat_console(c);
+        let lab = t!("Afficher");
+        let bw = text.width(fs, lab) + 18.0 * s;
+        let b = (r.0 + r.2 - bw - 4.0 * s, r.1 + 3.0 * s, bw, r.3 - 6.0 * s);
+        invite(pm, r.0 + 8.0 * s, r.1 + r.3 / 2.0, s, th().acc);
+        let place = b.0 - r.0 - 34.0 * s;
+        let t = ajuster(text, fs, &format!("{} · {}", c.titre, etat.0), place);
+        text.draw(pm, fs, r.0 + 26.0 * s, r.1 + (r.3 - text.line_height(fs)) / 2.0, &t, etat.1);
+        pill(pm, text, b, lab, th().acc, true, fs);
+        lay.console.push((b, Act::Afficher));
+        lay.console.push((r, Act::Afficher));
+        return;
+    }
+    let mono = police(text, St::Code);
+    let sz = console_taille(s);
+    let lh = mono.line_height(sz);
+    let cw = console_case(text, s);
+    // En-tête.
+    let ty = y + 3.0 * s;
+    invite(pm, x + 8.0 * s, ty + 11.0 * s, s, th().acc);
+    let etat = etat_console(c);
+    let mut boutons: Vec<(String, Act, bool)> = vec![("A−".into(), Act::Moins, false), ("A+".into(), Act::Plus, false), (t!("Copier").into(), Act::Copier, false)];
+    if c.en_cours() {
+        boutons.push((t!("Interrompre").into(), Act::Interrompre, false));
+        boutons.push((t!("Réduire").into(), Act::Reduire, false));
+    } else {
+        boutons.push((t!("Fermer").into(), Act::Fermer, true));
+    }
+    let mut bx = x + w;
+    for (lab, act, plein) in boutons.iter().rev() {
+        let bw = text.width(fs, lab) + 16.0 * s;
+        bx -= bw;
+        let r = (bx, ty, bw, 22.0 * s);
+        let couleur = if *act == Act::Interrompre { th().err } else { th().acc };
+        pill(pm, text, r, lab, couleur, *plein, fs);
+        lay.console.push((r, *act));
+        bx -= 5.0 * s;
+    }
+    let tx = x + 26.0 * s;
+    let titre = ajuster(g, fs, &c.titre, (bx - tx - 8.0 * s - text.width(fs, &etat.0)).max(40.0 * s));
+    g.draw(pm, fs, tx, ty + (22.0 * s - g.line_height(fs)) / 2.0, &titre, th().text);
+    let ex = tx + g.width(fs, &titre) + 8.0 * s;
+    let points = if c.en_cours() { ".".repeat(1 + ((time * 2.0) as usize % 3)) } else { String::new() };
+    text.draw(pm, fs, ex, ty + (22.0 * s - text.line_height(fs)) / 2.0, &format!("{}{points}", etat.0), etat.1);
+    // Écran.
+    let ecran = (x, y + CONSOLE_TETE * s, w, c.lignes as f32 * lh + 16.0 * s);
+    let focus = chat.console_focus();
+    rrect(pm, ecran, 8.0 * s, &paint(fond), Some((if focus { th().acc } else { th().field_border }, if focus { 2.0 * s } else { 1.0 })));
+    lay.console.push((ecran, Act::Focus));
+    let (gx, gy) = (ecran.0 + 10.0 * s, ecran.1 + 8.0 * s);
+    let (gw, gh) = (c.cols as f32 * cw, c.lignes as f32 * lh);
+    thread_local! {
+        static CACHE: std::cell::RefCell<Option<((u64, usize, u32, bool, u32), Pixmap)>> = const { std::cell::RefCell::new(None) };
+    }
+    let cle = (c.change, c.cols, sz.to_bits(), th().sombre, (gw * 10.0) as u32);
+    CACHE.with(|k| {
+        let mut k = k.borrow_mut();
+        if k.as_ref().is_none_or(|(c0, _)| *c0 != cle) {
+            *k = Some((cle, console_calque(text, c, s, gw, gh)));
+        }
+        if let Some((_, calque)) = k.as_ref() {
+            poser(pm, calque, gx.round() as i32, gy.round() as i32);
+        }
+    });
+    if c.defilee() {
+        let lab = t!("Historique · Fin : revenir en bas");
+        let lw = text.width(fs * 0.9, lab) + 12.0 * s;
+        let r = (ecran.0 + ecran.2 - lw - 6.0 * s, ecran.1 + 4.0 * s, lw, 18.0 * s);
+        rrect(pm, r, 4.0 * s, &paint(th().chip), None);
+        text.draw(pm, fs * 0.9, r.0 + 6.0 * s, r.1 + (r.3 - text.line_height(fs * 0.9)) / 2.0, lab, th().chip_text);
+    }
+    // Curseur : bloc plein quand le clavier est au terminal, cadre sinon.
+    let (_, curseur) = c.ecran();
+    if let Some((cy, cx)) = curseur
+        && !c.mot_de_passe()
+    {
+        let r = (gx + cx as f32 * cw, gy + cy as f32 * lh, cw, lh);
+        if focus {
+            if (time * 2.0) as i64 % 2 == 0 {
+                rrect(pm, r, 1.0, &paint_a(encre, 0.75), None);
+            }
+        } else {
+            rrect(pm, r, 1.0, &paint_a(encre, 0.0), Some((th().faint, 1.0)));
+        }
+    }
+    // Pied : mot de passe, question fermée, ou aide.
+    let py = ecran.1 + ecran.3 + 6.0 * s;
+    let pied = (x, py, w, CONSOLE_PIED * s - 8.0 * s);
+    if c.mot_de_passe() {
+        rrect(pm, pied, 8.0 * s, &paint(th().field), Some((th().acc, 2.0 * s)));
+        cadenas(pm, pied.0 + 14.0 * s, pied.1 + pied.3 / 2.0, s, th().acc);
+        let lab = t!("Mot de passe demandé (il reste caché) :");
+        let ly = pied.1 + (pied.3 - text.line_height(fs)) / 2.0;
+        text.draw(pm, fs, pied.0 + 28.0 * s, ly, lab, th().text);
+        let mut dx = pied.0 + 28.0 * s + text.width(fs, lab) + 10.0 * s;
+        for _ in 0..c.points.min(24) {
+            disc(pm, Transform::identity(), dx + 3.5 * s, pied.1 + pied.3 / 2.0, 3.5 * s, &paint(th().text));
+            dx += 10.0 * s;
+        }
+        if focus && (time * 2.0) as i64 % 2 == 0 {
+            line(pm, Transform::identity(), (dx, ly + 2.0), (dx, ly + text.line_height(fs) - 2.0), 1.4, th().text);
+        }
+        lay.console.push((pied, Act::Focus));
+    } else if let Some(q) = c.question() {
+        let lab = t!("La commande demande une réponse :");
+        text.draw(pm, fs, pied.0 + 2.0 * s, pied.1 + (pied.3 - text.line_height(fs)) / 2.0, lab, th().text);
+        let mut bx = pied.0 + text.width(fs, lab) + 12.0 * s;
+        for (oui, nom, lettre) in [(true, t!("Oui"), q.oui.clone()), (false, t!("Non"), q.non.clone())] {
+            let l = format!("{nom} ({lettre})");
+            let bw = text.width(fs, &l) + 22.0 * s;
+            let r = (bx, pied.1 + 2.0 * s, bw, pied.3 - 4.0 * s);
+            let defaut = q.defaut_oui == Some(oui);
+            pill(pm, text, r, &l, if oui { th().acc } else { th().soft }, defaut, fs);
+            lay.console.push((r, Act::Repondre(oui)));
+            bx += bw + 6.0 * s;
+        }
+    } else {
+        let aide = if !c.en_cours() {
+            t!("Terminé. « Copier » garde tout le texte ; « Fermer » range le terminal.")
+        } else if focus {
+            t!("Le clavier va au terminal · Échap : revenir à la discussion · Ctrl+C : interrompre")
+        } else {
+            t!("Clique dans le terminal pour y taper.")
+        };
+        let t = ajuster(text, fs * 0.95, aide, w);
+        text.draw(pm, fs * 0.95, pied.0 + 2.0 * s, pied.1 + (pied.3 - text.line_height(fs * 0.95)) / 2.0, &t, th().soft);
+    }
+}
+
+/// État d'une commande : texte et couleur.
+fn etat_console(c: &crate::console::Console) -> (String, (u8, u8, u8)) {
+    match c.code {
+        None => (t!("en cours").into(), th().soft),
+        Some(0) => (t!("terminé").into(), th().acc),
+        Some(-1) => (t!("arrêté en route").into(), th().err),
+        Some(n) => (t!("échec (code {})", n), th().err),
+    }
+}
+
+/// Texte raccourci à une largeur.
+fn ajuster(text: &Text, sz: f32, t: &str, w: f32) -> String {
+    let mut n = t.chars().count();
+    let mut r = t.to_string();
+    while n > 3 && text.width(sz, &r) > w {
+        n -= 1;
+        r = short(t, n);
+    }
+    r
+}
+
+/// Petite invite « >_ » (icône du terminal).
+fn invite(pm: &mut Pixmap, x: f32, cy: f32, s: f32, c: (u8, u8, u8)) {
+    line(pm, Transform::identity(), (x, cy - 4.0 * s), (x + 4.5 * s, cy), 1.6 * s, c);
+    line(pm, Transform::identity(), (x + 4.5 * s, cy), (x, cy + 4.0 * s), 1.6 * s, c);
+    line(pm, Transform::identity(), (x + 7.0 * s, cy + 4.5 * s), (x + 13.0 * s, cy + 4.5 * s), 1.6 * s, c);
+}
+
+/// Cadenas (mot de passe).
+fn cadenas(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, c: (u8, u8, u8)) {
+    rrect(pm, (cx - 5.0 * s, cy - 1.0 * s, 10.0 * s, 8.0 * s), 1.5 * s, &paint(c), None);
+    let mut pb = PathBuilder::new();
+    pb.move_to(cx - 3.2 * s, cy - 1.0 * s);
+    pb.line_to(cx - 3.2 * s, cy - 3.5 * s);
+    pb.cubic_to(cx - 3.2 * s, cy - 7.5 * s, cx + 3.2 * s, cy - 7.5 * s, cx + 3.2 * s, cy - 3.5 * s);
+    pb.line_to(cx + 3.2 * s, cy - 1.0 * s);
+    if let Some(p) = pb.finish() {
+        pm.stroke_path(&p, &paint(c), &Stroke { width: 1.5 * s, ..Default::default() }, Transform::identity(), None);
     }
 }

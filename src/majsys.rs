@@ -167,6 +167,12 @@ pub fn lancer() -> Result<String, String> {
     std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
     std::fs::write(d.join("debut"), maintenant().to_string()).map_err(|e| e.to_string())?;
     let flatpak = which("flatpak") && !crate::hote::flatpak();
+    if crate::console::disponible() {
+        // Dans la bulle : détachée du maki, suivie par les mêmes fichiers (pid, journal, code).
+        let cmd = if flatpak { format!("{} && flatpak update", g.commande) } else { g.commande.to_string() };
+        crate::console::lancer(&d, t!("Mise à jour du système"), &cmd)?;
+        return Ok(t!("C'est lancé dans le terminal de la bulle ({}) : réponds à ses questions et tape ton mot de passe directement dedans. Je te dirai quand c'est fini, avec le bilan.", g.commande));
+    }
     crate::terminal::run_visible(&script(&g, &d, which("script"), flatpak))?;
     Ok(t!("C'est lancé dans le terminal « L Katta » ({}) : valide là-bas (et tape ton mot de passe s'il le demande). Je te dirai quand c'est fini, avec le bilan.", g.commande).into())
 }

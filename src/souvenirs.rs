@@ -48,14 +48,151 @@ pub fn secret(t: &str) -> bool {
     re.is_match(t)
 }
 
-/// Masque les clés et numéros sensibles d'un texte (journal des échanges).
+pub const MASQUE: &str = "[secret masqué]";
+
+/// Masque les clés, jetons, mots de passe et numéros sensibles d'un texte (journal des
+/// échanges) : préfixes connus, numéros de carte, valeur après « mot de passe : », et chaque
+/// mot que le filtre du presse-papiers prendrait pour un secret.
 pub fn masquer(t: &str) -> String {
     use std::sync::OnceLock;
     static RE: OnceLock<regex_lite::Regex> = OnceLock::new();
+    static CLE: OnceLock<regex_lite::Regex> = OnceLock::new();
     let re = RE.get_or_init(|| {
         regex_lite::Regex::new(r"\b(sk-|sk_|gsk_|hf_|ghp_|gho_|github_pat_|xai-|nvapi-|AIza)[A-Za-z0-9_\-]{8,}|\b(?:\d[ -]?){13,19}\b").expect("regex")
     });
-    re.replace_all(t, "[secret masqué]").into_owned()
+    // « mot de passe : xxx », « password=xxx », « mon mdp est xxx », « token: xxx ».
+    let cle = CLE.get_or_init(|| {
+        regex_lite::Regex::new(r"(?i)(\b(?:mot de passe|password|passwd|mdp|token|jeton|api[_ -]?key|clé api|code pin|teny miafina)\s*(?:[:=]|est|is)\s*)([^\s\[]\S*)")
+            .expect("regex")
+    });
+    // Numéros de carte : seulement s'ils passent la clé de Luhn (pas une ligne de `ps`).
+    let t = re.replace_all(t, |c: &regex_lite::Captures| {
+        let x = &c[0];
+        let avant = t[..c.get(0).map_or(0, |m| m.start())].chars().next_back();
+        if c.get(1).is_some()
+            || (luhn(x) && forme_carte(x) && !matches!(avant, Some('/' | '=' | '?' | '&')))
+        {
+            MASQUE.to_string()
+        } else {
+            x.to_string()
+        }
+    });
+    let t = cle.replace_all(&t, |c: &regex_lite::Captures| format!("{}{MASQUE}", &c[1]));
+    // Mot à mot, en gardant les espaces et la ponctuation autour.
+    let mut out = String::with_capacity(t.len());
+    let mut reste: &str = &t;
+    while !reste.is_empty() {
+        let fin = reste.find(char::is_whitespace).unwrap_or(reste.len());
+        let (mot, apres) = reste.split_at(fin);
+        out.push_str(&masquer_mot(mot));
+        let blanc = apres
+            .find(|c: char| !c.is_whitespace())
+            .unwrap_or(apres.len());
+        out.push_str(&apres[..blanc]);
+        reste = &apres[blanc..];
+    }
+    out
+}
+
+/// Un mot de texte libre est-il un jeton ? Plus strict que le filtre du presse-papiers (fait
+/// pour une copie isolée) : dans une phrase ou une commande, `2>/dev/null`, un nom de fichier
+/// ou une adresse IPv6 ne doivent pas être masqués.
+fn jeton(m: &str) -> bool {
+    let n = m.chars().count();
+    let bas = m.to_lowercase();
+    if crate::clipboard::PREFIXES_JETON
+        .iter()
+        .any(|p| bas.starts_with(p))
+        && n >= 16
+        && !m.contains('/')
+    {
+        return true;
+    }
+    if !(24..=512).contains(&n)
+        || !m
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "-_.+/=".contains(c))
+        || m.contains("//")
+    {
+        return false;
+    }
+    // Nom de fichier (« Screenshot_20261110_205301.png ») ou chemin : non.
+    // Nom construit (« Screenshot_20261110_205301 ») : chaque morceau tout en lettres ou tout en chiffres.
+    if m.split(['-', '_', '.']).all(|p| {
+        p.chars().all(|c| c.is_ascii_alphabetic()) || p.chars().all(|c| c.is_ascii_digit())
+    }) {
+        return false;
+    }
+    let extension = m.rsplit_once('.').is_some_and(|(_, e)| {
+        (1..=5).contains(&e.len())
+            && e.chars().all(|c| c.is_ascii_alphanumeric())
+            && e.chars().any(|c| c.is_ascii_alphabetic())
+    });
+    if extension || m.starts_with(['/', '.', '-']) || m.matches('/').count() > 2 {
+        return false;
+    }
+    let (min, maj) = (
+        m.chars().any(|c| c.is_ascii_lowercase()),
+        m.chars().any(|c| c.is_ascii_uppercase()),
+    );
+    let chiffres = m.chars().filter(char::is_ascii_digit).count();
+    let au_milieu = m
+        .trim_end_matches(|c: char| c.is_ascii_digit())
+        .chars()
+        .any(|c| c.is_ascii_digit());
+    // Lettres des deux casses et chiffres mêlés (les empreintes hexadécimales, sommes SHA ou
+    // identifiants de démarrage, restent lisibles : ce ne sont pas des secrets).
+    min && maj && chiffres >= 2 && au_milieu
+}
+
+/// « 4111111111111111 » ou des blocs de 4 (« 4111 1111 1111 1111 », le dernier plus court).
+fn forme_carte(x: &str) -> bool {
+    let blocs: Vec<&str> = x
+        .trim()
+        .split([' ', '-'])
+        .filter(|b| !b.is_empty())
+        .collect();
+    blocs.len() == 1
+        || blocs.iter().rev().skip(1).all(|b| b.len() == 4)
+            && blocs.last().is_some_and(|b| (1..=4).contains(&b.len()))
+}
+
+fn luhn(x: &str) -> bool {
+    let d: Vec<u32> = x.chars().filter_map(|c| c.to_digit(10)).collect();
+    let somme: u32 = d
+        .iter()
+        .rev()
+        .enumerate()
+        .map(|(i, &v)| {
+            if i % 2 == 1 {
+                let w = v * 2;
+                if w > 9 { w - 9 } else { w }
+            } else {
+                v
+            }
+        })
+        .sum();
+    (13..=19).contains(&d.len()) && somme.is_multiple_of(10)
+}
+
+fn masquer_mot(mot: &str) -> String {
+    let bords: &[char] = &[
+        '.', ',', ';', ':', '!', '?', '(', ')', '[', ']', '{', '}', '"', '\'', '«', '»', '<', '>',
+        '`', '*',
+    ];
+    let coeur = mot.trim_matches(bords);
+    // Élisions et mots composés français (« L'Assemblée », « aujourd'hui ») : jamais des secrets.
+    // Un mot déjà masqué (« password=[secret masqué] ») n'est pas repris.
+    if coeur.is_empty()
+        || mot.contains("[secret")
+        || mot.contains("masqué]")
+        || coeur.contains(['\'', '’'])
+        || !jeton(coeur)
+    {
+        return mot.to_string();
+    }
+    let debut = mot.find(coeur).unwrap_or(0);
+    format!("{}{MASQUE}{}", &mot[..debut], &mot[debut + coeur.len()..])
 }
 
 /// Un fait proposé par le modèle est-il digne d'être gardé ?
@@ -218,6 +355,56 @@ mod tests {
         assert!(!acceptable("Antsa veut que tu nettoies le cache"));
         assert!(!acceptable("ok"));
         assert_eq!(lire_json("```json\n{\"souvenirs\": [\"A aime le thé\"]}\n```"), vec!["A aime le thé"]);
+        assert!(lire_json("rien").is_empty());
+    }
+
+    #[test]
+    fn masque_les_secrets_du_journal() {
+        // Valeurs inventées.
+        let jeton = concat!("AQ", ".", "Factice0Jeton1Pour2Essai3Seulement4xyz");
+        assert_eq!(
+            masquer(&format!("c'est quoi ce code ({jeton}) ?")),
+            "c'est quoi ce code ([secret masqué]) ?"
+        );
+        assert_eq!(
+            masquer("mon mot de passe est soleil, retiens-le"),
+            "mon mot de passe est [secret masqué] retiens-le"
+        );
+        assert_eq!(masquer("password=Rq4mZt8sLw2V"), "password=[secret masqué]");
+        let long = "Rq4mZt8sLw2VkP7xNc3bHj9Q";
+        assert_eq!(
+            masquer(&format!("Essaie {long}\npuis rien")),
+            "Essaie [secret masqué]\npuis rien"
+        );
+        // Le texte ordinaire ne bouge pas.
+        for t in [
+            "L'Assemblée nationale vote aujourd'hui, à 14h30 ; voir https://exemple.mg/a?b=1.",
+            "Mets à jour paru et flatpak sur ~/GitHub/L-Katta (version 0.3.7).",
+            "Écris à antsa@exemple.mg avant le 05/12/2026 — merci !",
+            "du -h 2>/dev/null ~ | sort -rh ; ls Screenshot_20261110_205301.png 2>&1 | head",
+            "adresses IPv6 2607:6bc0::10 ; journalctl -9 ; sha a3f5c2e1b4d6f7089a1b2c3d4e5f60718293a4b5",
+            "https://x.com/a/status/1858263942357770240?s=19 ; fd -t f 'Screenshot_20261110_205301' ; ps : 0.1  0.0 2112460 123456 ?",
+            "fichier seance1_intro_rv.pdf, Derivation.pdf ; antsa-nitroanv1541 kernel: [whatsapp]",
+        ] {
+            assert_eq!(masquer(t), t);
+        }
+        assert_eq!(
+            masquer(&masquer("mdp: Rq4mZt8sLw2V")),
+            "mdp: [secret masqué]"
+        );
+        assert_eq!(
+            masquer("carte 4111 1111 1111 1111 !"),
+            "carte [secret masqué] !"
+        );
+        assert!(acceptable(
+            "Antsa prépare un cours de mathématiques pour la L1"
+        ));
+        assert!(!acceptable("Antsa veut que tu nettoies le cache"));
+        assert!(!acceptable("ok"));
+        assert_eq!(
+            lire_json("```json\n{\"souvenirs\": [\"A aime le thé\"]}\n```"),
+            vec!["A aime le thé"]
+        );
         assert!(lire_json("rien").is_empty());
     }
 

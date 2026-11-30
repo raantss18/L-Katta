@@ -153,6 +153,8 @@ struct App {
     entered: bool,
     chat: Chat,
     chat_layout: Option<ChatLayout>,
+    /// Description de la bulle pour le lecteur d'écran (AccessKit, AT-SPI).
+    acces: Option<crate::acces::Acces>,
     bubble_layout: Option<draw::BubbleLayout>,
     bold: Option<draw::Text>,
     maki_rect: R,
@@ -392,6 +394,7 @@ impl App {
             entered: false,
             chat: Chat::new(cfg.clone()),
             chat_layout: None,
+            acces: Some(crate::acces::Acces::new()),
             bubble_layout: None,
             bold: draw::load_bold(),
             maki_rect: (0.0, 0.0, 0.0, 0.0),
@@ -1038,6 +1041,30 @@ impl App {
         if !self.chat.flux.is_empty() {
             self.maki.set_attitude(behavior::Attitude::Parle, 0.4);
         }
+        // Actions demandées par le lecteur d'écran (boutons, focus).
+        let demandes = self.acces.as_mut().map(|a| a.demandes()).unwrap_or_default();
+        for d in demandes {
+            use crate::acces::Demande;
+            match d {
+                Demande::Fermer => {
+                    if self.chat.open {
+                        self.toggle_chat();
+                    }
+                }
+                Demande::Console(a) => self.chat.console_act(a),
+                Demande::Saisie => {
+                    if let Some(c) = &mut self.chat.console {
+                        c.focus = false;
+                    }
+                }
+                Demande::Accord(oui) => {
+                    if self.chat.confirm.is_some() {
+                        self.chat.answer(oui);
+                    }
+                }
+                Demande::Arreter => self.chat.arreter(),
+            }
+        }
         for sig in self.chat.poll() {
             match sig {
                 Signal::Answered(t) if !self.chat.open => {
@@ -1047,6 +1074,7 @@ impl App {
                 }
                 Signal::Answered(_) => self.maki.react(Kind::Answer),
                 Signal::NeedsConfirm if !self.chat.open => self.toggle_chat(),
+                Signal::Console if !self.chat.open => self.toggle_chat(),
                 Signal::ConfigChanged => self.reload(),
                 _ => {}
             }
@@ -1141,6 +1169,9 @@ impl App {
         }
         let t0 = Instant::now();
         self.render_inner();
+        if let Some(a) = &mut self.acces {
+            a.maj(&self.chat, self.chat_layout.as_ref(), (self.sw as f32, self.sh as f32), self.kb_focus);
+        }
         let c = t0.elapsed().as_secs_f32().min(0.1);
         // Moyenne glissante du coût d'une image (les images sautées comptent pour rien).
         if c > 0.0005 {
@@ -1214,8 +1245,9 @@ impl App {
         let mut chat_box = None;
         if !cache {
             if let (true, Some(text)) = (self.chat.open, &self.text) {
+                self.chat.console_cols = draw::console_cols(text, u);
                 let bh = draw::chat_height(text, &self.chat, u) + 16.0 * u;
-                let bw = 400.0 * u;
+                let bw = draw::chat_width(&self.chat, u);
                 // La bulle passe au-dessus du haut du personnage (oreilles comprises).
                 let top = r_maki.1 + 20.0 * s;
                 let above = top - bh - 14.0 * u > 0.0;
@@ -1488,9 +1520,18 @@ impl App {
                 if button != BTN_LEFT {
                     return;
                 }
-                if let Some(r) = lay.stop.filter(|r| hit(*r, local)) {
+                let bouton_console = lay.console.iter().find(|(r, a)| *a != crate::console::Act::Focus && hit(*r, local)).or_else(|| lay.console.iter().find(|(r, _)| hit(*r, local)));
+                if let Some((_, a)) = bouton_console {
+                    self.chat.console_act(*a);
+                    self.set_interactivity(KeyboardInteractivity::OnDemand);
+                } else if let Some(r) = lay.stop.filter(|r| hit(*r, local)) {
                     let _ = r;
                     self.chat.arreter();
+                } else if hit(lay.input, local) && self.chat.console_focus() {
+                    // Clic dans la saisie : le clavier revient à la discussion.
+                    if let Some(c) = &mut self.chat.console {
+                        c.focus = false;
+                    }
                 } else if lay.joindre.is_some_and(|r| hit(r, local)) {
                     self.chat.joindre();
                 } else if let Some((_, i)) = lay.pieces.iter().find(|(r, _)| hit(*r, local)) {
@@ -1606,6 +1647,54 @@ impl App {
         }
     }
 
+    /// Touche pour le terminal de la bulle (il a le clavier).
+    fn touche_console(&mut self, ev: KeyEvent) {
+        let (ctrl, shift) = (self.ctrl, self.shift);
+        let Some(c) = &mut self.chat.console else { return };
+        match ev.keysym {
+            // Échap rend le clavier à la discussion (jamais envoyé à la commande).
+            Keysym::Escape => c.focus = false,
+            // Taille du texte.
+            Keysym::plus | Keysym::equal | Keysym::KP_Add if ctrl => crate::console::zoom(0.1),
+            Keysym::minus | Keysym::KP_Subtract if ctrl => crate::console::zoom(-0.1),
+            // Copier / coller comme dans les terminaux (Ctrl+Maj), et Maj+Inser.
+            Keysym::C | Keysym::c if ctrl && shift => {
+                let _ = crate::clipboard::copy(&c.texte_complet());
+            }
+            Keysym::V | Keysym::v if ctrl && shift => {
+                if let Some(o) = crate::clipboard::coller() {
+                    c.envoyer(&o);
+                }
+            }
+            Keysym::Insert if shift => {
+                if let Some(o) = crate::clipboard::coller() {
+                    c.envoyer(&o);
+                }
+            }
+            Keysym::Page_Up | Keysym::KP_Page_Up => c.defiler(c.lignes as i32 - 2),
+            Keysym::Page_Down | Keysym::KP_Page_Down => c.defiler(-(c.lignes as i32 - 2)),
+            Keysym::End | Keysym::KP_End if c.defilee() => c.defiler(-100_000),
+            k => {
+                let nom = match k {
+                    Keysym::Return | Keysym::KP_Enter => "Return",
+                    Keysym::BackSpace => "BackSpace",
+                    Keysym::Tab => "Tab",
+                    Keysym::Up | Keysym::KP_Up => "Up",
+                    Keysym::Down | Keysym::KP_Down => "Down",
+                    Keysym::Left | Keysym::KP_Left => "Left",
+                    Keysym::Right | Keysym::KP_Right => "Right",
+                    Keysym::Home | Keysym::KP_Home => "Home",
+                    Keysym::End | Keysym::KP_End => "End",
+                    Keysym::Delete | Keysym::KP_Delete => "Delete",
+                    _ => "",
+                };
+                if let Some(o) = crate::console::touche(nom, ev.utf8.as_deref(), ctrl) {
+                    c.envoyer(&o);
+                }
+            }
+        }
+    }
+
     fn on_key(&mut self, ev: KeyEvent) {
         if !self.chat.open || !self.kb_focus {
             return;
@@ -1627,6 +1716,11 @@ impl App {
                     }
                 }
             }
+            self.render();
+            return;
+        }
+        if self.chat.console_focus() {
+            self.touche_console(ev);
             self.render();
             return;
         }
@@ -2245,6 +2339,10 @@ impl App {
                         let max = (content - view).max(0.0);
                         p.scroll = (p.scroll + if d > 0.0 { 40.0 } else if d < 0.0 { -40.0 } else { 0.0 }).clamp(0.0, max);
                     }
+                } else if let Some(c) = self.chat.console.as_mut().filter(|_| self.chat_layout.as_ref().is_some_and(|l| l.console.iter().any(|(r, a)| *a == crate::console::Act::Focus && hit(*r, dl)))) {
+                    // Molette sur le terminal : son historique.
+                    let d = if vertical.discrete != 0 { vertical.discrete as f64 } else { vertical.absolute / 10.0 };
+                    c.defiler(if d < 0.0 { 3 } else if d > 0.0 { -3 } else { 0 });
                 } else if self.chat_layout.as_ref().is_some_and(|l| hit(l.rect, dl)) {
                     let d = if vertical.discrete != 0 { vertical.discrete as f64 } else { vertical.absolute / 10.0 };
                     if d < 0.0 {

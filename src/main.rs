@@ -18,7 +18,9 @@ mod garde;
 mod bureau;
 mod chat;
 mod cles;
+mod acces;
 mod clipboard;
+mod console;
 mod config;
 mod conseils;
 mod daemon;
@@ -360,6 +362,7 @@ fn main() {
         }
         "apercu-film" => film::rendre(args.get(1).map(String::as_str).unwrap_or("lkatta.mp4"), args.get(2).and_then(|x| x.parse().ok())),
         "apercu-fils" => install::preview_fils(args.get(1).map(String::as_str).unwrap_or("lkatta-fils.png")),
+        "apercu-terminal" => install::preview_console(args.get(1).map(String::as_str).unwrap_or("lkatta-terminal.png")),
         "apercu-discussion" => install::preview_chat(args.get(1).map(String::as_str).unwrap_or("lkatta-discussion.png")),
         "apercu-reglages" => install::preview_settings(args.get(1).map(String::as_str).unwrap_or("lkatta-reglages.png")),
         "mesure-bulle" => install::mesure_bulle(),

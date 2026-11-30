@@ -72,6 +72,62 @@ pub fn journaliser_etapes(question: &str, reponse: &str, etapes: &[String]) {
     }
 }
 
+/// Masque, une fois, les secrets gardés dans le journal par une version plus ancienne.
+/// Rend le nombre de lignes changées ; le fichier n'est réécrit que s'il y en a.
+pub fn purger_secrets() -> usize {
+    purger_fichier(&journal_file())
+}
+
+fn purger_fichier(f: &std::path::Path) -> usize {
+    let Ok(txt) = std::fs::read_to_string(f) else {
+        return 0;
+    };
+    let mut n = 0;
+    let lignes: Vec<String> = txt
+        .lines()
+        .map(|l| {
+            let propre = masquer_ligne(l);
+            if propre != l {
+                n += 1;
+            }
+            propre
+        })
+        .collect();
+    if n > 0 {
+        let _ = paths::write_private(f, (lignes.join("\n") + "\n").as_bytes());
+    }
+    n
+}
+
+fn masquer_ligne(l: &str) -> String {
+    let Ok(mut v) = serde_json::from_str::<serde_json::Value>(l) else {
+        return l.to_string();
+    };
+    let m = crate::souvenirs::masquer;
+    let mut change = false;
+    for k in ["q", "r"] {
+        if let Some(s) = v[k].as_str() {
+            let p = m(s);
+            if p != s {
+                change = true;
+                v[k] = json!(p);
+            }
+        }
+    }
+    if let Some(a) = v["etapes"].as_array_mut() {
+        for e in a.iter_mut() {
+            if let Some(s) = e.as_str() {
+                let p = m(s);
+                if p != s {
+                    change = true;
+                    *e = json!(p);
+                }
+            }
+        }
+    }
+    if change { v.to_string() } else { l.to_string() }
+}
+
 /// Recherche plein texte (tous les mots) dans le journal des échanges, plus récents d'abord.
 pub fn chercher(requete: &str) -> String {
     let mots: Vec<String> = requete.to_lowercase().split_whitespace().filter(|w| w.len() > 2).map(String::from).collect();
@@ -163,7 +219,7 @@ fn en_cours_file() -> std::path::PathBuf {
 
 /// Une question part au cerveau.
 pub fn en_cours_debut(question: &str) {
-    let _ = paths::write_private(&en_cours_file(), json!({"q": question, "etapes": []}).to_string().as_bytes());
+    let _ = paths::write_private(&en_cours_file(), json!({"q": crate::souvenirs::masquer(question), "etapes": []}).to_string().as_bytes());
 }
 
 /// Une étape faite (commande lancée, outil, résultat abrégé).
@@ -171,7 +227,7 @@ pub fn en_cours_etape(etape: &str) {
     let Ok(t) = std::fs::read_to_string(en_cours_file()) else { return };
     let Ok(mut v) = serde_json::from_str::<serde_json::Value>(&t) else { return };
     if let Some(a) = v["etapes"].as_array_mut() {
-        a.push(json!(etape));
+        a.push(json!(crate::souvenirs::masquer(etape)));
     }
     let _ = paths::write_private(&en_cours_file(), v.to_string().as_bytes());
 }
@@ -194,3 +250,32 @@ pub fn en_cours_repris() -> Option<Echange> {
 }
 
 pub const INTERROMPU: &str = "(réponse interrompue : L Katta a été arrêté pendant qu'il travaillait. Repose la question si besoin.)";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn purge_masque_les_anciens_secrets() {
+        let dir = std::env::temp_dir().join(format!("lkatta-journal-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&dir);
+        let f = dir.join("historique.jsonl");
+        // Valeurs inventées.
+        let jeton = concat!("AQ", ".", "Factice0Jeton1Pour2Essai3Seulement4xyz");
+        let propre = json!({"quand": "2026-11-21T22:32:15+03:00", "q": "Bonjour", "r": "Salut !"})
+            .to_string();
+        let sale = json!({"quand": "2026-11-21T22:33:00+03:00", "q": format!("c'est quoi {jeton} ?"), "r": "Un jeton.", "etapes": [format!("lu {jeton}")]}).to_string();
+        std::fs::write(&f, format!("{propre}\n{sale}\n")).unwrap();
+        assert_eq!(purger_fichier(&f), 1);
+        let txt = std::fs::read_to_string(&f).unwrap();
+        assert!(!txt.contains(jeton));
+        assert_eq!(txt.lines().next().unwrap(), propre);
+        assert_eq!(txt.lines().count(), 2);
+        let v: serde_json::Value = serde_json::from_str(txt.lines().nth(1).unwrap()).unwrap();
+        assert_eq!(v["q"], "c'est quoi [secret masqué] ?");
+        assert_eq!(v["etapes"][0], "lu [secret masqué]");
+        // Une seconde fois : rien à faire, fichier intact.
+        assert_eq!(purger_fichier(&f), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+}

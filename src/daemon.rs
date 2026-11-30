@@ -16,6 +16,10 @@ pub fn run() -> Result<(), String> {
     // Garde-fou : jamais plus de quelques centaines de Mo, quoi qu'il arrive.
     crate::paths::fermer_dossiers();
     crate::garde::surveiller();
+    // Les commandes du maki s'affichent dans la bulle (terminal intégré).
+    crate::console::activer_bulle();
+    // Secrets gardés dans le journal des échanges par une version plus ancienne : masqués.
+    std::thread::spawn(crate::memoire::purger_secrets);
     // Tour d'horizon du bureau et des applications (en arrière-plan : la bulle ne l'attend pas).
     crate::environnement::preparer();
     // Index des fichiers (fil discret) : se coupe dans les réglages (« index = false »).

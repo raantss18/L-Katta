@@ -116,3 +116,10 @@
   `lkatta documents <question>` (LKATTA_DEBUG=1 montre les scores) ; pour `lkatta demander`,
   XDG_CONFIG_HOME d'essai aussi. Tout doit s'adapter à la machine (budget_base, durée de calcul)
   et à l'utilisateur (recently-used.xbel), jamais à la machine d'Antsa seule.
+- Terminal de la bulle : src/console.rs. La commande ne vit jamais dans le maki (script -qfec,
+  setsid, scope systemd, tube `entree` ouvert en lecture-écriture) ; la bulle lit `journal.txt`
+  par `alacritty_terminal` et écrit dans le tube. Mot de passe : écho coupé lu par tcgetattr sur
+  le tty noté par la commande (jamais sous Flatpak : /dev/pts n'y est pas celui de l'hôte).
+  Essai réel : `LKATTA_CONSOLE_SANS_SCOPE=1 cargo test console_reelle -- --ignored` (dans un bac à
+  sable, le scope systemd en sort et ne voit pas les mêmes /dev/pts). Aperçu :
+  `lkatta apercu-terminal x.png` (HOME d'essai). Lecteur d'écran : src/acces.rs (AccessKit).

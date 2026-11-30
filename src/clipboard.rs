@@ -41,7 +41,7 @@ pub fn purger_secrets() -> usize {
 }
 
 /// Préfixes de clés et de jetons connus (fournisseurs d'IA, GitHub, Google, Slack, AWS…).
-const PREFIXES_JETON: &[&str] = &[
+pub(crate) const PREFIXES_JETON: &[&str] = &[
     "sk-", "sk_live_", "sk_test_", "rk_live_", "pk_live_", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "xapp-", "akia", "asia", "aiza",
     "ya29.", "aq.", "hf_", "npm_", "pypi-", "dop_v1_", "shpat_", "sq0atp-", "eyj",
 ];

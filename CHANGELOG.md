@@ -2,6 +2,21 @@
 
 Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
+## Prochaine version (pas encore publiée)
+
+- **Terminal dans la bulle** : les commandes du maki (mise à jour du système, commande acceptée)
+  s'affichent et se pilotent dans la bulle, plus dans une fenêtre à part. Couleurs accordées au
+  thème avec un contraste lisible, texte agrandissable (A− A+, Ctrl + / Ctrl −), boutons Oui/Non
+  pour les questions comme « [O/n] », champ à points quand sudo demande le mot de passe (tapé
+  dans la bulle, jamais gardé ni montré au modèle), Copier, Interrompre, Réduire. La commande vit
+  à part du maki : un maki relancé ou mis à jour ne coupe jamais une mise à jour en cours, il s'y
+  raccroche. Konsole reste utilisé quand la bulle n'est pas là.
+- **Lecteur d'écran** : la bulle est décrite à Orca (AccessKit) : messages, saisie, boutons,
+  terminal ; ce qui arrive (réponse, nouvelles lignes, question, mot de passe demandé) est annoncé
+  sans submerger.
+- **Historique des échanges sans secrets** : jetons, clés, mots de passe donnés après « mot de
+  passe : » et numéros de carte y sont masqués ; ceux déjà gardés le sont au démarrage.
+
 ## 0.3.7 — 2026-11-29
 
 - **Presse-papiers sans secrets** : ce qui ressemble à un mot de passe, une clé d'API, un jeton

@@ -419,11 +419,22 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
                 }
             } else if crate::sante::dangereuse(c) {
                 Ok("Commande refusée : elle peut détruire le système.".into())
+            } else if crate::console::disponible() {
+                if host.confirm(&t!("Lancer dans le terminal de la bulle ?\n$ {}", c)) {
+                    // Tu vois tout et réponds dans la bulle ; j'attends la fin pour lire le résultat.
+                    crate::console::lancer_commande(c).map(|d| external(crate::console::attendre(&d, std::time::Duration::from_secs(30 * 60))))
+                } else {
+                    Ok("Refusé par l'utilisateur.".into())
+                }
             } else if host.confirm(&t!("Lancer dans un onglet Konsole visible ?\n$ {}", c)) {
                 crate::terminal::run_visible(c)
             } else {
                 Ok("Refusé par l'utilisateur.".into())
             }
+        }
+        "terminal_lire" if crate::console::disponible() && crate::console::derniere().is_some() && !crate::terminal::available() => {
+            let d = crate::console::derniere().unwrap_or_default();
+            Ok(external(crate::console::fin_du_journal(&d, a.get("lignes").and_then(Value::as_u64).unwrap_or(60) as usize)))
         }
         "terminal_lire" => crate::terminal::read(a.get("lignes").and_then(Value::as_u64).unwrap_or(60) as usize).map(external),
         "terminal_ecrire" => {
@@ -434,7 +445,7 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
                 let ou = crate::terminal::titre_actif().map(|x| format!(" « {} »", montrer(&x, 80))).unwrap_or_default();
                 if enter { t!("Écrire dans ton terminal{} et valider ?\n{}", ou, montrer(t, 1500)) } else { t!("Écrire dans ton terminal{} ?\n{}", ou, montrer(t, 1500)) }
             }) {
-                crate::terminal::write(t, enter)
+                if crate::console::derniere().is_some_and(|d| crate::console::vivante(&d)) { crate::console::ecrire(t, enter) } else { crate::terminal::write(t, enter) }
             } else {
                 Ok("Refusé par l'utilisateur.".into())
             }

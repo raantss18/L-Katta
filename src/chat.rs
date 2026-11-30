@@ -33,6 +33,8 @@ pub enum Signal {
     NeedsConfirm,
     /// Un réglage a changé : la surcouche recharge la configuration.
     ConfigChanged,
+    /// Une commande du maki s'ouvre dans le terminal de la bulle : la bulle s'ouvre.
+    Console,
 }
 
 /// Catégories du sélecteur (clé du catalogue de Tontolo, libellé).
@@ -139,6 +141,13 @@ pub struct Chat {
     question_saisie: Option<String>,
     /// Panneau de l'historique des fils.
     pub histo: Option<Histo>,
+    /// Terminal de la bulle (commande du maki en cours ou finie).
+    pub console: Option<crate::console::Console>,
+    /// Le terminal d'avant un redémarrage a été cherché.
+    console_cherchee: bool,
+    console_lu: std::time::Instant,
+    /// Largeur du terminal en colonnes (calculée par le dessin selon la taille du texte).
+    pub console_cols: usize,
 }
 
 /// Panneau de l'historique (fils du côté affiché).
@@ -234,6 +243,10 @@ impl Chat {
             debut: None,
             question_saisie: None,
             histo: None,
+            console: None,
+            console_cherchee: false,
+            console_lu: std::time::Instant::now(),
+            console_cols: crate::console::COLS,
         }
     }
 
@@ -1213,6 +1226,58 @@ Modèle local conseillé : {} ({} Go à télécharger).
     }
 
     /// Relève le travail du cerveau ; à appeler à chaque image.
+    /// Terminal de la bulle : nouvelle commande (ou celle d'avant un redémarrage), suite du journal.
+    fn poll_console(&mut self) {
+        if self.console_lu.elapsed() < std::time::Duration::from_millis(80) {
+            return;
+        }
+        self.console_lu = std::time::Instant::now();
+        let deja = std::mem::replace(&mut self.console_cherchee, true);
+        if let Some(d) = crate::console::a_ouvrir(deja) {
+            self.console = Some(crate::console::Console::ouvrir(&d, self.console_cols));
+            self.signals.push(Signal::Console);
+        }
+        if let Some(c) = &mut self.console {
+            c.redimensionner(self.console_cols);
+            c.lire();
+        }
+    }
+
+    /// Un bouton de la carte du terminal.
+    pub fn console_act(&mut self, a: crate::console::Act) {
+        use crate::console::Act;
+        let Some(c) = &mut self.console else { return };
+        match a {
+            Act::Copier => {
+                let _ = clipboard::copy(&c.texte_complet());
+            }
+            Act::Reduire => {
+                c.reduite = true;
+                c.focus = false;
+            }
+            Act::Afficher => {
+                c.reduite = false;
+                c.focus = c.en_cours();
+            }
+            Act::Fermer => self.console = None,
+            Act::Interrompre => c.envoyer(&[3]),
+            Act::Repondre(oui) => {
+                if let Some(q) = c.question() {
+                    let r = format!("{}\r", if oui { q.oui } else { q.non });
+                    c.envoyer(r.as_bytes());
+                }
+            }
+            Act::Focus => c.focus = c.en_cours(),
+            Act::Plus => crate::console::zoom(0.1),
+            Act::Moins => crate::console::zoom(-0.1),
+        }
+    }
+
+    /// Le clavier va au terminal de la bulle.
+    pub fn console_focus(&self) -> bool {
+        self.console.as_ref().is_some_and(|c| c.focus && !c.reduite && c.en_cours() && self.panneau.is_none() && self.picker.is_none() && self.histo.is_none())
+    }
+
     pub fn poll(&mut self) -> Vec<Signal> {
         self.recevoir_pieces();
         if let Some(rx) = &self.fiche_rx {
@@ -1248,6 +1313,7 @@ Modèle local conseillé : {} ({} Go à télécharger).
             }
         }
         self.poll_panel();
+        self.poll_console();
         let mut out = std::mem::take(&mut self.signals);
         while let Ok(e) = self.side_rx.try_recv() {
             self.entries.push(e);
@@ -1488,6 +1554,37 @@ mod tests {
         // La bulle est placée d'après chat_height : même hauteur que dessinée, même pour une
         // question Oui/Non immense (sinon elle part hors de l'écran, pointe seule visible).
         crate::mascot::draw::tests_texte::hauteur_prevue_egale_dessinee(&mut chat);
+        // Terminal de la bulle : même hauteur prévue que dessinée, et arbre du lecteur d'écran.
+        {
+            let d = dir.join("console-essai");
+            let _ = std::fs::create_dir_all(&d);
+            std::fs::write(d.join("titre"), "paru -Syu").unwrap();
+            std::fs::write(d.join("debut"), chrono::Local::now().timestamp().to_string()).unwrap();
+            std::fs::write(d.join("entree"), "").unwrap();
+            std::fs::write(d.join("journal.txt"), "Script started\n:: Procéder ? [O/n] ").unwrap();
+            chat.toggle();
+            assert!(chat.open);
+            chat.console = Some(crate::console::Console::ouvrir(&d, 70));
+            crate::mascot::draw::tests_texte::hauteur_prevue_egale_dessinee(&mut chat);
+            let (arbre, boutons) = crate::acces::arbre(&chat, None, (800.0, 600.0), true, "");
+            assert!(boutons.contains(&crate::console::Act::Repondre(true)));
+            assert_eq!(arbre.focus, accesskit::NodeId(5), "le terminal a le clavier");
+            assert!(arbre.nodes.iter().any(|(_, n)| n.role() == accesskit::Role::Terminal && n.value().is_some_and(|v| v.contains("Procéder"))));
+            // Mot de passe : seulement des points, jamais le texte tapé.
+            std::fs::write(d.join("journal.txt"), "Script started\n[sudo] Mot de passe de antsa : ").unwrap();
+            let mut c = crate::console::Console::ouvrir(&d, 70);
+            c.envoyer(b"Factice1");
+            chat.console = Some(c);
+            let (arbre, _) = crate::acces::arbre(&chat, None, (800.0, 600.0), true, "");
+            let mdp = arbre.nodes.iter().find(|(_, n)| n.role() == accesskit::Role::PasswordInput).expect("champ du mot de passe");
+            assert_eq!(mdp.1.value(), Some("••••••••"));
+            assert!(!format!("{arbre:?}").contains("Factice1"));
+            crate::mascot::draw::tests_texte::hauteur_prevue_egale_dessinee(&mut chat);
+            chat.console.as_mut().unwrap().reduite = true;
+            crate::mascot::draw::tests_texte::hauteur_prevue_egale_dessinee(&mut chat);
+            chat.console = None;
+            chat.toggle();
+        }
         chat.picker = Some(Picker { moteur: 0, cat: 0, scroll: 0, models: Some(Ok(vec![])), rx: None });
         chat.pick(Pick::Model(None));
         assert_eq!(Config::load().moteur[0].modele, "auto");
