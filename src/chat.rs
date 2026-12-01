@@ -1666,7 +1666,7 @@ mod tests {
 // --- panneau de réglages ------------------------------------------------------------------
 
 /// Libellés traduits à l'affichage (`crate::lang::trd`).
-pub const ONGLETS: [&str; 7] = ["Assistant", "Bulles", "Apparence", "Démarrage", "Mails", "Modèles d'IA", "À propos"];
+pub const ONGLETS: [&str; 8] = ["Assistant", "Bulles", "Apparence", "Démarrage", "Mails", "Modèles d'IA", "À propos", "Appareils"];
 
 /// Champ de saisie du panneau.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -1677,6 +1677,9 @@ pub enum Champ {
     Agenda,
     Contacts,
     Cle(&'static str),
+    /// Liaison : adresse de l'autre appareil, et le code qu'il affiche.
+    LierAdresse,
+    LierCode,
 }
 
 impl Champ {
@@ -1719,6 +1722,15 @@ pub enum Act {
     Etape(usize),
     /// Assistant de premier lancement terminé.
     FinAccueil,
+    /// Liaison : montrer un code ici, rejoindre un autre appareil, confirmer le code de
+    /// vérification, annuler ; tester ou retirer un appareil lié ; remplir l'adresse.
+    LierInviter,
+    LierRejoindre,
+    LierDecider(bool),
+    LierAnnuler,
+    TesterAppareil(String),
+    RetirerAppareil(String),
+    LierAdresse(String),
 }
 
 /// Étapes de l'assistant de premier lancement (libellés traduits à l'affichage).
@@ -1862,6 +1874,25 @@ impl Chat {
     }
 
     /// Travail lent (réseau, trousseau) dans un fil ; le résultat s'affiche dans le panneau.
+    /// Démarre la liaison (identité au trousseau, écoute) en arrière-plan, puis `f`.
+    fn lier(&mut self, f: impl FnOnce(&std::sync::Arc<crate::liaison::Liaison>) -> Result<Option<String>, String> + Send + 'static) {
+        self.panel_background(t!("Je prépare la liaison…"), move || {
+            let r = crate::liaison::locale().and_then(|l| {
+                // L'écoute sert aussi à l'appareil qui rejoint (l'autre pourra le joindre ensuite).
+                let ecoute = crate::liaison::demarrer();
+                if ecoute.is_err() && matches!(l.etat(), crate::liaison::Etat::Rien) {
+                    ecoute.clone()?;
+                }
+                f(&l)
+            });
+            match r {
+                Ok(Some(t)) => (true, t),
+                Ok(None) => (true, String::new()),
+                Err(e) => (false, e),
+            }
+        });
+    }
+
     fn panel_background(&mut self, wait: &str, f: impl FnOnce() -> (bool, String) + Send + 'static) {
         let (tx, rx) = mpsc::channel();
         std::thread::spawn(move || {
@@ -1954,6 +1985,47 @@ impl Chat {
                 self.apply(path, &v);
             }
             Act::Choix(path, v) => self.apply(path, &v),
+            Act::Enregistrer(Champ::LierAdresse | Champ::LierCode) | Act::LierRejoindre => {
+                let adr = field(&self.panneau, &Champ::LierAdresse);
+                let code = field(&self.panneau, &Champ::LierCode);
+                if adr.trim().is_empty() || (code.trim().is_empty() && crate::liaison::lire_qr(&adr).is_none()) {
+                    self.say_panel(false, t!("Il faut l'adresse de l'autre appareil et le code qu'il affiche."));
+                    return;
+                }
+                self.lier(move |l| {
+                    l.rejoindre(&adr, &code);
+                    Ok(None)
+                });
+            }
+            Act::LierInviter => self.lier(|l| {
+                let (code, _) = l.inviter();
+                let _ = code;
+                Ok(None)
+            }),
+            Act::LierDecider(oui) => {
+                if let Some(l) = crate::liaison::deja() {
+                    l.decider(oui);
+                }
+            }
+            Act::LierAnnuler => {
+                if let Some(l) = crate::liaison::deja() {
+                    l.annuler();
+                }
+            }
+            Act::LierAdresse(a) => {
+                if let Some(p) = &mut self.panneau {
+                    p.champs.insert(Champ::LierAdresse, a);
+                    p.focus = Some(Champ::LierCode);
+                }
+            }
+            Act::TesterAppareil(nom) => self.panel_background(t!("Je teste la liaison…"), move || match crate::liaison::tester(&nom) {
+                Ok(t) => (true, t),
+                Err(e) => (false, e),
+            }),
+            Act::RetirerAppareil(nom) => match crate::liaison::deja().ok_or_else(|| t!("pas de liaison").to_string()).and_then(|l| l.retirer(&nom)) {
+                Ok(t) => self.say_panel(true, t),
+                Err(e) => self.say_panel(false, e),
+            },
             Act::Enregistrer(c) => {
                 let v = field(&self.panneau, &c);
                 match c.clone() {
@@ -2120,7 +2192,7 @@ impl Chat {
         if let Some(p) = &mut self.panneau {
             if let Some(rx) = &p.rx {
                 if let Ok(m) = rx.try_recv() {
-                    p.message = Some(m);
+                    p.message = (!m.1.is_empty()).then_some(m);
                     p.rx = None;
                 }
             }

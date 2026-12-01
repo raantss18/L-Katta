@@ -1,0 +1,976 @@
+//! Liaison entre appareils (docs/LIAISON.md), étape 1 : identité, appairage, canal chiffré.
+//!
+//! - Identité : paire X25519 propre à l'appareil ; la clé privée vit au trousseau (Secret
+//!   Service), jamais dans un fichier. La clé publique est notée à côté des appareils liés.
+//! - Canal : TCP (adresse Tailscale de préférence, sinon réseau local ; jamais publique), puis
+//!   Noise `XX_25519_ChaChaPoly_BLAKE2s` : authentification mutuelle et secret persistant. Seuls
+//!   les appareils liés (clé publique connue) sont acceptés.
+//! - Appairage : code à usage unique (8 caractères, 5 minutes) qui donne la clé pré-partagée
+//!   d'un Noise `XXpsk3` ; puis un code de vérification à 6 chiffres, tiré du condensé de la
+//!   poignée de main, doit être confirmé sur LES DEUX appareils. Une tentative ratée consomme
+//!   l'invitation (pas d'essais en série).
+
+use std::io::{Read, Write};
+use std::net::{IpAddr, SocketAddr, TcpListener, TcpStream};
+use std::path::PathBuf;
+use std::sync::mpsc::{Receiver, Sender, channel};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{Duration, Instant};
+
+use base64::Engine;
+use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL};
+use blake2::{Blake2s256, Digest};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+use crate::paths;
+
+pub const PORT: u16 = 47830;
+const NOISE: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
+const NOISE_APPAIRAGE: &str = "Noise_XXpsk3_25519_ChaChaPoly_BLAKE2s";
+const PROLOGUE: &[u8] = b"lkatta-liaison-v1";
+const MODE_CANAL: u8 = b'C';
+const MODE_APPAIRAGE: u8 = b'P';
+/// Durée de validité d'une invitation.
+pub const INVITATION: Duration = Duration::from_secs(5 * 60);
+/// Temps laissé pour comparer et confirmer le code de vérification.
+const CONFIRMATION: Duration = Duration::from_secs(120);
+
+/// Un appareil lié.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Appareil {
+    pub nom: String,
+    /// Clé publique X25519, en base64.
+    pub cle: String,
+    /// Dernière adresse connue (IP:port).
+    pub adresse: String,
+    pub ajoute: String,
+    #[serde(default)]
+    pub vu: String,
+}
+
+impl Appareil {
+    /// Empreinte courte de la clé (à comparer à l'œil si besoin).
+    pub fn empreinte(&self) -> String {
+        B64.decode(&self.cle).map(|k| empreinte(&k)).unwrap_or_default()
+    }
+}
+
+/// Empreinte d'une clé publique : 16 octets du condensé BLAKE2s, en base64 « URL ».
+pub fn empreinte(cle: &[u8]) -> String {
+    let h = Blake2s256::digest([b"lkatta-empreinte".as_slice(), cle].concat());
+    B64URL.encode(&h[..16])
+}
+
+/// Clé pré-partagée tirée du code d'invitation (majuscules, sans tiret ni espace).
+fn psk(code: &str) -> [u8; 32] {
+    let c: String = code.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
+    Blake2s256::digest([b"lkatta-appairage-v1:".as_slice(), c.as_bytes()].concat()).into()
+}
+
+/// Code de vérification à 6 chiffres : le même des deux côtés seulement sans intermédiaire.
+fn verification(h: &[u8]) -> String {
+    let n = u32::from_be_bytes([h[0], h[1], h[2], h[3]]) % 1_000_000;
+    format!("{:03} {:03}", n / 1000, n % 1000)
+}
+
+/// Code d'invitation : 8 caractères (alphabet de Crockford, sans I L O U), « ABCD-EFGH ».
+fn nouveau_code() -> String {
+    const A: &[u8] = b"0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    let mut b = [0u8; 8];
+    getrandom::fill(&mut b).expect("aléa du système");
+    let c: String = b.iter().map(|x| A[(*x & 31) as usize] as char).collect();
+    format!("{}-{}", &c[..4], &c[4..])
+}
+
+// --- Trames --------------------------------------------------------------------------------
+
+fn ecrire_trame(s: &mut TcpStream, b: &[u8]) -> std::io::Result<()> {
+    let n = u16::try_from(b.len()).map_err(|_| std::io::Error::other("trame trop longue"))?;
+    s.write_all(&n.to_be_bytes())?;
+    s.write_all(b)
+}
+
+fn lire_trame(s: &mut TcpStream) -> std::io::Result<Vec<u8>> {
+    let mut n = [0u8; 2];
+    s.read_exact(&mut n)?;
+    let mut b = vec![0u8; u16::from_be_bytes(n) as usize];
+    s.read_exact(&mut b)?;
+    Ok(b)
+}
+
+fn err(e: impl std::fmt::Display) -> String {
+    e.to_string()
+}
+
+/// Poignée de main Noise (trois messages XX), des deux côtés.
+fn poignee(s: &mut TcpStream, mut h: snow::HandshakeState, initiateur: bool) -> Result<(snow::HandshakeState, Vec<u8>), String> {
+    let mut buf = vec![0u8; 65535];
+    let mut tour = initiateur;
+    while !h.is_handshake_finished() {
+        if tour {
+            let n = h.write_message(&[], &mut buf).map_err(err)?;
+            ecrire_trame(s, &buf[..n]).map_err(err)?;
+        } else {
+            let m = lire_trame(s).map_err(err)?;
+            h.read_message(&m, &mut buf).map_err(|_| t!("poignée de main refusée (code ou clé incorrects)").to_string())?;
+        }
+        tour = !tour;
+    }
+    let distante = h.get_remote_static().map(<[u8]>::to_vec).ok_or("clé distante absente")?;
+    Ok((h, distante))
+}
+
+/// Canal chiffré et authentifié avec un appareil.
+pub struct Canal {
+    flux: TcpStream,
+    noise: snow::TransportState,
+    /// Clé publique de l'autre appareil (qui parle : notifications, outils, étapes 2 à 4).
+    #[allow(dead_code)]
+    pub distante: Vec<u8>,
+    #[allow(dead_code)]
+    pub pair: SocketAddr,
+}
+
+impl Canal {
+    pub fn envoyer(&mut self, v: &Value) -> Result<(), String> {
+        let texte = v.to_string();
+        // Message découpé si besoin (une trame Noise : 65 535 octets au plus, étiquette comprise).
+        let mut buf = vec![0u8; 65535];
+        for morceau in texte.as_bytes().chunks(60_000) {
+            let n = self.noise.write_message(morceau, &mut buf).map_err(err)?;
+            ecrire_trame(&mut self.flux, &buf[..n]).map_err(err)?;
+        }
+        // Trame vide : fin du message.
+        let n = self.noise.write_message(&[], &mut buf).map_err(err)?;
+        ecrire_trame(&mut self.flux, &buf[..n]).map_err(err)
+    }
+
+    pub fn recevoir(&mut self) -> Result<Value, String> {
+        let mut texte = vec![];
+        let mut buf = vec![0u8; 65535];
+        loop {
+            let m = lire_trame(&mut self.flux).map_err(err)?;
+            let n = self.noise.read_message(&m, &mut buf).map_err(|_| "trame altérée".to_string())?;
+            if n == 0 {
+                break;
+            }
+            texte.extend_from_slice(&buf[..n]);
+            if texte.len() > 16 << 20 {
+                return Err("message trop long".into());
+            }
+        }
+        serde_json::from_slice(&texte).map_err(err)
+    }
+
+    pub fn delai(&self, d: Option<Duration>) {
+        let _ = self.flux.set_read_timeout(d);
+    }
+}
+
+// --- État de l'appairage (montré par la bulle ou la ligne de commande) -----------------------
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Etat {
+    Rien,
+    /// Invitation ouverte : code à donner à l'autre appareil (et texte du code QR).
+    Invitation { code: String, qr: String, expire: Instant },
+    /// Connexion en cours avec l'autre appareil.
+    Connexion,
+    /// Comparer ce code avec celui de l'autre appareil, puis confirmer.
+    Verifier { nom: String, code: String },
+    /// En attente de la confirmation de l'autre appareil.
+    AttenteAutre { nom: String },
+    Lie { nom: String },
+    Echec(String),
+}
+
+struct Invitation {
+    psk: [u8; 32],
+    expire: Instant,
+}
+
+/// La liaison d'un appareil : identité, dossier des appareils liés, appairage en cours.
+pub struct Liaison {
+    dossier: PathBuf,
+    prive: Vec<u8>,
+    pub public: Vec<u8>,
+    pub nom: String,
+    invitation: Mutex<Option<Invitation>>,
+    etat: Mutex<Etat>,
+    decision: Mutex<Option<Sender<bool>>>,
+    /// Adresse d'écoute (pour le texte du code QR).
+    pub ecoute: Mutex<Vec<SocketAddr>>,
+}
+
+fn params(p: &str) -> snow::params::NoiseParams {
+    p.parse().expect("paramètres Noise")
+}
+
+/// Nouvelle paire de clés X25519.
+pub fn nouvelle_paire() -> (Vec<u8>, Vec<u8>) {
+    let k = snow::Builder::new(params(NOISE)).generate_keypair().expect("aléa du système");
+    (k.private, k.public)
+}
+
+impl Liaison {
+    /// Liaison avec une identité et un dossier donnés (essais, et `charger`).
+    pub fn new(dossier: PathBuf, prive: Vec<u8>, public: Vec<u8>, nom: String) -> Arc<Liaison> {
+        Arc::new(Liaison { dossier, prive, public, nom, invitation: Mutex::new(None), etat: Mutex::new(Etat::Rien), decision: Mutex::new(None), ecoute: Mutex::new(vec![]) })
+    }
+
+    fn fichier(&self) -> PathBuf {
+        self.dossier.join("appareils.json")
+    }
+
+    pub fn appareils(&self) -> Vec<Appareil> {
+        std::fs::read_to_string(self.fichier()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    }
+
+    fn sauver(&self, l: &[Appareil]) -> Result<(), String> {
+        paths::write_private(&self.fichier(), serde_json::to_string_pretty(l).map_err(err)?.as_bytes()).map_err(err)
+    }
+
+    /// Retire un appareil (par nom ou empreinte) : il est refusé aussitôt.
+    pub fn retirer(&self, qui: &str) -> Result<String, String> {
+        let mut l = self.appareils();
+        let n = l.len();
+        l.retain(|a| a.nom != qui && a.empreinte() != qui);
+        if l.len() == n {
+            return Err(t!("aucun appareil lié ne s'appelle « {} »", qui));
+        }
+        self.sauver(&l)?;
+        self.noter(&format!("retiré : {qui}"));
+        Ok(t!("« {} » est retiré : il ne peut plus se connecter.", qui))
+    }
+
+    fn ajouter(&self, nom: &str, cle: &[u8], adresse: SocketAddr) -> Result<(), String> {
+        let mut l = self.appareils();
+        let cle = B64.encode(cle);
+        l.retain(|a| a.cle != cle);
+        // Deux appareils du même nom : le second est numéroté.
+        let mut n = nom.trim().chars().take(60).collect::<String>();
+        if n.is_empty() {
+            n = t!("appareil").into();
+        }
+        let base = n.clone();
+        let mut k = 2;
+        while l.iter().any(|a| a.nom == n) {
+            n = format!("{base} ({k})");
+            k += 1;
+        }
+        l.push(Appareil { nom: n, cle, adresse: adresse.to_string(), ajoute: chrono::Local::now().to_rfc3339(), vu: chrono::Local::now().to_rfc3339() });
+        self.sauver(&l)
+    }
+
+    fn connu(&self, cle: &[u8]) -> Option<Appareil> {
+        let c = B64.encode(cle);
+        self.appareils().into_iter().find(|a| a.cle == c)
+    }
+
+    fn vu(&self, cle: &[u8], adresse: SocketAddr) {
+        let c = B64.encode(cle);
+        let mut l = self.appareils();
+        if let Some(a) = l.iter_mut().find(|a| a.cle == c) {
+            a.vu = chrono::Local::now().to_rfc3339();
+            // L'adresse Tailscale ou locale peut changer ; le port reste le sien.
+            if let Ok(mut s) = a.adresse.parse::<SocketAddr>() {
+                s.set_ip(adresse.ip());
+                a.adresse = s.to_string();
+            }
+            let _ = self.sauver(&l);
+        }
+    }
+
+    /// Journal des connexions (heure, adresse, ce qui s'est passé) : jamais de clé.
+    fn noter(&self, quoi: &str) {
+        let f = self.dossier.join("journal.txt");
+        let ligne = format!("{} {quoi}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
+        let _ = std::fs::create_dir_all(&self.dossier);
+        use std::os::unix::fs::OpenOptionsExt;
+        if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(f) {
+            let _ = f.write_all(ligne.as_bytes());
+        }
+    }
+
+    pub fn etat(&self) -> Etat {
+        let mut e = self.etat.lock().unwrap_or_else(|e| e.into_inner());
+        if let Etat::Invitation { expire, .. } = &*e
+            && Instant::now() > *expire
+        {
+            *e = Etat::Echec(t!("invitation expirée : recommence").into());
+            *self.invitation.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        e.clone()
+    }
+
+    fn set_etat(&self, e: Etat) {
+        *self.etat.lock().unwrap_or_else(|e| e.into_inner()) = e;
+    }
+
+    /// Réponse de l'utilisateur au code de vérification.
+    pub fn decider(&self, oui: bool) {
+        if let Some(tx) = self.decision.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = tx.send(oui);
+        }
+    }
+
+    /// Ferme l'invitation en cours (bouton Annuler).
+    pub fn annuler(&self) {
+        *self.invitation.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.decider(false);
+        self.set_etat(Etat::Rien);
+    }
+
+    /// Ouvre une invitation (5 minutes, une seule tentative). Rend le code et le texte du QR.
+    pub fn inviter(&self) -> (String, String) {
+        let code = nouveau_code();
+        *self.invitation.lock().unwrap_or_else(|e| e.into_inner()) = Some(Invitation { psk: psk(&code), expire: Instant::now() + INVITATION });
+        let adresse = self.ecoute.lock().unwrap_or_else(|e| e.into_inner()).first().map(ToString::to_string).unwrap_or_default();
+        let qr = format!("lkatta://lier?a={adresse}&c={}&k={}", code.replace('-', ""), empreinte(&self.public));
+        self.set_etat(Etat::Invitation { code: code.clone(), qr: qr.clone(), expire: Instant::now() + INVITATION });
+        self.noter("invitation ouverte");
+        (code, qr)
+    }
+
+    // --- Serveur ---------------------------------------------------------------------------
+
+    /// Écoute sur ces adresses ; `gerer` reçoit chaque canal d'un appareil lié.
+    pub fn ecouter(self: &Arc<Self>, adresses: &[SocketAddr], gerer: Arc<dyn Fn(Canal) + Send + Sync>) -> Result<Vec<SocketAddr>, String> {
+        let mut ok = vec![];
+        let mut erreurs = vec![];
+        for a in adresses {
+            match TcpListener::bind(a) {
+                Ok(l) => {
+                    let reelle = l.local_addr().map_err(err)?;
+                    ok.push(reelle);
+                    let moi = self.clone();
+                    let g = gerer.clone();
+                    std::thread::spawn(move || {
+                        for flux in l.incoming().flatten() {
+                            let moi = moi.clone();
+                            let g = g.clone();
+                            std::thread::spawn(move || moi.accueillir(flux, g));
+                        }
+                    });
+                }
+                Err(e) => erreurs.push(format!("{a} : {e}")),
+            }
+        }
+        if ok.is_empty() {
+            return Err(t!("impossible d'écouter ({})", erreurs.join(" ; ")));
+        }
+        *self.ecoute.lock().unwrap_or_else(|e| e.into_inner()) = ok.clone();
+        Ok(ok)
+    }
+
+    fn accueillir(self: &Arc<Self>, mut flux: TcpStream, gerer: Arc<dyn Fn(Canal) + Send + Sync>) {
+        let Ok(pair) = flux.peer_addr() else { return };
+        let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
+        let mut mode = [0u8; 1];
+        if flux.read_exact(&mut mode).is_err() {
+            return;
+        }
+        match mode[0] {
+            MODE_CANAL => match self.repondre_canal(flux, pair) {
+                Ok(c) => gerer(c),
+                Err(e) => self.noter(&format!("{pair} refusé : {e}")),
+            },
+            MODE_APPAIRAGE => {
+                let inv = self.invitation.lock().unwrap_or_else(|e| e.into_inner()).take();
+                match inv {
+                    Some(i) if Instant::now() < i.expire => {
+                        self.set_etat(Etat::Connexion);
+                        let r = self.appairer(flux, pair, &i.psk, false, None, None);
+                        self.fin_appairage(r, pair);
+                    }
+                    _ => self.noter(&format!("{pair} appairage refusé : pas d'invitation ouverte")),
+                }
+            }
+            _ => self.noter(&format!("{pair} refusé : mode inconnu")),
+        }
+    }
+
+    fn repondre_canal(&self, mut flux: TcpStream, pair: SocketAddr) -> Result<Canal, String> {
+        let h = snow::Builder::new(params(NOISE)).local_private_key(&self.prive).map_err(err)?.prologue(PROLOGUE).map_err(err)?.build_responder().map_err(err)?;
+        let (h, distante) = poignee(&mut flux, h, false)?;
+        if self.connu(&distante).is_none() {
+            return Err(format!("clé inconnue {}", empreinte(&distante)));
+        }
+        self.vu(&distante, pair);
+        let _ = flux.set_read_timeout(None);
+        Ok(Canal { flux, noise: h.into_transport_mode().map_err(err)?, distante, pair })
+    }
+
+    /// Se connecte à un appareil lié (sa clé doit être celle notée à l'appairage).
+    pub fn connecter(&self, a: &Appareil) -> Result<Canal, String> {
+        let adr: SocketAddr = a.adresse.parse().map_err(err)?;
+        let mut flux = TcpStream::connect_timeout(&adr, Duration::from_secs(5)).map_err(|e| t!("{} injoignable ({})", a.nom, e))?;
+        let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
+        flux.write_all(&[MODE_CANAL]).map_err(err)?;
+        let attendue = B64.decode(&a.cle).map_err(err)?;
+        let h = snow::Builder::new(params(NOISE)).local_private_key(&self.prive).map_err(err)?.prologue(PROLOGUE).map_err(err)?.build_initiator().map_err(err)?;
+        let (h, distante) = poignee(&mut flux, h, true).map_err(|e| t!("{} refuse la connexion (retiré de ses appareils liés ?) : {}", a.nom, e))?;
+        if distante != attendue {
+            self.noter(&format!("{adr} : clé différente de celle de {}", a.nom));
+            return Err(t!("{} ne présente pas la clé notée à l'appairage : connexion refusée", a.nom));
+        }
+        self.vu(&distante, adr);
+        let _ = flux.set_read_timeout(None);
+        Ok(Canal { flux, noise: h.into_transport_mode().map_err(err)?, distante, pair: adr })
+    }
+
+    // --- Appairage -------------------------------------------------------------------------
+
+    /// Rejoint un appareil qui a ouvert une invitation. `adresse` : IP[:port] ou texte du QR.
+    /// Tourne dans un fil : suivre `etat()`, répondre par `decider()`.
+    pub fn rejoindre(self: &Arc<Self>, adresse: &str, code: &str) {
+        let moi = self.clone();
+        let (adresse, code, cle) = lire_qr(adresse).map(|(a, c, k)| (a, c, Some(k))).unwrap_or((adresse.to_string(), code.to_string(), None));
+        self.set_etat(Etat::Connexion);
+        std::thread::spawn(move || {
+            let r = (|| {
+                let adr = adresse_complete(&adresse)?;
+                let mut flux = TcpStream::connect_timeout(&adr, Duration::from_secs(8)).map_err(|e| t!("{} injoignable ({})", adresse, e))?;
+                let _ = flux.set_read_timeout(Some(Duration::from_secs(15)));
+                flux.write_all(&[MODE_APPAIRAGE]).map_err(err)?;
+                moi.appairer(flux, adr, &psk(&code), true, cle.as_deref(), Some(adr))
+            })();
+            let pair = adresse_complete(&adresse).unwrap_or_else(|_| SocketAddr::from(([0, 0, 0, 0], 0)));
+            moi.fin_appairage(r, pair);
+        });
+    }
+
+    fn fin_appairage(&self, r: Result<String, String>, pair: SocketAddr) {
+        match r {
+            Ok(nom) => {
+                self.noter(&format!("{pair} lié : {nom}"));
+                self.set_etat(Etat::Lie { nom });
+            }
+            Err(e) => {
+                self.noter(&format!("{pair} appairage échoué : {e}"));
+                self.set_etat(Etat::Echec(e));
+            }
+        }
+        *self.decision.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Poignée de main avec la clé pré-partagée, code de vérification, accord des deux côtés.
+    fn appairer(&self, mut flux: TcpStream, pair: SocketAddr, psk: &[u8; 32], initiateur: bool, empreinte_attendue: Option<&str>, adresse_connue: Option<SocketAddr>) -> Result<String, String> {
+        let b = snow::Builder::new(params(NOISE_APPAIRAGE)).local_private_key(&self.prive).map_err(err)?.prologue(PROLOGUE).map_err(err)?.psk(3, psk).map_err(err)?;
+        let h = if initiateur { b.build_initiator() } else { b.build_responder() }.map_err(err)?;
+        let (h, distante) = poignee(&mut flux, h, initiateur)?;
+        if let Some(k) = empreinte_attendue
+            && empreinte(&distante) != k
+        {
+            return Err(t!("la clé de l'autre appareil ne correspond pas au code QR : appairage refusé").into());
+        }
+        let code = verification(h.get_handshake_hash());
+        let mut c = Canal { flux, noise: h.into_transport_mode().map_err(err)?, distante: distante.clone(), pair };
+        c.delai(Some(CONFIRMATION + Duration::from_secs(10)));
+        // Chacun donne son nom et son port d'écoute.
+        let port = self.ecoute.lock().unwrap_or_else(|e| e.into_inner()).first().map(|a| a.port()).unwrap_or(PORT);
+        c.envoyer(&json!({"nom": self.nom, "port": port, "version": env!("CARGO_PKG_VERSION")}))?;
+        let lui = c.recevoir()?;
+        let nom = lui["nom"].as_str().unwrap_or("?").chars().take(60).collect::<String>();
+        let son_port = lui["port"].as_u64().and_then(|p| u16::try_from(p).ok()).unwrap_or(PORT);
+        // Comparer à l'œil, puis confirmer ici ; l'autre fait de même.
+        let (tx, rx): (Sender<bool>, Receiver<bool>) = channel();
+        *self.decision.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        self.set_etat(Etat::Verifier { nom: nom.clone(), code });
+        let oui = rx.recv_timeout(CONFIRMATION).unwrap_or(false);
+        c.envoyer(&json!({"ok": oui}))?;
+        if !oui {
+            return Err(t!("appairage annulé ici").into());
+        }
+        self.set_etat(Etat::AttenteAutre { nom: nom.clone() });
+        let autre = c.recevoir().map(|v| v["ok"].as_bool() == Some(true)).unwrap_or(false);
+        if !autre {
+            return Err(t!("appairage refusé sur « {} »", nom));
+        }
+        let mut adresse = adresse_connue.unwrap_or(pair);
+        if adresse_connue.is_none() {
+            adresse.set_port(son_port);
+        }
+        self.ajouter(&nom, &distante, adresse)?;
+        Ok(nom)
+    }
+}
+
+/// « 100.81.100.67 », « 100.81.100.67:47830 », « [fd7a::1]:47830 » ou un nom.
+fn adresse_complete(a: &str) -> Result<SocketAddr, String> {
+    let a = a.trim();
+    if let Ok(s) = a.parse::<SocketAddr>() {
+        return Ok(s);
+    }
+    if let Ok(ip) = a.parse::<IpAddr>() {
+        return Ok(SocketAddr::new(ip, PORT));
+    }
+    use std::net::ToSocketAddrs;
+    let avec_port = if a.contains(':') { a.to_string() } else { format!("{a}:{PORT}") };
+    avec_port.to_socket_addrs().map_err(err)?.next().ok_or_else(|| t!("adresse inconnue : {}", a).to_string())
+}
+
+/// Texte d'un code QR : (adresse, code, empreinte de la clé).
+pub fn lire_qr(t: &str) -> Option<(String, String, String)> {
+    let q = t.trim().strip_prefix("lkatta://lier?")?;
+    let mut a = None;
+    let mut c = None;
+    let mut k = None;
+    for p in q.split('&') {
+        let (n, v) = p.split_once('=')?;
+        match n {
+            "a" => a = Some(v.to_string()),
+            "c" => c = Some(v.to_string()),
+            "k" => k = Some(v.to_string()),
+            _ => {}
+        }
+    }
+    Some((a?, c?, k?))
+}
+
+/// Code QR en caractères (demi-blocs), pour la ligne de commande.
+pub fn qr_texte(t: &str) -> String {
+    let Ok(q) = qrcode::QrCode::new(t.as_bytes()) else { return String::new() };
+    let w = q.width();
+    let m = q.to_colors();
+    let noir = |x: i64, y: i64| x >= 0 && y >= 0 && (x as usize) < w && (y as usize) < w && m[y as usize * w + x as usize] == qrcode::Color::Dark;
+    let mut s = String::new();
+    let mut y = -2i64;
+    while y < w as i64 + 2 {
+        for x in -2..w as i64 + 2 {
+            s.push(match (noir(x, y), noir(x, y + 1)) {
+                (true, true) => ' ',
+                (true, false) => '▄',
+                (false, true) => '▀',
+                (false, false) => '█',
+            });
+        }
+        s.push('\n');
+        y += 2;
+    }
+    s
+}
+
+/// Modules du code QR (pour le dessiner dans la bulle) : largeur et cases noires.
+pub fn qr_modules(t: &str) -> Option<(usize, Vec<bool>)> {
+    let q = qrcode::QrCode::new(t.as_bytes()).ok()?;
+    Some((q.width(), q.to_colors().into_iter().map(|c| c == qrcode::Color::Dark).collect()))
+}
+
+// --- Identité de cet appareil et service du maki ---------------------------------------------
+
+pub fn dossier() -> PathBuf {
+    paths::data_dir().join("liaison")
+}
+
+/// Attributs du trousseau : propres au dossier de données (deux profils d'essai ne se
+/// marchent pas dessus).
+fn attrs_identite() -> Vec<String> {
+    let d = Blake2s256::digest(paths::data_dir().to_string_lossy().as_bytes());
+    vec!["service".into(), "lkatta".into(), "liaison".into(), "identite".into(), "profil".into(), B64URL.encode(&d[..9])]
+}
+
+/// Nom de cet appareil (nom de la machine).
+pub fn nom_machine() -> String {
+    std::fs::read_to_string("/etc/hostname").ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).or_else(|| std::env::var("HOSTNAME").ok()).unwrap_or_else(|| "Linux".into())
+}
+
+/// Identité de cet appareil : lue au trousseau, créée à la première liaison.
+fn identite() -> Result<(Vec<u8>, Vec<u8>), String> {
+    let a = attrs_identite();
+    let a: Vec<&str> = a.iter().map(String::as_str).collect();
+    let pubf = dossier().join("identite.pub");
+    if let Some(p) = crate::cles::lookup(&a)
+        && let Ok(prive) = B64.decode(p.trim())
+        && let Some(public) = std::fs::read_to_string(&pubf).ok().and_then(|s| B64.decode(s.trim()).ok())
+    {
+        return Ok((prive, public));
+    }
+    let (prive, public) = nouvelle_paire();
+    crate::cles::store(t!("L Katta : identité de cet appareil (liaison)"), &a, &B64.encode(&prive)).map_err(|e| t!("la liaison a besoin du trousseau du bureau : {}", e))?;
+    paths::write_private(&pubf, B64.encode(&public).as_bytes()).map_err(err)?;
+    Ok((prive, public))
+}
+
+/// Efface l'identité (avant de tout délier, ou à la désinstallation).
+pub fn oublier_identite() {
+    let a = attrs_identite();
+    crate::cles::clear(&a.iter().map(String::as_str).collect::<Vec<_>>());
+    let _ = std::fs::remove_file(dossier().join("identite.pub"));
+}
+
+static LIAISON: OnceLock<Arc<Liaison>> = OnceLock::new();
+
+/// La liaison de cet appareil (identité chargée au premier appel).
+pub fn locale() -> Result<Arc<Liaison>, String> {
+    if let Some(l) = LIAISON.get() {
+        return Ok(l.clone());
+    }
+    let (prive, public) = identite()?;
+    let l = Liaison::new(dossier(), prive, public, nom_machine());
+    Ok(LIAISON.get_or_init(|| l).clone())
+}
+
+/// La liaison, si elle est déjà chargée (le dessin ne touche jamais au trousseau).
+pub fn deja() -> Option<Arc<Liaison>> {
+    LIAISON.get().cloned()
+}
+
+/// Aperçu (`lkatta apercu-appareils`) : une identité jetable, jamais au trousseau.
+pub fn pour_apercu() -> Arc<Liaison> {
+    let (p, q) = nouvelle_paire();
+    LIAISON.get_or_init(|| Liaison::new(dossier(), p, q, nom_machine())).clone()
+}
+
+impl Liaison {
+    /// Aperçu : force un état (code de vérification, invitation…).
+    pub fn etat_apercu(&self, e: Etat) {
+        self.set_etat(e);
+    }
+}
+
+/// Teste un appareil lié : connexion chiffrée et réponse.
+pub fn tester(nom: &str) -> Result<String, String> {
+    let l = locale()?;
+    let a = l.appareils().into_iter().find(|a| a.nom == nom).ok_or_else(|| t!("aucun appareil lié ne s'appelle « {} »", nom).to_string())?;
+    let debut = Instant::now();
+    let mut c = l.connecter(&a)?;
+    c.delai(Some(Duration::from_secs(10)));
+    c.envoyer(&json!({"type": "ping"}))?;
+    let r = c.recevoir()?;
+    Ok(t!("« {} » répond (L Katta {}) en {} ms, par un canal chiffré.", a.nom, r["version"].as_str().unwrap_or("?"), debut.elapsed().as_millis()))
+}
+
+/// Appareils en ligne sur Tailscale (nom, adresse), pour remplir l'adresse d'un clic. Relu
+/// en arrière-plan au plus toutes les 30 s ; le dessin ne lit que le cache.
+pub fn voisins() -> Vec<(String, String)> {
+    type Voisins = (Option<Instant>, Vec<(String, String)>);
+    static CACHE: Mutex<Voisins> = Mutex::new((None, vec![]));
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if c.0.is_none_or(|t| t.elapsed() > Duration::from_secs(30)) {
+        c.0 = Some(Instant::now());
+        std::thread::spawn(|| {
+            let v = lire_voisins();
+            CACHE.lock().unwrap_or_else(|e| e.into_inner()).1 = v;
+        });
+    }
+    c.1.clone()
+}
+
+fn lire_voisins() -> Vec<(String, String)> {
+    if !crate::config::which("tailscale") {
+        return vec![];
+    }
+    let Ok(o) = crate::hote::commande("tailscale").arg("status").output() else { return vec![] };
+    voisins_de(&String::from_utf8_lossy(&o.stdout))
+}
+
+/// Lignes de `tailscale status` → appareils en ligne, sauf celui-ci (testable).
+fn voisins_de(t: &str) -> Vec<(String, String)> {
+    t.lines()
+        .enumerate()
+        .filter_map(|(i, l)| {
+            let c: Vec<&str> = l.split_whitespace().collect();
+            let ip = c.first()?.parse::<IpAddr>().ok()?;
+            // La première ligne est cet appareil ; les appareils hors ligne ne servent à rien.
+            (i > 0 && !l.contains("offline")).then(|| (c.get(1).unwrap_or(&"?").to_string(), ip.to_string()))
+        })
+        .collect()
+}
+
+/// Adresses où écouter : celles de Tailscale s'il est là, sinon les adresses privées du réseau
+/// local (jamais une adresse publique). `LKATTA_LIAISON_ADRESSE` les remplace (essais).
+pub fn adresses_ecoute() -> Vec<SocketAddr> {
+    let port = std::env::var("LKATTA_LIAISON_PORT").ok().and_then(|p| p.parse().ok()).unwrap_or(PORT);
+    if let Ok(a) = std::env::var("LKATTA_LIAISON_ADRESSE") {
+        return a.split(',').filter_map(|x| x.trim().parse::<IpAddr>().ok()).map(|ip| SocketAddr::new(ip, port)).collect();
+    }
+    let mut v = vec![];
+    if crate::config::which("tailscale")
+        && let Ok(o) = crate::hote::commande("tailscale").args(["ip", "-4"]).output()
+    {
+        v.extend(String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.trim().parse::<IpAddr>().ok()).filter(tailscale));
+    }
+    if v.is_empty() {
+        // Adresse locale principale (sans rien envoyer : `connect` UDP ne fait que choisir la route).
+        if let Ok(s) = std::net::UdpSocket::bind("0.0.0.0:0")
+            && s.connect("192.0.2.1:9").is_ok()
+            && let Ok(a) = s.local_addr()
+            && privee(&a.ip())
+        {
+            v.push(a.ip());
+        }
+    }
+    v.into_iter().map(|ip| SocketAddr::new(ip, port)).collect()
+}
+
+/// Adresse Tailscale (100.64.0.0/10).
+fn tailscale(ip: &IpAddr) -> bool {
+    matches!(ip, IpAddr::V4(v) if v.octets()[0] == 100 && (64..128).contains(&v.octets()[1]))
+}
+
+/// Adresse privée (réseau local ou Tailscale), jamais publique.
+pub fn privee(ip: &IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v) => v.is_private() || v.is_loopback() || tailscale(ip),
+        IpAddr::V6(v) => v.is_loopback() || (v.segments()[0] & 0xfe00) == 0xfc00,
+    }
+}
+
+/// Ce que le maki répond à un appareil lié (étape 1 : présence).
+pub fn gerer(mut c: Canal) {
+    let l = match locale() {
+        Ok(l) => l,
+        Err(_) => return,
+    };
+    while let Ok(m) = c.recevoir() {
+        let r = match m["type"].as_str() {
+            Some("ping") => json!({"type": "pong", "nom": l.nom, "version": env!("CARGO_PKG_VERSION")}),
+            _ => json!({"type": "inconnu"}),
+        };
+        if c.envoyer(&r).is_err() {
+            break;
+        }
+    }
+}
+
+/// Lance l'écoute du maki si un appareil est lié (ou pour une invitation).
+pub fn demarrer() -> Result<Vec<SocketAddr>, String> {
+    static DEMARRE: OnceLock<Result<Vec<SocketAddr>, String>> = OnceLock::new();
+    DEMARRE
+        .get_or_init(|| {
+            let l = locale()?;
+            let adr = adresses_ecoute();
+            if adr.is_empty() {
+                return Err(t!("aucune adresse Tailscale ni de réseau local où écouter").into());
+            }
+            l.ecouter(&adr, Arc::new(gerer))
+        })
+        .clone()
+}
+
+/// Le service doit-il tourner au démarrage du maki ? (au moins un appareil lié)
+pub fn a_des_appareils() -> bool {
+    std::fs::read_to_string(dossier().join("appareils.json")).ok().and_then(|s| serde_json::from_str::<Vec<Appareil>>(&s).ok()).is_some_and(|l| !l.is_empty())
+}
+
+/// `lkatta liaison [appareils | lier | rejoindre <adresse|QR> [code] | tester <nom> | retirer <nom> | oublier]`
+pub fn cli(args: &[String]) -> Result<(), String> {
+    let quoi = args.first().map(String::as_str).unwrap_or("appareils");
+    match quoi {
+        "appareils" => {
+            let l = locale()?;
+            println!("{}", t!("Cet appareil : {} · empreinte {}", l.nom, empreinte(&l.public)));
+            let v = l.appareils();
+            if v.is_empty() {
+                println!("{}", t!("Aucun appareil lié."));
+            }
+            for a in v {
+                println!("  {} · {} · {} · {}", a.nom, a.adresse, a.empreinte(), a.vu);
+            }
+            Ok(())
+        }
+        "lier" => {
+            let l = locale()?;
+            demarrer().map_err(|e| t!("{} (si le maki tourne, lie depuis la bulle : Réglages → Appareils)", e))?;
+            let (code, qr) = l.inviter();
+            println!("{}", qr_texte(&qr));
+            println!("{}", t!("Code : {}   (adresse : {})", code, l.ecoute.lock().map(|v| v.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")).unwrap_or_default()));
+            println!("{}", t!("Sur l'autre appareil : lkatta liaison rejoindre <adresse> {}", code));
+            suivre_cli(&l)
+        }
+        "rejoindre" => {
+            let adr = args.get(1).ok_or_else(|| t!("adresse de l'autre appareil (ou texte du code QR) manquante").to_string())?;
+            let code = args.get(2).cloned().unwrap_or_default();
+            let l = locale()?;
+            // À l'écoute aussi, pour que l'autre puisse nous joindre (sans bloquer si le maki écoute déjà).
+            let _ = demarrer();
+            l.rejoindre(adr, &code);
+            suivre_cli(&l)
+        }
+        "ecouter" => {
+            // Sans le maki (serveur, machine sans écran) : reste joignable par les appareils liés.
+            let a = demarrer()?;
+            println!("{}", t!("À l'écoute sur {} (chiffré de bout en bout). Ctrl+C pour arrêter.", a.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
+            loop {
+                std::thread::sleep(Duration::from_secs(3600));
+            }
+        }
+        "tester" => {
+            println!("{}", tester(args.get(1).map(String::as_str).unwrap_or(""))?);
+            Ok(())
+        }
+        "retirer" => {
+            println!("{}", locale()?.retirer(args.get(1).map(String::as_str).unwrap_or(""))?);
+            Ok(())
+        }
+        "oublier" => {
+            oublier_identite();
+            let _ = std::fs::remove_file(dossier().join("appareils.json"));
+            println!("{}", t!("Identité et appareils liés oubliés sur cet appareil."));
+            Ok(())
+        }
+        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | retirer <nom> | oublier]").into()),
+    }
+}
+
+/// Suit un appairage en ligne de commande (vérification tapée au clavier).
+fn suivre_cli(l: &Arc<Liaison>) -> Result<(), String> {
+    let mut vu = Etat::Rien;
+    loop {
+        let e = l.etat();
+        if e != vu {
+            match &e {
+                Etat::Connexion => println!("{}", t!("Connexion chiffrée…")),
+                Etat::Verifier { nom, code } => {
+                    println!("{}", t!("Code de vérification : {}  (doit être le même sur « {} »)", code, nom));
+                    print!("{}", t!("Identique ? [o/N] "));
+                    let _ = std::io::stdout().flush();
+                    let mut r = String::new();
+                    let _ = std::io::stdin().read_line(&mut r);
+                    l.decider(matches!(r.trim(), "o" | "O" | "oui" | "y" | "yes"));
+                }
+                Etat::AttenteAutre { nom } => println!("{}", t!("Confirme aussi sur « {} »…", nom)),
+                Etat::Lie { nom } => {
+                    println!("{}", t!("« {} » est lié.", nom));
+                    return Ok(());
+                }
+                Etat::Echec(m) => return Err(t!("pas lié : {}", m)),
+                _ => {}
+            }
+            vu = e;
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// Une liaison d'essai entre deux instances du même processus.
+#[cfg(test)]
+pub(crate) fn essai_paire(dossier: &std::path::Path, nom: &str) -> Arc<Liaison> {
+    let (p, q) = nouvelle_paire();
+    Liaison::new(dossier.to_path_buf(), p, q, nom.into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn attendre(l: &Liaison, f: impl Fn(&Etat) -> bool) -> Etat {
+        for _ in 0..200 {
+            let e = l.etat();
+            if f(&e) {
+                return e;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        l.etat()
+    }
+
+    fn deux(nom: &str) -> (Arc<Liaison>, Arc<Liaison>, PathBuf) {
+        let d = std::env::temp_dir().join(format!("lkatta-liaison-{nom}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let a = essai_paire(&d.join("a"), "pc-a");
+        let b = essai_paire(&d.join("b"), "tablette-b");
+        let loc = SocketAddr::from(([127, 0, 0, 1], 0));
+        a.ecouter(&[loc], Arc::new(gerer_essai)).unwrap();
+        b.ecouter(&[loc], Arc::new(gerer_essai)).unwrap();
+        (a, b, d)
+    }
+
+    fn gerer_essai(mut c: Canal) {
+        while let Ok(m) = c.recevoir() {
+            if c.envoyer(&json!({"echo": m})).is_err() {
+                break;
+            }
+        }
+    }
+
+    #[test]
+    fn appaire_puis_parle_chiffre() {
+        let (a, b, d) = deux("ok");
+        let (code, qr) = a.inviter();
+        assert_eq!(code.len(), 9);
+        let (adr, c, k) = lire_qr(&qr).unwrap();
+        assert_eq!(k, empreinte(&a.public));
+        // B scanne le QR : la clé de A est vérifiée en plus du code.
+        b.rejoindre(&qr, "");
+        let ea = attendre(&a, |e| matches!(e, Etat::Verifier { .. }));
+        let eb = attendre(&b, |e| matches!(e, Etat::Verifier { .. }));
+        let (Etat::Verifier { code: ca, nom: na }, Etat::Verifier { code: cb, nom: nb }) = (ea, eb) else { panic!("vérification attendue") };
+        assert_eq!(ca, cb, "même code de vérification des deux côtés");
+        assert_eq!((na.as_str(), nb.as_str()), ("tablette-b", "pc-a"));
+        assert_eq!(c.len(), 8);
+        let _ = adr;
+        a.decider(true);
+        b.decider(true);
+        assert!(matches!(attendre(&a, |e| matches!(e, Etat::Lie { .. })), Etat::Lie { .. }));
+        assert!(matches!(attendre(&b, |e| matches!(e, Etat::Lie { .. })), Etat::Lie { .. }));
+        // Canal chiffré, dans les deux sens.
+        let vers_a = b.appareils().pop().unwrap();
+        let mut ch = b.connecter(&vers_a).unwrap();
+        ch.envoyer(&json!({"type": "ping", "long": "x".repeat(100_000)})).unwrap();
+        assert_eq!(ch.recevoir().unwrap()["echo"]["type"], "ping");
+        let vers_b = a.appareils().pop().unwrap();
+        let mut ch = a.connecter(&vers_b).unwrap();
+        ch.envoyer(&json!({"type": "ping"})).unwrap();
+        assert!(ch.recevoir().is_ok());
+        // Retiré : refusé aussitôt.
+        a.retirer("tablette-b").unwrap();
+        let mut ch = b.connecter(&vers_a);
+        let refuse = match &mut ch {
+            Err(_) => true,
+            Ok(c) => c.envoyer(&json!({"type": "ping"})).is_err() || c.recevoir().is_err(),
+        };
+        assert!(refuse, "un appareil retiré ne passe plus");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn mauvais_code_et_refus() {
+        let (a, b, d) = deux("refus");
+        let (code, _) = a.inviter();
+        let adr = a.ecoute.lock().unwrap()[0].to_string();
+        let faux = if code.starts_with('A') { "BBBB-BBBB" } else { "AAAA-AAAA" };
+        b.rejoindre(&adr, faux);
+        assert!(matches!(attendre(&b, |e| matches!(e, Etat::Echec(_))), Etat::Echec(_)));
+        assert!(a.appareils().is_empty() && b.appareils().is_empty());
+        // L'invitation est consommée : même le bon code ne passe plus.
+        b.rejoindre(&adr, &code);
+        assert!(matches!(attendre(&b, |e| matches!(e, Etat::Echec(_))), Etat::Echec(_)));
+        // Nouvelle invitation, bon code, mais refus d'un côté : personne n'est lié.
+        let (code, _) = a.inviter();
+        b.rejoindre(&adr, &code.to_lowercase());
+        attendre(&a, |e| matches!(e, Etat::Verifier { .. }));
+        attendre(&b, |e| matches!(e, Etat::Verifier { .. }));
+        a.decider(true);
+        b.decider(false);
+        attendre(&a, |e| matches!(e, Etat::Echec(_)));
+        assert!(a.appareils().is_empty() && b.appareils().is_empty());
+        // Un inconnu (clé jamais appairée) est refusé sur le canal.
+        let intrus = essai_paire(&d.join("c"), "intrus");
+        let faux_a = Appareil { nom: "pc-a".into(), cle: B64.encode(&a.public), adresse: adr.clone(), ajoute: String::new(), vu: String::new() };
+        let r = intrus.connecter(&faux_a);
+        let refuse = match r {
+            Err(_) => true,
+            Ok(mut c) => c.envoyer(&json!({"type": "ping"})).is_err() || c.recevoir().is_err(),
+        };
+        assert!(refuse);
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn adresses_et_codes() {
+        assert!(privee(&"100.81.100.67".parse().unwrap()));
+        assert!(privee(&"192.168.1.23".parse().unwrap()));
+        assert!(!privee(&"8.8.8.8".parse().unwrap()));
+        assert_eq!(adresse_complete("100.81.100.67").unwrap().port(), PORT);
+        assert_eq!(psk("abcd-efgh"), psk("ABCDEFGH"));
+        assert_ne!(psk("ABCDEFGH"), psk("ABCDEFGJ"));
+        assert_eq!(verification(&[0, 1, 226, 64, 9]), "123 456");
+        assert!(qr_texte("lkatta://lier?a=1&c=2&k=3").contains('█'));
+        assert!(lire_qr("https://exemple.mg").is_none());
+        let st = "100.81.100.67    pc-a  antsa@  linux  -\n100.110.95.106   dell  antsa@  linux  offline, last seen 8d ago\n100.82.37.99     pad   antsa@  android  -\n";
+        assert_eq!(voisins_de(st), vec![("pad".to_string(), "100.82.37.99".to_string())]);
+    }
+}

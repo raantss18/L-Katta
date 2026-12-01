@@ -216,8 +216,10 @@ Une application généraliste qui s'adapte à chaque utilisateur. Ordre recomman
 ## Liaison entre appareils et tablette (demandé par Antsa le 2026-11-30) — docs/LIAISON.md
 Choix d'Antsa : Tailscale + chiffrement de bout en bout (Noise) ; clés d'API, comptes mail,
 notifications en direct, outils à distance ; app Android légère (Rust egui).
-- [ ] 1. Identité au trousseau, appairage (QR + code, vérification à 6 chiffres des deux côtés),
-  canal Noise, appareils liés et révocation, écoute sur Tailscale seulement
+- [x] 1. Identité au trousseau, appairage (QR + code, vérification à 6 chiffres des deux côtés),
+  canal Noise, appareils liés et révocation, écoute sur Tailscale seulement — src/liaison.rs,
+  Réglages → Appareils, `lkatta liaison` ; essayé entre deux profils (pas encore entre ce PC et le Dell)
+- [ ] 1b. Essai réel entre ce PC et le Dell par Tailscale (pare-feu : port 47830 sur tailscale0)
 - [ ] 2. Notifications en direct entre ordinateurs
 - [ ] 3. Copie des clés et comptes mail entre ordinateurs (accord des deux côtés ; jamais vers la tablette)
 - [ ] 4. Outils à distance : maki d'un autre appareil, accords renvoyés au demandeur, terminal partagé

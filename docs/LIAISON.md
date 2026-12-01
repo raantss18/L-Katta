@@ -11,7 +11,7 @@ Choix d'Antsa :
 - **Tablette** : une app Android légère (Rust egui, comme Fanoratana), qui ne fait pas tourner de
   modèle elle-même.
 
-Rien n'est commencé. Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
+Étape 1 faite (2026-12-01, src/liaison.rs) ; les suivantes restent à faire. Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
 
 ## Principes de sécurité
 

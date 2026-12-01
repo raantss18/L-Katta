@@ -1999,6 +1999,48 @@ impl Ui<'_> {
         self.y += h;
     }
 
+    /// Texte en grand (code de vérification), centré.
+    fn grand(&mut self, t: &str) {
+        let s = self.s;
+        let h = 44.0 * s;
+        if self.show(h) {
+            let f = police(self.text, St::Code);
+            let sz = 28.0 * s;
+            let w = f.width(sz, t);
+            f.draw(self.pm, sz, self.x + (self.w - w) / 2.0, self.y + (h - f.line_height(sz)) / 2.0, t, th().text);
+        }
+        self.y += h;
+    }
+
+    /// Code d'invitation en grand et son code QR (modules noirs sur fond blanc, lisibles par
+    /// un appareil photo quel que soit le thème).
+    fn code_lien(&mut self, code: &str, qr: &str) {
+        let s = self.s;
+        let Some((n, m)) = crate::liaison::qr_modules(qr) else {
+            return self.grand(code);
+        };
+        let module = (3.0 * s).round().max(2.0);
+        let cote = (n as f32 + 8.0) * module;
+        let h = cote + 8.0 * s;
+        if self.show(h) {
+            let x0 = self.x;
+            let y0 = self.y + 4.0 * s;
+            rrect(self.pm, (x0, y0, cote, cote), 4.0 * s, &paint((255, 255, 255)), None);
+            for (i, noir) in m.iter().enumerate() {
+                if *noir {
+                    let (cx, cy) = ((i % n) as f32 + 4.0, (i / n) as f32 + 4.0);
+                    rrect(self.pm, (x0 + cx * module, y0 + cy * module, module, module), 0.0, &paint((0, 0, 0)), None);
+                }
+            }
+            let f = police(self.text, St::Code);
+            let sz = 24.0 * s;
+            let tx = x0 + cote + 16.0 * s;
+            f.draw(self.pm, sz, tx, y0 + cote / 2.0 - f.line_height(sz), code, th().text);
+            self.text.draw(self.pm, 12.0 * s, tx, y0 + cote / 2.0 + 6.0 * s, t!("code à usage unique"), th().soft);
+        }
+        self.y += h;
+    }
+
     fn stepper(&mut self, label: &str, value: &str, minus: crate::chat::Act, plus: crate::chat::Act) {
         let s = self.s;
         let h = 32.0 * s;
@@ -2167,11 +2209,78 @@ fn section_documents(ui: &mut Ui, cfg: &crate::config::Config, reglages: bool) {
     }
 }
 
+/// Onglet « Appareils » : cet appareil, les appareils liés, lier un nouvel appareil.
+fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
+    use crate::chat::{Act, Champ};
+    use crate::liaison::Etat;
+    let l = crate::liaison::deja();
+    ui.section(t!("Lier un appareil"));
+    let etat = l.as_ref().map(|l| l.etat()).unwrap_or(Etat::Rien);
+    match etat {
+        Etat::Invitation { code, qr, expire } => {
+            let reste = expire.saturating_duration_since(std::time::Instant::now()).as_secs();
+            let adr = l.as_ref().and_then(|l| l.ecoute.lock().ok().and_then(|v| v.first().map(|a| a.ip().to_string()))).unwrap_or_default();
+            ui.note(&t!("Sur l'autre appareil : Réglages → Appareils, puis l'adresse {} et ce code (ou scanne le code QR). Valable encore {} min {} s, une seule fois.", adr, reste / 60, format!("{:02}", reste % 60)));
+            ui.code_lien(&code, &qr);
+            ui.buttons(&[(t!("Annuler"), Act::LierAnnuler, false)]);
+        }
+        Etat::Connexion => ui.note(t!("Connexion chiffrée en cours…")),
+        Etat::Verifier { nom, code } => {
+            ui.note(&t!("Compare avec « {} » : le même code doit s'afficher sur les deux appareils.", nom));
+            ui.grand(&code);
+            ui.buttons(&[(t!("Identique : lier"), Act::LierDecider(true), true), (t!("Différent : annuler"), Act::LierDecider(false), false)]);
+        }
+        Etat::AttenteAutre { nom } => ui.note(&t!("Confirme aussi sur « {} »…", nom)),
+        e => {
+            match e {
+                Etat::Lie { nom } => ui.note(&t!("« {} » est lié.", nom)),
+                Etat::Echec(m) => ui.note(&t!("Pas lié : {}", m)),
+                _ => {}
+            }
+            ui.note(t!("Sur l'appareil qui a déjà L Katta et un écran à portée : montre un code. Sur l'autre : tape son adresse et ce code."));
+            ui.buttons(&[(t!("Montrer un code ici"), Act::LierInviter, true)]);
+            let v = crate::liaison::voisins();
+            if !v.is_empty() {
+                let b: Vec<(String, Act)> = v.into_iter().take(6).map(|(n, ip)| (n, Act::LierAdresse(ip))).collect();
+                let b: Vec<(&str, Act, bool)> = b.iter().map(|(n, a)| (n.as_str(), a.clone(), false)).collect();
+                ui.note(t!("Tes appareils en ligne sur Tailscale :"));
+                ui.buttons(&b);
+            }
+            ui.field(chat, Champ::LierAdresse, t!("Adresse de l'autre appareil (ex. 100.81.100.67)"), None);
+            ui.field(chat, Champ::LierCode, t!("Code affiché sur l'autre appareil (ex. K7QM-2XRA)"), Some(t!("Rejoindre")));
+        }
+    }
+    ui.section(t!("Cet appareil"));
+    match &l {
+        Some(l) => {
+            let ecoute: Vec<String> = l.ecoute.lock().map(|v| v.iter().map(ToString::to_string).collect()).unwrap_or_default();
+            ui.note(&t!("{} · empreinte {}", l.nom, crate::liaison::empreinte(&l.public)));
+            ui.note(&if ecoute.is_empty() { t!("Pas encore à l'écoute.").to_string() } else { t!("À l'écoute sur {} (chiffré de bout en bout).", ecoute.join(", ")) });
+        }
+        None => ui.note(t!("Pas encore lié. Relie tes ordinateurs et ta tablette : tout passe chiffré de bout en bout, par Tailscale s'il est là, sinon par ton réseau local ; jamais par un serveur.")),
+    }
+    let appareils = l.as_ref().map(|l| l.appareils()).unwrap_or_else(|| {
+        std::fs::read_to_string(crate::liaison::dossier().join("appareils.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
+    });
+    ui.section(t!("Appareils liés"));
+    if appareils.is_empty() {
+        ui.note(t!("Aucun pour l'instant."));
+    }
+    for a in &appareils {
+        let vu = chrono::DateTime::parse_from_rfc3339(&a.vu).map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string()).unwrap_or_default();
+        ui.note(&t!("{} · vu le {} · {}", a.nom, vu, a.adresse));
+        ui.buttons(&[(t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
+    }
+}
+
 /// Contenu d'un onglet du panneau de réglages.
 fn onglet(ui: &mut Ui, chat: &crate::chat::Chat, n: usize) {
     use crate::chat::{Act, Champ};
     let cfg = chat.cfg();
     let s = ui.s;
+    if n == 7 {
+        return onglet_appareils(ui, chat);
+    }
     match n {
         0 => {
             ui.section(t!("Toi"));

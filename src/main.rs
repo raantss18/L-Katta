@@ -2,6 +2,7 @@
 
 #[macro_use]
 mod lang;
+mod liaison;
 
 mod apropos;
 mod autonomie;
@@ -362,6 +363,8 @@ fn main() {
         }
         "apercu-film" => film::rendre(args.get(1).map(String::as_str).unwrap_or("lkatta.mp4"), args.get(2).and_then(|x| x.parse().ok())),
         "apercu-fils" => install::preview_fils(args.get(1).map(String::as_str).unwrap_or("lkatta-fils.png")),
+        "liaison" => liaison::cli(&args[1..]),
+        "apercu-appareils" => install::preview_appareils(args.get(1).map(String::as_str).unwrap_or("lkatta-appareils.png")),
         "apercu-terminal" => install::preview_console(args.get(1).map(String::as_str).unwrap_or("lkatta-terminal.png")),
         "apercu-discussion" => install::preview_chat(args.get(1).map(String::as_str).unwrap_or("lkatta-discussion.png")),
         "apercu-reglages" => install::preview_settings(args.get(1).map(String::as_str).unwrap_or("lkatta-reglages.png")),

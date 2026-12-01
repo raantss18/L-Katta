@@ -308,6 +308,32 @@ pub fn preview_console(out: &str) -> Result<(), String> {
     Ok(())
 }
 
+/// Onglet « Appareils » : `lkatta apercu-appareils fichier.png` (HOME d'essai).
+pub fn preview_appareils(out: &str) -> Result<(), String> {
+    let text = draw::Text::load().ok_or(t!("pas de police"))?;
+    let u = 1.2;
+    let mut pm = Pixmap::new(1600, 1000).unwrap();
+    pm.fill(tiny_skia::Color::from_rgba8(36, 38, 44, 255));
+    let l = crate::liaison::pour_apercu();
+    *l.ecoute.lock().unwrap() = vec!["100.81.100.67:47830".parse().unwrap()];
+    for (i, theme) in ["clair", "sombre"].iter().enumerate() {
+        draw::set_theme(theme);
+        if i == 0 {
+            l.inviter();
+        } else {
+            l.etat_apercu(crate::liaison::Etat::Verifier { nom: "dell-inspiron".into(), code: "369 380".into() });
+        }
+        let mut chat = crate::chat::Chat::new(crate::config::Config::load());
+        chat.toggle();
+        chat.open_settings(7);
+        let cx = 20.0 + i as f32 * 800.0;
+        draw::chat_bubble(&mut pm, &text, &chat, cx + 240.0, 990.0, true, cx, 980.0, u, true, true, 0.0);
+    }
+    pm.save_png(out).map_err(|e| e.to_string())?;
+    println!("{}", t!("Discussion : {}", out));
+    Ok(())
+}
+
 /// Côtés, fils et historique : `lkatta apercu-fils fichier.png` (à lancer avec un HOME d'essai :
 /// il crée des fils de démonstration).
 pub fn preview_fils(out: &str) -> Result<(), String> {

@@ -123,3 +123,10 @@
   Essai réel : `LKATTA_CONSOLE_SANS_SCOPE=1 cargo test console_reelle -- --ignored` (dans un bac à
   sable, le scope systemd en sort et ne voit pas les mêmes /dev/pts). Aperçu :
   `lkatta apercu-terminal x.png` (HOME d'essai). Lecteur d'écran : src/acces.rs (AccessKit).
+- Liaison entre appareils : src/liaison.rs (docs/LIAISON.md). Noise par `snow`, identité au trousseau
+  (`attrs_identite`, propre au dossier de données), appareils dans `liaison/appareils.json`. Essai entre
+  deux profils sur la même machine : XDG_CONFIG_HOME/XDG_DATA_HOME distincts,
+  `LKATTA_LIAISON_ADRESSE=127.0.0.1 LKATTA_LIAISON_PORT=479xx`, `lkatta liaison lier` / `rejoindre`,
+  puis `lkatta liaison oublier` dans chaque profil (efface l'identité d'essai du trousseau). Ne pas
+  forcer LANG à une langue absente : secret-tool refuse alors les accents. Aperçu de l'onglet :
+  `lkatta apercu-appareils x.png`.

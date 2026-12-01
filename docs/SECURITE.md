@@ -170,3 +170,19 @@ le modèle :
 - Sur un vrai compte : réponse, brouillon et pièces jointes (aucun compte n'était branché sur la
   machine d'essai ; ces fonctions sont couvertes par des tests sur des messages d'exemple).
 - Sur GNOME, Sway et Hyprland : inventaire des écrans, dossier Téléchargements localisé.
+
+## Liaison entre appareils (src/liaison.rs, docs/LIAISON.md)
+
+- Identité X25519 propre à chaque appareil, clé privée au trousseau (attributs propres au dossier de
+  données) ; seule la clé publique est écrite à côté (`liaison/identite.pub`).
+- Canal Noise `XX_25519_ChaChaPoly_BLAKE2s` : authentification mutuelle, secret persistant. Seuls les
+  appareils de `liaison/appareils.json` passent ; un inconnu est refusé et noté dans `liaison/journal.txt`
+  (heure, adresse, empreinte ; jamais de clé).
+- Appairage `XXpsk3` : code à usage unique (40 bits, 5 minutes), consommé par toute tentative, même
+  ratée ; code de vérification à 6 chiffres tiré du condensé de la poignée de main, confirmé des deux
+  côtés (un intermédiaire donnerait deux codes différents). Le code QR porte aussi l'empreinte de la
+  clé de l'appareil qui invite.
+- Écoute : adresses Tailscale (100.64/10), sinon l'adresse privée du réseau local ; jamais publique.
+  Démarrée seulement quand un appareil est lié ou qu'une invitation est ouverte.
+- Les étapes suivantes (secrets, outils) ne passent QUE par ce canal ; la tablette ne recevra jamais
+  de clé ni de mot de passe.

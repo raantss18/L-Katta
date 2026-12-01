@@ -52,7 +52,7 @@ fn cache() -> &'static Mutex<HashMap<String, Option<String>>> {
     C.get_or_init(Default::default)
 }
 
-fn lookup(attrs: &[&str]) -> Option<String> {
+pub(crate) fn lookup(attrs: &[&str]) -> Option<String> {
     let o = crate::hote::commande("secret-tool").arg("lookup").args(attrs).stderr(Stdio::null()).output().ok()?;
     let v = String::from_utf8_lossy(&o.stdout).trim_end_matches('\n').to_string();
     (!v.is_empty()).then_some(v)

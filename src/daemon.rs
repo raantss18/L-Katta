@@ -16,6 +16,14 @@ pub fn run() -> Result<(), String> {
     // Garde-fou : jamais plus de quelques centaines de Mo, quoi qu'il arrive.
     crate::paths::fermer_dossiers();
     crate::garde::surveiller();
+    // Liaison entre appareils : écoute (Tailscale ou réseau local) dès qu'un appareil est lié.
+    if crate::liaison::a_des_appareils() {
+        std::thread::spawn(|| {
+            if let Err(e) = crate::liaison::demarrer() {
+                eprintln!("liaison : {e}");
+            }
+        });
+    }
     // Les commandes du maki s'affichent dans la bulle (terminal intégré).
     crate::console::activer_bulle();
     // Secrets gardés dans le journal des échanges par une version plus ancienne : masqués.

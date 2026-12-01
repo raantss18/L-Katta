@@ -14,6 +14,11 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 - **Lecteur d'écran** : la bulle est décrite à Orca (AccessKit) : messages, saisie, boutons,
   terminal ; ce qui arrive (réponse, nouvelles lignes, question, mot de passe demandé) est annoncé
   sans submerger.
+- **Appareils liés** (étape 1 de la liaison, docs/LIAISON.md) : Réglages → Appareils relie deux
+  ordinateurs par un code QR ou un code à usage unique, puis un code de vérification à confirmer
+  des deux côtés. Canal chiffré de bout en bout (Noise), par Tailscale s'il est là, sinon le réseau
+  local ; jamais de serveur. Identité de l'appareil au trousseau ; « Tester » et « Retirer » pour
+  chaque appareil. En ligne de commande : `lkatta liaison`.
 - **Historique des échanges sans secrets** : jetons, clés, mots de passe donnés après « mot de
   passe : » et numéros de carte y sont masqués ; ceux déjà gardés le sont au démarrage.
 
