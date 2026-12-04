@@ -129,4 +129,7 @@
   `LKATTA_LIAISON_ADRESSE=127.0.0.1 LKATTA_LIAISON_PORT=479xx`, `lkatta liaison lier` / `rejoindre`,
   puis `lkatta liaison oublier` dans chaque profil (efface l'identité d'essai du trousseau). Ne pas
   forcer LANG à une langue absente : secret-tool refuse alors les accents. Aperçu de l'onglet :
-  `lkatta apercu-appareils x.png`.
+  `lkatta apercu-appareils x.png`. Notifications (étape 2) : `liaison::diffuser` aux endroits du
+  démon qui montrent une bulle (rappels, agenda, mails, majsys, alertes de veille et de sauvegarde) ;
+  réception par `sur_notif` (bulle, jamais de lien). Essai : `lkatta liaison ecouter` d'un côté
+  (affiche ce qui arrive), `lkatta liaison notifier texte` de l'autre.

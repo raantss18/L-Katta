@@ -184,5 +184,10 @@ le modèle :
   clé de l'appareil qui invite.
 - Écoute : adresses Tailscale (100.64/10), sinon l'adresse privée du réseau local ; jamais publique.
   Démarrée seulement quand un appareil est lié ou qu'une invitation est ouverte.
+- Notifications partagées (étape 2) : titre et texte masqués (`souvenirs::masquer`) et coupés
+  avant le départ ; l'appareil qui reçoit n'en fait qu'une bulle, sans lien ni action (un lien
+  `majsys:` ou `maj:` d'un autre appareil n'est jamais transmis). Comptes mail et agendas ne voyagent
+  que sous forme d'empreinte (Blake2s), pour éviter les doublons. Rien n'est gardé sur disque : la
+  file d'attente (une heure au plus) est en mémoire.
 - Les étapes suivantes (secrets, outils) ne passent QUE par ce canal ; la tablette ne recevra jamais
   de clé ni de mot de passe.

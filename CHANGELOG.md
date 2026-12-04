@@ -19,6 +19,13 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   des deux côtés. Canal chiffré de bout en bout (Noise), par Tailscale s'il est là, sinon le réseau
   local ; jamais de serveur. Identité de l'appareil au trousseau ; « Tester » et « Retirer » pour
   chaque appareil. En ligne de commande : `lkatta liaison`.
+- **Notifications en direct entre appareils liés** (étape 2) : rappels, rendez-vous, nouveaux
+  mails (expéditeur et sujet), fin de mise à jour du système, santé de la machine et sauvegarde
+  s'affichent aussi sur les autres appareils, par le canal chiffré, avec le nom de l'appareil
+  d'origine. Un appareil éteint les retrouve à son retour pendant une heure ; un mail ou un
+  rendez-vous qu'il suit déjà n'est pas montré deux fois. Réglages → Appareils → Notifications
+  partagées : envoyer, recevoir, et quoi afficher. Une bulle reçue n'ouvre jamais de lien ni
+  ne lance d'action. Essai : `lkatta liaison notifier`.
 - **Historique des échanges sans secrets** : jetons, clés, mots de passe donnés après « mot de
   passe : » et numéros de carte y sont masqués ; ceux déjà gardés le sont au démarrage.
 

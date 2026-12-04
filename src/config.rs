@@ -50,6 +50,28 @@ pub struct Config {
     pub sauvegarde: Sauvegarde,
     /// Réponses appuyées sur les documents de l'index (src/rag.rs).
     pub documents: Documents,
+    /// Notifications partagées avec les appareils liés (src/liaison.rs).
+    pub liaison: LiaisonCfg,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LiaisonCfg {
+    /// Envoyer mes notifications (rappels, mails, système) aux appareils liés.
+    pub envoyer: bool,
+    /// Afficher celles des appareils liés.
+    pub recevoir: bool,
+    /// Ce qui est affiché : rappels et rendez-vous, nouveaux mails, système (mise à jour
+    /// finie, santé de la machine, sauvegarde).
+    pub rappels: bool,
+    pub mails: bool,
+    pub systeme: bool,
+}
+
+impl Default for LiaisonCfg {
+    fn default() -> Self {
+        Self { envoyer: true, recevoir: true, rappels: true, mails: true, systeme: true }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -256,6 +278,7 @@ impl Default for Config {
             briefing: Briefing::default(),
             sauvegarde: Sauvegarde::default(),
             documents: Documents::default(),
+            liaison: LiaisonCfg::default(),
         }
     }
 }

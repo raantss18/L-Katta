@@ -35,6 +35,20 @@ pub fn run() -> Result<(), String> {
 
     let (tx, rx) = smithay_client_toolkit::reexports::calloop::channel::channel::<Msg>();
 
+    // Notifications des appareils liés : une bulle (jamais de lien ni d'action), et pour un
+    // rappel la notification du bureau, comme un rappel d'ici.
+    {
+        let tx = std::sync::Mutex::new(tx.clone());
+        crate::liaison::sur_notif(move |n, m| {
+            if n.genre == "rappel" {
+                let _ = tools::notify(&m.title, &m.text);
+            }
+            if let Ok(t) = tx.lock() {
+                let _ = t.send(Msg::Bubble(m, n.genre != "systeme"));
+            }
+        });
+    }
+
     // Socket de commande.
     {
         let tx = tx.clone();
@@ -65,6 +79,9 @@ pub fn run() -> Result<(), String> {
     {
         let tx = tx.clone();
         crate::sauvegarde::surveiller(move |m| {
+            if m.kind == crate::conseils::Kind::Alert {
+                crate::liaison::diffuser("systeme", &m.title, &m.text, vec![]);
+            }
             let _ = tx.send(Msg::Bubble(m, false));
         });
     }
@@ -183,6 +200,7 @@ pub fn run() -> Result<(), String> {
                         let who = |e: &crate::mail::Entete| e.de.split('<').next().unwrap_or(&e.de).trim().trim_matches('"').to_string();
                         let titre = if fresh.len() == 1 { t!("Nouveau mail").to_string() } else { t!("{} nouveaux mails", fresh.len()) };
                         let texte = fresh.iter().take(3).map(|e| format!("{}{} {}", who(e), if crate::lang::en() { ":" } else { " :" }, e.sujet)).collect::<Vec<_>>().join("\n");
+                        crate::liaison::diffuser("mail", &titre, &texte, vec![crate::liaison::source(&format!("mail:{}", c.adresse))]);
                         let m = crate::conseils::Message::new(crate::conseils::Kind::Mail, titre, texte).with_link(format!("mails:{}", c.adresse));
                         let _ = tx.send(Msg::Bubble(m, true));
                     }
@@ -222,6 +240,8 @@ pub fn run() -> Result<(), String> {
                                 t!("Dans {} min", mins),
                                 format!("{} · {}{lieu}", crate::fr::heure(&e.debut), e.titre),
                             );
+                            let sources = cfg.agenda.iter().map(|a| crate::liaison::source(&format!("agenda:{a}"))).collect();
+                            crate::liaison::diffuser("rappel", &m.title, &m.text, sources);
                             let _ = tx.send(Msg::Bubble(m, true));
                         }
                     }
@@ -286,6 +306,7 @@ pub fn run() -> Result<(), String> {
             loop {
                 for r in reminders::take_due(chrono::Local::now()) {
                     let _ = tools::notify(t!("Rappel de L Katta"), &r.texte);
+                    crate::liaison::diffuser("rappel", t!("Rappel"), &r.texte, vec![]);
                     let _ = tx.send(Msg::Reminder(r.texte.clone()));
                 }
                 std::thread::sleep(Duration::from_secs(15));
@@ -328,6 +349,7 @@ pub fn run() -> Result<(), String> {
         std::thread::spawn(move || loop {
             if let Some(b) = crate::majsys::suivre() {
                 let (titre, texte) = crate::majsys::message(&b);
+                crate::liaison::diffuser("systeme", &titre, &texte, vec![]);
                 let m = crate::conseils::Message::new(if b.reussie { crate::conseils::Kind::Info } else { crate::conseils::Kind::News }, titre, texte);
                 let m = if b.coupure {
                     m.with_link("majsys:relancer")
@@ -350,6 +372,9 @@ pub fn run() -> Result<(), String> {
             std::thread::sleep(Duration::from_secs(90));
             loop {
                 for m in watch_once(&cfg) {
+                    if m.kind == crate::conseils::Kind::Alert {
+                        crate::liaison::diffuser("systeme", &m.title, &m.text, vec![]);
+                    }
                     let _ = tx.send(Msg::Bubble(m, false));
                 }
                 std::thread::sleep(Duration::from_secs(30 * 60));

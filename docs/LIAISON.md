@@ -11,7 +11,7 @@ Choix d'Antsa :
 - **Tablette** : une app Android légère (Rust egui, comme Fanoratana), qui ne fait pas tourner de
   modèle elle-même.
 
-Étape 1 faite (2026-12-01, src/liaison.rs) ; les suivantes restent à faire. Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
+Étapes 1 (2026-12-01) et 2 (2026-12-02) faites, src/liaison.rs ; les suivantes restent à faire. Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
 
 ## Principes de sécurité
 
@@ -51,8 +51,10 @@ Choix d'Antsa :
 ## Ce qui passe sur le canal
 
 Messages courts (JSON dans les trames Noise), dans les deux sens :
-- `notif` : rappel, échéance, nouveau mail (expéditeur et sujet), fin de mise à jour, réponse du
-  maki. Chaque appareil choisit ce qu'il affiche.
+- `notifs` : liste de notifications (genre `rappel`, `mail` ou `systeme`, titre, texte masqué,
+  empreintes des sources, heure) ; réponse `ok`. Rappels et rendez-vous, nouveaux mails, fin de
+  mise à jour du système, alertes de santé et de sauvegarde. Chaque appareil choisit ce qu'il
+  affiche (réglages `[liaison]`) ; les réponses du maki viendront avec l'étape 4.
 - `demande` / `reponse` / `etape` / `accord?` : une question au maki d'un autre appareil, avec ses
   étapes et ses demandes d'accord renvoyées au demandeur.
 - `terminal` : sortie d'une commande du terminal de la bulle, et touches en retour (pour suivre ou

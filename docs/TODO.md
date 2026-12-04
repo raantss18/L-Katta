@@ -220,7 +220,9 @@ notifications en direct, outils à distance ; app Android légère (Rust egui).
   canal Noise, appareils liés et révocation, écoute sur Tailscale seulement — src/liaison.rs,
   Réglages → Appareils, `lkatta liaison` ; essayé entre deux profils (pas encore entre ce PC et le Dell)
 - [ ] 1b. Essai réel entre ce PC et le Dell par Tailscale (pare-feu : port 47830 sur tailscale0)
-- [ ] 2. Notifications en direct entre ordinateurs
+- [x] 2. Notifications en direct entre ordinateurs — rappels, rendez-vous, mails, système ;
+  file d'une heure pour un appareil éteint ; filtres [liaison] ; pas de doublon si la source est
+  suivie des deux côtés ; essayé entre deux profils (2026-12-02), pas encore avec le Dell
 - [ ] 3. Copie des clés et comptes mail entre ordinateurs (accord des deux côtés ; jamais vers la tablette)
 - [ ] 4. Outils à distance : maki d'un autre appareil, accords renvoyés au demandeur, terminal partagé
 - [ ] 5. App Android légère (cœur `lkatta-core` d'abord, docs/ANDROID.md)

@@ -2271,6 +2271,18 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
         ui.note(&t!("{} · vu le {} · {}", a.nom, vu, a.adresse));
         ui.buttons(&[(t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
     }
+    if !appareils.is_empty() {
+        let c = &chat.cfg().liaison;
+        ui.section(t!("Notifications partagées"));
+        ui.toggle(t!("Envoyer les miennes aux appareils liés"), c.envoyer, Act::Bascule("liaison.envoyer"));
+        ui.toggle(t!("Afficher ici celles des appareils liés"), c.recevoir, Act::Bascule("liaison.recevoir"));
+        if c.recevoir {
+            ui.toggle(t!("Rappels et rendez-vous"), c.rappels, Act::Bascule("liaison.rappels"));
+            ui.toggle(t!("Nouveaux mails (expéditeur et sujet)"), c.mails, Act::Bascule("liaison.mails"));
+            ui.toggle(t!("Système : mise à jour finie, santé, sauvegarde"), c.systeme, Act::Bascule("liaison.systeme"));
+        }
+        ui.note(t!("Elles passent par le canal chiffré, en direct. Un appareil éteint les retrouve à son retour pendant une heure. Un mail ou un rendez-vous que cet appareil suit déjà n'est pas montré deux fois."));
+    }
 }
 
 /// Contenu d'un onglet du panneau de réglages.

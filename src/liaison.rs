@@ -718,15 +718,26 @@ pub fn privee(ip: &IpAddr) -> bool {
     }
 }
 
-/// Ce que le maki répond à un appareil lié (étape 1 : présence).
-pub fn gerer(mut c: Canal) {
-    let l = match locale() {
-        Ok(l) => l,
-        Err(_) => return,
-    };
+/// Ce que le maki répond à un appareil lié : présence, notifications.
+pub fn gerer(c: Canal) {
+    if let Ok(l) = locale() {
+        repondre(&l, c);
+    }
+}
+
+/// Réponses d'une liaison donnée (le maki : `gerer` ; les essais : leur propre liaison).
+pub fn repondre(l: &Liaison, mut c: Canal) {
     while let Ok(m) = c.recevoir() {
         let r = match m["type"].as_str() {
             Some("ping") => json!({"type": "pong", "nom": l.nom, "version": env!("CARGO_PKG_VERSION")}),
+            Some("notifs") => {
+                let de = l.connu(&c.distante).map(|a| a.nom).unwrap_or_else(|| t!("appareil").into());
+                let liste: Vec<Notif> = serde_json::from_value(m["liste"].clone()).unwrap_or_default();
+                for n in liste.into_iter().take(50) {
+                    l.recue(&de, n);
+                }
+                json!({"type": "ok"})
+            }
             _ => json!({"type": "inconnu"}),
         };
         if c.envoyer(&r).is_err() {
@@ -791,6 +802,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
         }
         "ecouter" => {
             // Sans le maki (serveur, machine sans écran) : reste joignable par les appareils liés.
+            sur_notif(|_, m| println!("{}\n  {}", m.title, m.text.replace('\n', "\n  ")));
             let a = demarrer()?;
             println!("{}", t!("À l'écoute sur {} (chiffré de bout en bout). Ctrl+C pour arrêter.", a.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
             loop {
@@ -799,6 +811,23 @@ pub fn cli(args: &[String]) -> Result<(), String> {
         }
         "tester" => {
             println!("{}", tester(args.get(1).map(String::as_str).unwrap_or(""))?);
+            Ok(())
+        }
+        "notifier" => {
+            // Notification d'essai, livrée tout de suite à chaque appareil lié.
+            let texte = args.get(1..).map(|a| a.join(" ")).filter(|t| !t.trim().is_empty()).unwrap_or_else(|| t!("Notification d'essai : la liaison marche.").into());
+            let l = locale()?;
+            let v = l.appareils();
+            if v.is_empty() {
+                return Err(t!("Aucun appareil lié.").into());
+            }
+            let n = Notif::nouvelle("rappel", t!("Essai"), &texte, vec![]);
+            for a in &v {
+                match l.livrer(a, std::slice::from_ref(&n)) {
+                    Ok(()) => println!("{}", t!("« {} » : livrée.", a.nom)),
+                    Err(e) => println!("{}", t!("« {} » : pas livrée ({}).", a.nom, e)),
+                }
+            }
             Ok(())
         }
         "retirer" => {
@@ -811,7 +840,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             println!("{}", t!("Identité et appareils liés oubliés sur cet appareil."));
             Ok(())
         }
-        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | retirer <nom> | oublier]").into()),
+        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | notifier [texte] | retirer <nom> | oublier]").into()),
     }
 }
 
@@ -845,6 +874,200 @@ fn suivre_cli(l: &Arc<Liaison>) -> Result<(), String> {
     }
 }
 
+// --- Notifications en direct (étape 2) ---------------------------------------------------
+//
+// Chaque notification du maki (rappel, rendez-vous, nouveau mail, fin de mise à jour, santé de
+// la machine) part vers les appareils liés par le canal chiffré. Un appareil injoignable la
+// retrouve à son retour pendant une heure. L'appareil qui reçoit choisit ce qu'il affiche
+// (réglages [liaison]) ; il n'exécute jamais rien : ni lien, ni action, seulement une bulle.
+
+/// Une notification qui voyage entre appareils.
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Notif {
+    /// Identifiant aléatoire (une même notification n'est montrée qu'une fois).
+    pub id: String,
+    /// « rappel », « mail » ou « systeme ».
+    pub genre: String,
+    pub titre: String,
+    pub texte: String,
+    /// Sources (compte mail, agenda) sous forme d'empreintes : un appareil qui suit déjà les
+    /// mêmes l'a affichée lui-même et ne la montre pas deux fois.
+    #[serde(default)]
+    pub sources: Vec<String>,
+    /// Heure d'émission (secondes Unix).
+    pub quand: i64,
+}
+
+/// Combien de temps une notification attend un appareil injoignable.
+const GARDE: Duration = Duration::from_secs(3600);
+/// Nouvel essai vers un appareil injoignable.
+const REESSAI: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 60 });
+const TITRE_MAX: usize = 160;
+const TEXTE_MAX: usize = 1500;
+
+/// Empreinte d'une source (adresse mail, agenda) : jamais l'adresse elle-même.
+pub fn source(quoi: &str) -> String {
+    let mut h = Blake2s256::new();
+    h.update(b"lkatta-source:");
+    h.update(quoi.trim().to_lowercase().as_bytes());
+    B64URL.encode(&h.finalize()[..12])
+}
+
+/// Sources suivies par cet appareil (comptes mail et agendas des réglages).
+pub fn sources_locales(cfg: &crate::config::Config) -> Vec<String> {
+    cfg.mail.iter().map(|c| source(&format!("mail:{}", c.adresse))).chain(cfg.agenda.iter().map(|a| source(&format!("agenda:{a}")))).collect()
+}
+
+fn couper(t: &str, n: usize) -> String {
+    let t = crate::souvenirs::masquer(t.trim());
+    if t.chars().count() <= n {
+        return t;
+    }
+    let mut c: String = t.chars().take(n - 1).collect();
+    c.push('…');
+    c
+}
+
+impl Notif {
+    pub fn nouvelle(genre: &str, titre: &str, texte: &str, sources: Vec<String>) -> Notif {
+        let mut id = [0u8; 9];
+        let _ = getrandom::fill(&mut id);
+        Notif { id: B64URL.encode(id), genre: genre.into(), titre: couper(titre, TITRE_MAX), texte: couper(texte, TEXTE_MAX), sources, quand: chrono::Local::now().timestamp() }
+    }
+}
+
+/// Faut-il montrer ici une notification reçue ? (réglages, et sources déjà suivies ici)
+pub fn a_montrer(cfg: &crate::config::LiaisonCfg, n: &Notif, locales: &[String]) -> bool {
+    let genre = match n.genre.as_str() {
+        "rappel" => cfg.rappels,
+        "mail" => cfg.mails,
+        "systeme" => cfg.systeme,
+        _ => false,
+    };
+    cfg.recevoir && genre && !(!n.sources.is_empty() && n.sources.iter().all(|s| locales.contains(s)))
+}
+
+/// Bulle pour une notification reçue de `nom` : titre préfixé, jamais de lien ni d'action.
+pub fn bulle(nom: &str, n: &Notif, maintenant: i64) -> crate::conseils::Message {
+    use crate::conseils::{Kind, Message};
+    let kind = match n.genre.as_str() {
+        "rappel" => Kind::Reminder,
+        "mail" => Kind::Mail,
+        _ => Kind::Alert,
+    };
+    let titre = format!("{} · {}", couper(nom, 60), couper(&n.titre, TITRE_MAX));
+    let mut texte = couper(&n.texte, TEXTE_MAX);
+    let min = (maintenant - n.quand) / 60;
+    if min >= 2 {
+        let age = if min < 60 { t!("il y a {} min", min).to_string() } else { t!("il y a {} h", min / 60).to_string() };
+        texte = format!("{texte}\n({age})");
+    }
+    Message::new(kind, titre, texte)
+}
+
+type Reception = Box<dyn Fn(&Notif, crate::conseils::Message) + Send + Sync>;
+static RECEPTION: OnceLock<Reception> = OnceLock::new();
+
+/// Ce que fait le maki d'une notification reçue et acceptée (bulle, notification du bureau).
+pub fn sur_notif(f: impl Fn(&Notif, crate::conseils::Message) + Send + Sync + 'static) {
+    let _ = RECEPTION.set(Box::new(f));
+}
+
+impl Liaison {
+    /// Notification reçue de l'appareil `de` : filtrée, jamais montrée deux fois.
+    fn recue(&self, de: &str, n: Notif) -> bool {
+        if !premiere_fois(&n.id) {
+            return false;
+        }
+        let cfg = crate::config::Config::load();
+        if !a_montrer(&cfg.liaison, &n, &sources_locales(&cfg)) {
+            return false;
+        }
+        let m = bulle(de, &n, chrono::Local::now().timestamp());
+        if let Some(f) = RECEPTION.get() {
+            f(&n, m);
+        }
+        true
+    }
+
+    /// Livre un lot de notifications à un appareil lié.
+    pub fn livrer(&self, a: &Appareil, lot: &[Notif]) -> Result<(), String> {
+        let mut c = self.connecter(a)?;
+        c.delai(Some(Duration::from_secs(10)));
+        c.envoyer(&json!({"type": "notifs", "liste": lot}))?;
+        match c.recevoir()?["type"].as_str() {
+            Some("ok") => Ok(()),
+            _ => Err(t!("{} n'a pas pris les notifications", a.nom).into()),
+        }
+    }
+}
+
+/// Une notification déjà reçue (renvoyée après une coupure) n'est pas remontrée.
+fn premiere_fois(id: &str) -> bool {
+    static VUES: Mutex<Vec<String>> = Mutex::new(vec![]);
+    let mut v = VUES.lock().unwrap_or_else(|e| e.into_inner());
+    if id.is_empty() || v.iter().any(|x| x == id) {
+        return false;
+    }
+    v.push(id.to_string());
+    if v.len() > 300 {
+        v.drain(..100);
+    }
+    true
+}
+
+static FACTEUR: OnceLock<Mutex<Sender<Notif>>> = OnceLock::new();
+
+/// Envoie une notification du maki aux appareils liés (si l'envoi est permis). Ne bloque pas.
+pub fn diffuser(genre: &str, titre: &str, texte: &str, sources: Vec<String>) {
+    if !a_des_appareils() || !crate::config::Config::load().liaison.envoyer {
+        return;
+    }
+    let n = Notif::nouvelle(genre, titre, texte, sources);
+    let tx = FACTEUR.get_or_init(|| {
+        let (tx, rx) = channel();
+        std::thread::spawn(move || facteur(rx, || locale().ok()));
+        Mutex::new(tx)
+    });
+    let _ = tx.lock().unwrap_or_else(|e| e.into_inner()).send(n);
+}
+
+/// Fil qui livre les notifications ; garde une heure celles d'un appareil injoignable.
+fn facteur(rx: Receiver<Notif>, liaison: impl Fn() -> Option<Arc<Liaison>>) {
+    use std::sync::mpsc::RecvTimeoutError;
+    let mut attente: Vec<(String, Notif, Instant)> = vec![];
+    loop {
+        let delai = if attente.is_empty() { Duration::from_secs(24 * 3600) } else { REESSAI };
+        let mut nouvelles = vec![];
+        match rx.recv_timeout(delai) {
+            Ok(n) => nouvelles.push(n),
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
+        }
+        // Plusieurs à la fois (mails, rappels du même instant) : un seul passage.
+        std::thread::sleep(Duration::from_millis(300));
+        nouvelles.extend(rx.try_iter());
+        let Some(l) = liaison() else { continue };
+        let appareils = l.appareils();
+        for n in nouvelles {
+            for a in &appareils {
+                attente.push((a.cle.clone(), n.clone(), Instant::now()));
+            }
+        }
+        // Appareil retiré, ou notification trop ancienne : abandonnée.
+        attente.retain(|(c, _, t)| t.elapsed() < GARDE && appareils.iter().any(|a| &a.cle == c));
+        for a in &appareils {
+            let lot: Vec<Notif> = attente.iter().filter(|(c, _, _)| c == &a.cle).map(|(_, n, _)| n.clone()).collect();
+            if lot.is_empty() {
+                continue;
+            }
+            if l.livrer(a, &lot).is_ok() {
+                attente.retain(|(c, _, _)| c != &a.cle);
+            }
+        }
+    }
+}
+
 /// Une liaison d'essai entre deux instances du même processus.
 #[cfg(test)]
 pub(crate) fn essai_paire(dossier: &std::path::Path, nom: &str) -> Arc<Liaison> {
@@ -868,12 +1091,22 @@ mod tests {
     }
 
     fn deux(nom: &str) -> (Arc<Liaison>, Arc<Liaison>, PathBuf) {
+        deux_avec(nom, false)
+    }
+
+    /// `vraie` : A répond comme le maki (`repondre`) au lieu de renvoyer ce qu'il reçoit.
+    fn deux_avec(nom: &str, vraie: bool) -> (Arc<Liaison>, Arc<Liaison>, PathBuf) {
         let d = std::env::temp_dir().join(format!("lkatta-liaison-{nom}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&d);
         let a = essai_paire(&d.join("a"), "pc-a");
         let b = essai_paire(&d.join("b"), "tablette-b");
         let loc = SocketAddr::from(([127, 0, 0, 1], 0));
-        a.ecouter(&[loc], Arc::new(gerer_essai)).unwrap();
+        if vraie {
+            let moi = a.clone();
+            a.ecouter(&[loc], Arc::new(move |c| repondre(&moi, c))).unwrap();
+        } else {
+            a.ecouter(&[loc], Arc::new(gerer_essai)).unwrap();
+        }
         b.ecouter(&[loc], Arc::new(gerer_essai)).unwrap();
         (a, b, d)
     }
@@ -923,6 +1156,100 @@ mod tests {
             Ok(c) => c.envoyer(&json!({"type": "ping"})).is_err() || c.recevoir().is_err(),
         };
         assert!(refuse, "un appareil retiré ne passe plus");
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn notifications_livrees_et_filtrees() {
+        let (a, b, d) = deux("notifs");
+        let (code, _) = a.inviter();
+        let adr = a.ecoute.lock().unwrap()[0].to_string();
+        b.rejoindre(&adr, &code);
+        attendre(&a, |e| matches!(e, Etat::Verifier { .. }));
+        attendre(&b, |e| matches!(e, Etat::Verifier { .. }));
+        a.decider(true);
+        b.decider(true);
+        attendre(&b, |e| matches!(e, Etat::Lie { .. }));
+        // Livraison par le canal chiffré (le serveur d'essai renvoie ce qu'il reçoit).
+        let n = Notif::nouvelle("rappel", "Rappel", "Appeler le garage", vec![]);
+        let vers_a = b.appareils().pop().unwrap();
+        let mut ch = b.connecter(&vers_a).unwrap();
+        ch.envoyer(&json!({"type": "notifs", "liste": [n.clone()]})).unwrap();
+        let r = ch.recevoir().unwrap();
+        let recue: Vec<Notif> = serde_json::from_value(r["echo"]["liste"].clone()).unwrap();
+        assert_eq!(recue, vec![n.clone()]);
+        // Montrée une seule fois.
+        assert!(premiere_fois(&n.id) && !premiere_fois(&n.id));
+        // Bulle : nom de l'appareil, âge si elle a attendu, jamais de lien.
+        let mut vieille = n.clone();
+        vieille.quand -= 25 * 60;
+        let m = bulle("Dell", &vieille, chrono::Local::now().timestamp());
+        assert!(m.title.starts_with("Dell · ") && m.text.contains("25") && m.link.is_none());
+        assert_eq!(m.kind, crate::conseils::Kind::Reminder);
+        // Secrets masqués avant le départ.
+        let s = Notif::nouvelle("mail", "Nouveau mail", concat!("mot de passe : ", "Xq7-essai-Lk42"), vec![]);
+        assert!(!s.texte.contains("Lk42"));
+        // Filtres de l'appareil qui reçoit.
+        let mut cfg = crate::config::LiaisonCfg::default();
+        assert!(a_montrer(&cfg, &n, &[]));
+        cfg.rappels = false;
+        assert!(!a_montrer(&cfg, &n, &[]));
+        cfg = crate::config::LiaisonCfg::default();
+        cfg.recevoir = false;
+        assert!(!a_montrer(&cfg, &n, &[]));
+        // Même compte mail suivi ici : déjà affiché localement, pas deux fois.
+        let cfg = crate::config::LiaisonCfg::default();
+        let src = source("mail:moi@exemple.org");
+        let m = Notif::nouvelle("mail", "Nouveau mail", "Sujet", vec![src.clone()]);
+        assert!(!a_montrer(&cfg, &m, std::slice::from_ref(&src)));
+        assert!(a_montrer(&cfg, &m, &[source("mail:autre@exemple.org")]));
+        assert_eq!(src, source("mail:MOI@exemple.org "));
+        assert!(!a_montrer(&cfg, &Notif::nouvelle("inconnu", "x", "y", vec![]), &[]));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Un appareil injoignable reçoit la notification à son retour (file du facteur).
+    #[test]
+    fn notification_gardee_puis_livree() {
+        static RECUES: Mutex<Vec<String>> = Mutex::new(vec![]);
+        sur_notif(|n, _| RECUES.lock().unwrap().push(n.texte.clone()));
+        let (a, b, d) = deux_avec("facteur", true);
+        let (code, _) = a.inviter();
+        let adr = a.ecoute.lock().unwrap()[0].to_string();
+        b.rejoindre(&adr, &code);
+        attendre(&a, |e| matches!(e, Etat::Verifier { .. }));
+        attendre(&b, |e| matches!(e, Etat::Verifier { .. }));
+        a.decider(true);
+        b.decider(true);
+        attendre(&b, |e| matches!(e, Etat::Lie { .. }));
+        // A « éteint » : son adresse ne répond plus.
+        let fichier = d.join("b").join("appareils.json");
+        let vrai = std::fs::read_to_string(&fichier).unwrap();
+        let mort = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string();
+        std::fs::write(&fichier, vrai.replace(&adr, &mort)).unwrap();
+        let (tx, rx) = channel();
+        let bb = b.clone();
+        let fil = std::thread::spawn(move || facteur(rx, move || Some(bb.clone())));
+        let texte = format!("rappel d'essai {}", std::process::id());
+        tx.send(Notif::nouvelle("rappel", "Rappel", &texte, vec![])).unwrap();
+        std::thread::sleep(Duration::from_millis(1500));
+        assert!(!RECUES.lock().unwrap().contains(&texte), "A est injoignable");
+        // A revient : livrée au passage suivant, une seule fois.
+        std::fs::write(&fichier, &vrai).unwrap();
+        for _ in 0..50 {
+            if RECUES.lock().unwrap().contains(&texte) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        std::thread::sleep(Duration::from_millis(1500));
+        drop(tx);
+        fil.join().unwrap();
+        let n = RECUES.lock().unwrap().iter().filter(|t| **t == texte).count();
+        // La configuration réelle peut couper l'affichage des rappels : alors rien n'est montré.
+        if crate::config::Config::load().liaison.recevoir && crate::config::Config::load().liaison.rappels {
+            assert_eq!(n, 1, "livrée une fois au retour");
+        }
         let _ = std::fs::remove_dir_all(&d);
     }
 
