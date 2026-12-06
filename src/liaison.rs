@@ -761,6 +761,11 @@ pub fn repondre(l: &Liaison, mut c: Canal) {
                 }
                 continue;
             }
+            Some("terminal") => {
+                let de = l.connu(&c.distante).map(|a| a.nom).unwrap_or_else(|| t!("appareil").into());
+                let permis = crate::config::Config::load().liaison.terminal;
+                l.servir_terminal(&de, &m, permis, &crate::console::racine())
+            }
             Some("notifs") => {
                 let de = l.connu(&c.distante).map(|a| a.nom).unwrap_or_else(|| t!("appareil").into());
                 let liste: Vec<Notif> = serde_json::from_value(m["liste"].clone()).unwrap_or_default();
@@ -837,6 +842,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             sur_avis(|a| match a {
                 Avis::Copie(de, noms) => println!("{}", t!("Rangé au trousseau (de « {} ») : {}.", de, noms.join(", "))),
                 Avis::Demande(de, q) => println!("{}\n  {q}", t!("« {} » parle au maki d'ici", de)),
+                Avis::Terminal(de, titre) => println!("{}", t!("« {} » suit le terminal d'ici : {}", de, titre)),
                 Avis::Offre(..) => {}
             });
             let a = demarrer()?;
@@ -928,6 +934,45 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             println!("{}", demander_a(nom, &q, &mut Term)?);
             Ok(())
         }
+        "terminal" => {
+            // lkatta liaison terminal <appareil> : suit le terminal de sa bulle ; chaque ligne tapée
+            // ici y part (Entrée comprise). Le mot de passe se tape ici sans écho.
+            let nom = args.get(1).ok_or_else(|| t!("usage : lkatta liaison terminal <appareil>").to_string())?;
+            let l = locale()?;
+            let a = l.appareils().into_iter().find(|a| &a.nom == nom).ok_or_else(|| t!("aucun appareil lié ne s'appelle « {} »", nom).to_string())?;
+            let d = l.suivre_terminal_de(&a, false, &crate::console::racine())?;
+            let dd = d.clone();
+            std::thread::spawn(move || {
+                use std::os::unix::fs::OpenOptionsExt as _;
+                let mut ligne = String::new();
+                while std::io::stdin().read_line(&mut ligne).is_ok_and(|n| n > 0) {
+                    if let Ok(mut f) = std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(dd.join("entree")) {
+                        let _ = f.write_all(format!("{}\r", ligne.trim_end_matches('\n')).as_bytes());
+                    }
+                    // La ligne (un mot de passe peut-être) est effacée avant la suivante.
+                    unsafe { ligne.as_bytes_mut().fill(0) };
+                    ligne.clear();
+                }
+            });
+            // Texte lisible (en-tête de `script` et séquences de contrôle retirés), au fil de l'eau.
+            let mut montre = String::new();
+            loop {
+                let t = crate::console::texte_journal(&std::fs::read(d.join("journal.txt")).unwrap_or_default());
+                if t != montre {
+                    match t.strip_prefix(montre.as_str()) {
+                        Some(suite) => print!("{suite}"),
+                        None => print!("\n{t}"),
+                    }
+                    let _ = std::io::stdout().flush();
+                    montre = t;
+                }
+                if let Some(c) = crate::console::code(&d) {
+                    println!("\n{}", t!("[fin, code {}]", c));
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(200));
+            }
+        }
         "retirer" => {
             println!("{}", locale()?.retirer(args.get(1).map(String::as_str).unwrap_or(""))?);
             Ok(())
@@ -938,7 +983,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             println!("{}", t!("Identité et appareils liés oubliés sur cet appareil."));
             Ok(())
         }
-        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | notifier [texte] | copier <nom> [quoi] | demander <nom> <question> | retirer <nom> | oublier]").into()),
+        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | notifier [texte] | copier <nom> [quoi] | demander <nom> <question> | terminal <nom> | retirer <nom> | oublier]").into()),
     }
 }
 
@@ -1272,6 +1317,8 @@ pub enum Avis {
     Copie(String, Vec<String>),
     /// Un appareil lié pose une question au maki d'ici : appareil, début de la question.
     Demande(String, String),
+    /// Un appareil lié suit le terminal de la bulle : appareil, titre de la commande.
+    Terminal(String, String),
 }
 
 type Avertir = Box<dyn Fn(Avis) + Send + Sync>;
@@ -1475,6 +1522,13 @@ impl crate::brain::Host for Demandeur<'_> {
 
     fn event(&mut self, e: crate::brain::Event) {
         use crate::brain::Event;
+        if let Event::Tool(nom, _) = &e
+            && crate::brain::OUTILS_TERMINAL.contains(&nom.as_str())
+            && !self.parti
+        {
+            // Une commande va s'ouvrir dans le terminal de la bulle : le demandeur le suivra.
+            let _ = self.c.envoyer(&json!({"type": "etape", "genre": "terminal"}));
+        }
         let m = match e {
             Event::Engine(n) => json!({"type": "etape", "genre": "moteur", "texte": n}),
             Event::Tool(_, quoi) => json!({"type": "etape", "genre": "outil", "texte": couper(&quoi, 200)}),
@@ -1498,7 +1552,9 @@ fn repondre_ici(de: &str, m: &Value, hist: &mut Vec<Value>, host: &mut dyn crate
     };
     let cote = if m["cote"] == "code" { crate::fils::Cote::Code } else { crate::fils::Cote::Discussion };
     let mode = if cote == crate::fils::Cote::Code && mode == crate::brain::Mode::Discussion { crate::brain::Mode::Agent } else { mode };
-    crate::brain::Brain::new(crate::config::Config::load()).with_mode(mode).with_cote(cote, None).with_distant(de).reply(hist, host)
+    let cfg = crate::config::Config::load();
+    let terminal = cfg.liaison.terminal && crate::console::disponible();
+    crate::brain::Brain::new(cfg).with_mode(mode).with_cote(cote, None).with_distant(de, terminal).reply(hist, host)
 }
 
 type Repondeur = dyn Fn(&str, &Value, &mut Vec<Value>, &mut dyn crate::brain::Host) -> Result<String, String>;
@@ -1518,6 +1574,13 @@ impl Liaison {
                 return Err(crate::controle::ARRETE.into());
             }
             match m["type"].as_str() {
+                Some("etape") if m["genre"] == "terminal" => {
+                    // Le terminal de là-bas va s'afficher ici, dès que la commande y tourne.
+                    let nom = a.nom.clone();
+                    std::thread::spawn(move || {
+                        let _ = suivre_terminal(&nom, true);
+                    });
+                }
                 Some("etape") if m["genre"] == "moteur" => host.event(Event::Engine(format!("{} · {}", a.nom, couper(m["texte"].as_str().unwrap_or(""), 80)))),
                 Some("etape") => host.event(Event::Tool("distant".into(), format!("{} : {}", a.nom, couper(m["texte"].as_str().unwrap_or(""), 200)))),
                 Some("accord?") => {
@@ -1571,11 +1634,206 @@ impl Liaison {
     }
 }
 
+/// Noms des appareils liés, relus au plus toutes les 5 s (le dessin de la bulle l'appelle).
+pub fn noms_appareils() -> Vec<String> {
+    static CACHE: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
+    let mut c = CACHE.lock().unwrap_or_else(|e| e.into_inner());
+    if let Some((t, v)) = c.as_ref()
+        && t.elapsed() < Duration::from_secs(5)
+    {
+        return v.clone();
+    }
+    let v: Vec<String> = std::fs::read_to_string(dossier().join("appareils.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str::<Vec<Appareil>>(&s).ok())
+        .unwrap_or_default()
+        .into_iter()
+        .map(|a| a.nom)
+        .collect();
+    *c = Some((Instant::now(), v.clone()));
+    v
+}
+
 /// Pose une question au maki de l'appareil lié `nom`.
 pub fn demander_a(nom: &str, demande: &Value, host: &mut dyn crate::brain::Host) -> Result<String, String> {
     let l = locale()?;
     let a = l.appareils().into_iter().find(|a| a.nom == nom).ok_or_else(|| t!("aucun appareil lié ne s'appelle « {} »", nom).to_string())?;
     l.demander(&a, demande, host)
+}
+
+
+// --- Terminal de la bulle partagé (étape 4b) --------------------------------------------------
+
+/// Octets du journal envoyés au plus par réponse.
+const MORCEAU_TERMINAL: u64 = 256 * 1024;
+/// Appareils dont le terminal est déjà recopié ici (un fil chacun).
+static SUIVIS: Mutex<Vec<String>> = Mutex::new(vec![]);
+
+/// Dossier de commande d'ici désigné par `id` (nom d'un dossier de `racine`, jamais un chemin
+/// ni un terminal lui-même recopié d'ailleurs) ; sans `id` : la dernière commande.
+fn dossier_terminal(racine: &std::path::Path, id: Option<&str>) -> Option<PathBuf> {
+    let d = match id {
+        Some(id) if !id.is_empty() && id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') => racine.join(id),
+        Some(_) => return None,
+        None => PathBuf::from(std::fs::read_to_string(racine.join("courante")).ok()?.trim()),
+    };
+    (d.starts_with(racine) && d.join("journal.txt").exists() && !crate::console::distant(&d)).then_some(d)
+}
+
+impl Liaison {
+    /// Un appareil lié suit le terminal de la bulle : la suite du journal (à partir de `lu`),
+    /// l'état, et ses touches écrites dans la commande si elle tourne encore.
+    fn servir_terminal(&self, de: &str, m: &Value, permis: bool, racine: &std::path::Path) -> Value {
+        static ANNONCES: Mutex<Vec<String>> = Mutex::new(vec![]);
+        if !permis {
+            return json!({"type": "refus"});
+        }
+        let Some(d) = dossier_terminal(racine, m["id"].as_str()) else {
+            return json!({"type": "terminal", "aucun": true});
+        };
+        let id = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        let titre = std::fs::read_to_string(d.join("titre")).unwrap_or_default().trim().to_string();
+        let vivante = crate::console::vivante(&d);
+        // Touches de l'appareil qui suit (mot de passe compris : il ne fait que passer).
+        if let Some(t) = m["touches"].as_str().and_then(|t| B64.decode(t).ok())
+            && !t.is_empty()
+            && t.len() <= 4096
+            && vivante
+        {
+            use std::os::unix::fs::OpenOptionsExt as _;
+            if let Ok(mut f) = std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(d.join("entree")) {
+                let _ = f.write_all(&t);
+            }
+        }
+        let lu = m["lu"].as_u64().unwrap_or(0);
+        let mut octets = vec![];
+        if let Ok(mut f) = std::fs::File::open(d.join("journal.txt")) {
+            use std::io::Seek as _;
+            if f.seek(std::io::SeekFrom::Start(lu)).is_ok() {
+                let _ = (&mut f).take(MORCEAU_TERMINAL).read_to_end(&mut octets);
+            }
+        }
+        let cle = format!("{de}\u{1}{id}");
+        let mut a = ANNONCES.lock().unwrap_or_else(|e| e.into_inner());
+        if !a.contains(&cle) {
+            a.push(cle);
+            self.noter(&format!("terminal suivi par {de}"));
+            if let Some(f) = AVIS.get() {
+                f(Avis::Terminal(de.into(), couper(&titre, 80)));
+            }
+        }
+        let mdp = vivante && crate::console::echo_coupe(&d).unwrap_or(false);
+        json!({
+            "type": "terminal", "id": id, "titre": titre, "octets": B64.encode(&octets), "lu": lu + octets.len() as u64,
+            "vivante": vivante, "code": crate::console::code(&d), "mdp": mdp,
+        })
+    }
+}
+
+/// Recopie ici le terminal de la bulle de l'appareil lié `nom`, et y renvoie ce qui est tapé.
+/// `attendre` : attendre (30 s au plus) qu'une commande y tourne (lancée par son maki à notre
+/// demande) ; sinon la dernière commande, même finie.
+pub fn suivre_terminal(nom: &str, attendre: bool) -> Result<String, String> {
+    let l = locale()?;
+    let a = l.appareils().into_iter().find(|a| a.nom == nom).ok_or_else(|| t!("aucun appareil lié ne s'appelle « {} »", nom).to_string())?;
+    l.suivre_terminal_de(&a, attendre, &crate::console::racine()).map(|_| t!("Terminal de « {} » affiché ici.", a.nom).to_string())
+}
+
+impl Liaison {
+    /// Recopie le terminal de `a` dans un dossier neuf de `base` ; rend ce dossier.
+    fn suivre_terminal_de(&self, a: &Appareil, attendre: bool, base: &std::path::Path) -> Result<PathBuf, String> {
+        {
+            let mut s = SUIVIS.lock().unwrap_or_else(|e| e.into_inner());
+            if s.contains(&a.nom) {
+                return Err(t!("Le terminal de « {} » est déjà affiché.", a.nom).into());
+            }
+            s.push(a.nom.clone());
+        }
+        struct Fin(String);
+        impl Drop for Fin {
+            fn drop(&mut self) {
+                SUIVIS.lock().unwrap_or_else(|e| e.into_inner()).retain(|n| n != &self.0);
+            }
+        }
+        let fin = Fin(a.nom.clone());
+        let mut c = self.connecter(a)?;
+        c.delai(Some(Duration::from_secs(15)));
+        let debut = Instant::now();
+        let premier = loop {
+            c.envoyer(&json!({"type": "terminal", "lu": 0}))?;
+            let r = c.recevoir()?;
+            match r["type"].as_str() {
+                Some("refus") => return Err(t!("« {} » ne partage pas le terminal de sa bulle (Réglages → Appareils, là-bas).", a.nom).into()),
+                Some("terminal") if r["aucun"] != true && (!attendre || r["vivante"] == true) => break r,
+                Some("terminal") if attendre && debut.elapsed() < Duration::from_secs(30) => std::thread::sleep(Duration::from_millis(700)),
+                Some("terminal") => return Err(t!("Aucune commande dans le terminal de « {} ».", a.nom).into()),
+                _ => return Err(t!("« {} » ne connaît pas encore cette demande (mets L Katta à jour là-bas).", a.nom).into()),
+            }
+        };
+        let id = premier["id"].as_str().unwrap_or("").to_string();
+        let d = crate::console::miroir(base, &a.nom, premier["titre"].as_str().unwrap_or(""))?;
+        let dd = d.clone();
+        std::thread::spawn(move || {
+            let _fin = fin;
+            recopier(&mut c, &dd, &id, premier);
+        });
+        Ok(d)
+    }
+}
+
+/// Fil de recopie : applique chaque réponse au dossier miroir, renvoie les touches, jusqu'à la fin.
+fn recopier(c: &mut Canal, d: &std::path::Path, id: &str, mut r: Value) {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    // Le tube est ouvert en lecture-écriture : jamais de fin de fichier, jamais bloquant.
+    let mut tube = std::fs::OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(d.join("entree")).ok();
+    let mut montre = false;
+    loop {
+        if let Some(o) = r["octets"].as_str().and_then(|o| B64.decode(o).ok())
+            && !o.is_empty()
+            && let Ok(mut f) = std::fs::OpenOptions::new().append(true).open(d.join("journal.txt"))
+        {
+            let _ = f.write_all(&o);
+        }
+        let _ = std::fs::write(d.join("vu"), b"");
+        if r["mdp"] == true {
+            let _ = std::fs::write(d.join("mdp"), b"");
+        } else {
+            let _ = std::fs::remove_file(d.join("mdp"));
+        }
+        if !montre {
+            crate::console::montrer(d);
+            montre = true;
+        }
+        let lu = r["lu"].as_u64().unwrap_or(0);
+        if r["vivante"] != true {
+            let code = r["code"].as_i64().unwrap_or(-1);
+            let _ = std::fs::write(d.join("code"), code.to_string());
+            return;
+        }
+        // Touches tapées ici depuis le dernier tour.
+        let mut touches = vec![];
+        if let Some(t) = &mut tube {
+            let mut buf = [0u8; 4096];
+            if let Ok(n) = t.read(&mut buf) {
+                touches.extend_from_slice(&buf[..n]);
+            }
+        }
+        // Plus vite quand ça bouge.
+        let pause = if touches.is_empty() && r["octets"].as_str().is_none_or(str::is_empty) { 500 } else { 120 };
+        std::thread::sleep(Duration::from_millis(pause));
+        let mut q = json!({"type": "terminal", "id": id, "lu": lu});
+        if !touches.is_empty() {
+            q["touches"] = json!(B64.encode(&touches));
+        }
+        touches.fill(0);
+        r = match c.envoyer(&q).and_then(|_| c.recevoir()) {
+            Ok(r) if r["type"] == "terminal" && r["aucun"] != true => r,
+            _ => {
+                let _ = std::fs::write(d.join("code"), "-1");
+                return;
+            }
+        };
+    }
 }
 
 /// Une liaison d'essai entre deux instances du même processus.
@@ -1886,10 +2144,103 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// Terminal partagé : le journal d'ici est recopié là-bas au fil de l'eau, les touches tapées
+    /// là-bas arrivent dans la commande d'ici, la fin est vue ; refus si non partagé ; jamais un
+    /// dossier hors de la racine ni un terminal lui-même recopié.
+    #[test]
+    fn terminal_partage_recopie_et_touches() {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        static PERMIS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+        let d = std::env::temp_dir().join(format!("lkatta-liaison-terminal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let racine = d.join("console-a");
+        let base = d.join("console-b");
+        std::fs::create_dir_all(&base).unwrap();
+        // Une commande qui tourne chez A (son processus : ce test).
+        let cmd = racine.join("20261206-120000-000");
+        std::fs::create_dir_all(&cmd).unwrap();
+        let fifo = std::ffi::CString::new(cmd.join("entree").to_string_lossy().as_bytes()).unwrap();
+        assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+        let mut tube_a = std::fs::OpenOptions::new().read(true).write(true).custom_flags(libc::O_NONBLOCK).open(cmd.join("entree")).unwrap();
+        std::fs::write(cmd.join("titre"), "mise à jour").unwrap();
+        std::fs::write(cmd.join("pid"), std::process::id().to_string()).unwrap();
+        std::fs::write(cmd.join("debut"), chrono::Local::now().timestamp().to_string()).unwrap();
+        std::fs::write(cmd.join("journal.txt"), "Script started\nbonjour\r\n").unwrap();
+        std::fs::write(racine.join("courante"), cmd.to_string_lossy().as_bytes()).unwrap();
+
+        let a = essai_paire(&d.join("a"), "pc-a");
+        let b = essai_paire(&d.join("b"), "pc-b");
+        let loc = SocketAddr::from(([127, 0, 0, 1], 0));
+        let moi = a.clone();
+        let r2 = racine.clone();
+        a.ecouter(
+            &[loc],
+            Arc::new(move |mut c: Canal| {
+                while let Ok(m) = c.recevoir() {
+                    let r = moi.servir_terminal("pc-b", &m, PERMIS.load(std::sync::atomic::Ordering::SeqCst), &r2);
+                    if c.envoyer(&r).is_err() {
+                        break;
+                    }
+                }
+            }),
+        )
+        .unwrap();
+        b.ecouter(&[loc], Arc::new(gerer_essai)).unwrap();
+        lier_paire(&a, &b);
+        let vers_a = b.appareils().pop().unwrap();
+        let attendre = |f: &dyn Fn() -> bool| {
+            for _ in 0..100 {
+                if f() {
+                    return true;
+                }
+                std::thread::sleep(Duration::from_millis(50));
+            }
+            false
+        };
+
+        let m = b.suivre_terminal_de(&vers_a, false, &base).unwrap();
+        assert!(crate::console::distant(&m));
+        let journal = |p: &std::path::Path| std::fs::read_to_string(p.join("journal.txt")).unwrap_or_default();
+        assert!(attendre(&|| journal(&m).contains("bonjour")));
+        assert!(crate::console::vivante(&m));
+        // Une seule recopie à la fois par appareil.
+        assert!(b.suivre_terminal_de(&vers_a, false, &base).is_err());
+        // La suite arrive.
+        std::fs::OpenOptions::new().append(true).open(cmd.join("journal.txt")).unwrap().write_all(b"[O/n] ").unwrap();
+        assert!(attendre(&|| journal(&m).ends_with("[O/n] ")));
+        // Touches tapées ici (comme la bulle : dans le tube du miroir) : elles arrivent chez A.
+        std::fs::OpenOptions::new().write(true).custom_flags(libc::O_NONBLOCK).open(m.join("entree")).unwrap().write_all(b"o\r").unwrap();
+        let mut recu = vec![];
+        for _ in 0..100 {
+            let mut buf = [0u8; 64];
+            if let Ok(n) = tube_a.read(&mut buf) {
+                recu.extend_from_slice(&buf[..n]);
+            }
+            if recu == b"o\r" {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        assert_eq!(recu, b"o\r");
+        // Fin de la commande : vue ici, la recopie s'arrête.
+        std::fs::write(cmd.join("code"), "0").unwrap();
+        assert!(attendre(&|| crate::console::code(&m) == Some(0)));
+        assert!(attendre(&|| !SUIVIS.lock().unwrap().contains(&"pc-a".to_string())));
+        assert!(!crate::console::vivante(&m));
+
+        // Jamais hors de la racine, jamais un terminal recopié.
+        assert!(dossier_terminal(&racine, Some("../a")).is_none());
+        assert!(dossier_terminal(&base, Some(m.file_name().unwrap().to_str().unwrap())).is_none());
+        // Pas de commande vivante et on attend une : rien.
+        PERMIS.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(b.suivre_terminal_de(&vers_a, false, &base).is_err());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn outils_hors_distance_existent() {
         let noms: Vec<String> = crate::tools::schemas().as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect();
-        for n in crate::brain::HORS_DISTANCE {
+        for n in crate::brain::HORS_DISTANCE.iter().chain(crate::brain::OUTILS_TERMINAL.iter()) {
             assert!(noms.iter().any(|x| x == n), "outil inconnu : {n}");
         }
     }

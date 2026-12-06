@@ -1553,7 +1553,7 @@ impl App {
                     self.chat.histo_act(a.clone());
                     self.set_interactivity(KeyboardInteractivity::OnDemand);
                 } else if lay.distant.is_some_and(|r| hit(r, local)) {
-                    let e = self.chat.parler_ici();
+                    let e = self.chat.appareil_suivant();
                     self.chat.entries.push(e);
                 } else if let Some((_, c)) = lay.cotes.iter().find(|(r, _)| hit(*r, local)) {
                     self.chat.basculer_cote(*c);

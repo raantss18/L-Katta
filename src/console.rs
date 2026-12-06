@@ -143,8 +143,43 @@ pub fn a_ouvrir(deja: bool) -> Option<PathBuf> {
     vivante(&d).then_some(d)
 }
 
+/// Terminal d'un appareil lié, recopié ici par la liaison (fichier `distant`) : le journal
+/// arrive par le canal chiffré, les touches tapées dans `entree` y repartent ; `mdp` dit que
+/// l'autre terminal attend un mot de passe ; `vu` est touché à chaque nouvelle.
+pub fn distant(d: &Path) -> bool {
+    d.join("distant").exists()
+}
+
+/// Dossier neuf pour recopier le terminal de l'appareil `nom`.
+pub fn miroir(base: &Path, nom: &str, titre: &str) -> Result<PathBuf, String> {
+    let propre: String = nom.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' }).take(40).collect();
+    let d = base.join(format!("distant-{propre}-{}", chrono::Local::now().format("%Y%m%d-%H%M%S-%3f")));
+    std::fs::create_dir_all(&d).map_err(|e| e.to_string())?;
+    let fifo = std::ffi::CString::new(d.join("entree").to_string_lossy().as_bytes()).map_err(|e| e.to_string())?;
+    // SAFETY : chemin C valide, terminé par un zéro.
+    if unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) } != 0 {
+        return Err(std::io::Error::last_os_error().to_string());
+    }
+    std::fs::write(d.join("titre"), format!("{nom} · {titre}")).map_err(|e| e.to_string())?;
+    std::fs::write(d.join("debut"), chrono::Local::now().timestamp().to_string()).map_err(|e| e.to_string())?;
+    std::fs::write(d.join("journal.txt"), b"").map_err(|e| e.to_string())?;
+    std::fs::write(d.join("vu"), b"").map_err(|e| e.to_string())?;
+    std::fs::write(d.join("distant"), nom).map_err(|e| e.to_string())?;
+    Ok(d)
+}
+
+/// La bulle ouvre ce terminal à son prochain tour (sans en faire la commande « courante » d'ici :
+/// les outils du modèle d'ici ne la lisent ni n'y écrivent).
+pub fn montrer(d: &Path) {
+    *NOUVELLE.lock().unwrap_or_else(|e| e.into_inner()) = Some(d.to_path_buf());
+}
+
 /// La commande de ce dossier tourne-t-elle encore ?
 pub fn vivante(d: &Path) -> bool {
+    if distant(d) {
+        let recent = std::fs::metadata(d.join("vu")).and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a.as_secs() < 20);
+        return !d.join("code").exists() && recent;
+    }
     if d.join("code").exists() || !d.join("entree").exists() {
         return false;
     }
@@ -278,7 +313,10 @@ pub fn zoom(d: f32) {
 
 /// Le terminal de la commande attend un mot de passe : écho coupé, mode ligne (sudo).
 /// `None` quand on ne peut pas le savoir (Flatpak, terminal pas encore noté).
-fn echo_coupe(d: &Path) -> Option<bool> {
+pub(crate) fn echo_coupe(d: &Path) -> Option<bool> {
+    if distant(d) {
+        return Some(d.join("mdp").exists());
+    }
     if crate::hote::flatpak() {
         return None;
     }

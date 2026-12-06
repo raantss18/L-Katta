@@ -55,16 +55,20 @@ pub struct Brain {
     pub dossier: Option<String>,
     /// Question venue d'un appareil lié (son nom) : outils de la session d'ici retirés.
     pub distant: Option<String>,
+    /// À distance : le terminal de la bulle est partagé (ses outils restent).
+    pub terminal_partage: bool,
 }
 
 /// Outils qui modifient des fichiers ou lancent des commandes : seulement du côté Code.
 const OUTILS_CODE: [&str; 4] = ["creer_fichier", "commande", "terminal_executer", "terminal_ecrire"];
 
 /// Outils retirés quand la question vient d'un appareil lié : ils agissent sur la session de
-/// l'écran d'ici (clavier, fenêtres, presse-papiers, capture) ou demandent un terminal visible
-/// ici (sudo de la mise à jour). Le terminal partagé viendra à part (docs/LIAISON.md).
-pub const HORS_DISTANCE: [&str; 11] =
-    ["terminal_executer", "terminal_ecrire", "mise_a_jour_systeme", "taper", "touches", "aller_bureau", "fenetre", "regarder_ecran", "lire_fenetre", "presse_papiers", "copier"];
+/// l'écran d'ici (clavier, fenêtres, presse-papiers, capture).
+pub const HORS_DISTANCE: [&str; 8] = ["taper", "touches", "aller_bureau", "fenetre", "regarder_ecran", "lire_fenetre", "presse_papiers", "copier"];
+
+/// Outils du terminal de la bulle : à distance, seulement si ce terminal est partagé avec les
+/// appareils liés (l'appareil qui demande le suit et y tape, mot de passe compris).
+pub const OUTILS_TERMINAL: [&str; 3] = ["terminal_executer", "terminal_ecrire", "mise_a_jour_systeme"];
 
 const COTE_DISCUSSION: &str = "\n\n## Côté Discussion\n\
 Tu es du côté Discussion de la bulle : questions, idées, rédaction, web, mails, agenda, rappels. \
@@ -101,7 +105,7 @@ impl Brain {
             .http_status_as_error(false)
             .build()
             .into();
-        Self { cfg, agent, preferred: 0, mode: Mode::Discussion, fiche: String::new(), documents: String::new(), cote: Default::default(), dossier: None, distant: None }
+        Self { cfg, agent, preferred: 0, mode: Mode::Discussion, fiche: String::new(), documents: String::new(), cote: Default::default(), dossier: None, distant: None, terminal_partage: false }
     }
 
     pub fn with_cote(mut self, cote: crate::fils::Cote, dossier: Option<String>) -> Self {
@@ -126,9 +130,15 @@ impl Brain {
     }
 
     /// La question vient de l'appareil lié `de` : les accords sont demandés là-bas.
-    pub fn with_distant(mut self, de: &str) -> Self {
+    pub fn with_distant(mut self, de: &str, terminal_partage: bool) -> Self {
         self.distant = Some(de.to_string());
+        self.terminal_partage = terminal_partage;
         self
+    }
+
+    /// Outil interdit ici (question venue d'un appareil lié) ?
+    fn interdit_a_distance(&self, nom: &str) -> bool {
+        self.distant.is_some() && (HORS_DISTANCE.contains(&nom) || (!self.terminal_partage && OUTILS_TERMINAL.contains(&nom)))
     }
 
     pub fn with_mode(mut self, mode: Mode) -> Self {
@@ -192,11 +202,10 @@ impl Brain {
         }
         let mut schemas = tools::schemas();
         if let Some(a) = schemas.as_array_mut() {
-            let distant = self.distant.is_some();
             let disc = self.cote == crate::fils::Cote::Discussion;
             a.retain(|t| {
                 let n = t["function"]["name"].as_str().unwrap_or("");
-                !(disc && OUTILS_CODE.contains(&n)) && !(distant && HORS_DISTANCE.contains(&n))
+                !(disc && OUTILS_CODE.contains(&n)) && !self.interdit_a_distance(n)
             });
         }
         // Côté Code : commandes et chemins relatifs partent du dossier du projet (pour ce fil).
@@ -206,8 +215,13 @@ impl Brain {
         if let Some(de) = &self.distant {
             system.push_str(&format!(
                 "\n\n## Question venue d'un autre appareil\nL'utilisateur te parle depuis son appareil lié « {de} », pas devant cet écran. \
-                 Chaque action qui modifie quelque chose lui est confirmée là-bas. Tu n'as pas le clavier, les fenêtres, le presse-papiers, \
-                 la capture d'écran ni le terminal de cet ordinateur : si on te les demande, dis-le en une phrase."
+                 Chaque action qui modifie quelque chose lui est confirmée là-bas. Tu n'as pas le clavier, les fenêtres, le presse-papiers \
+                 ni la capture d'écran de cet ordinateur : si on te les demande, dis-le en une phrase.{}",
+                if self.terminal_partage {
+                    " Le terminal de la bulle est partagé : il le voit et y tape lui-même (mot de passe compris)."
+                } else {
+                    " Le terminal de la bulle ne lui est pas partagé : pas de commande dans ce terminal ni de mise à jour du système."
+                }
             ));
         }
         system.push_str(CONTINUITE);
@@ -285,7 +299,7 @@ impl Brain {
                     None if self.cote == crate::fils::Cote::Discussion && OUTILS_CODE.contains(&name.as_str()) => {
                         "REFUSÉ : cet outil n'existe que du côté Code (interrupteur Discussion · Code en haut de la bulle).".to_string()
                     }
-                    None if self.distant.is_some() && HORS_DISTANCE.contains(&name.as_str()) => {
+                    None if self.interdit_a_distance(&name) => {
                         "REFUSÉ : cet outil agit sur l'écran ou le terminal de cet ordinateur ; il n'est pas disponible depuis un appareil lié.".to_string()
                     }
                     None => {

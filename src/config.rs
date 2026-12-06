@@ -69,11 +69,14 @@ pub struct LiaisonCfg {
     /// Le maki d'ici répond aux questions des appareils liés (chaque action reste confirmée
     /// sur l'appareil qui demande).
     pub demandes: bool,
+    /// Les appareils liés peuvent suivre le terminal de la bulle et y taper (mot de passe compris,
+    /// tapé chez eux) ; le maki d'ici peut alors y lancer une commande à leur demande.
+    pub terminal: bool,
 }
 
 impl Default for LiaisonCfg {
     fn default() -> Self {
-        Self { envoyer: true, recevoir: true, rappels: true, mails: true, systeme: true, demandes: true }
+        Self { envoyer: true, recevoir: true, rappels: true, mails: true, systeme: true, demandes: true, terminal: true }
     }
 }
 

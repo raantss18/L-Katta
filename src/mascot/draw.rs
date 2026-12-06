@@ -1195,23 +1195,29 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
             g.draw(pm, fz, fx, fy, &projet, th().acc);
             fx += g.width(fz, &projet) + 8.0 * s;
         }
-        // Questions envoyées au maki d'un appareil lié : pastille (un clic revient ici).
-        if let Some(nom) = &chat.distant {
-            let lab = format!("→ {nom}  ×");
+        // Qui répond : « sur : ici » ou « sur : dell » (appareils liés seulement) ; un clic
+        // passe à l'appareil suivant, puis revient ici.
+        let mut droite = x + pad + inner;
+        if chat.distant.is_some() || !crate::liaison::noms_appareils().is_empty() {
+            let lab = match &chat.distant {
+                Some(nom) => t!("sur : {}", nom),
+                None => t!("sur : ici").to_string(),
+            };
             let g = police(text, St::Gras);
-            let lw = g.width(fz, &lab);
-            let r = (fx - 2.0 * s, fy - 3.0 * s, lw + 14.0 * s, text.line_height(fz) + 6.0 * s);
-            rrect(pm, r, r.3 / 2.0, &paint(th().acc), None);
-            g.draw(pm, fz, fx + 5.0 * s, fy, &lab, th().acc_text);
+            let lw = g.width(fz * 0.95, &lab);
+            let r = (droite - lw - 14.0 * s, fy - 3.0 * s, lw + 14.0 * s, text.line_height(fz) + 6.0 * s);
+            let (fond, encre) = if chat.distant.is_some() { (th().acc, th().acc_text) } else { (th().chip, th().chip_text) };
+            rrect(pm, r, r.3 / 2.0, &paint(fond), Some((th().field_border, 1.0)));
+            g.draw(pm, fz * 0.95, r.0 + 7.0 * s, fy + 0.5 * s, &lab, encre);
             lay.distant = Some(r);
-            fx += r.2 + 8.0 * s;
+            droite = r.0 - 8.0 * s;
         }
         let titre = if chat.fil.titre.trim().is_empty() {
             if chat.entries.iter().any(|e| matches!(e, crate::chat::Entry::User(_))) { t!("Fil en cours").to_string() } else { t!("Nouveau fil").to_string() }
         } else {
             chat.fil.titre.clone()
         };
-        let maxw = x + pad + inner - fx;
+        let maxw = droite - fx;
         let mut t = titre.clone();
         let mut k = titre.chars().count();
         while k > 3 && text.width(fz, &t) > maxw {
@@ -2299,7 +2305,7 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
             Ok(vu) => ui.note(&t!("{} · vu le {} · {}", a.nom, vu, a.adresse)),
             Err(_) => ui.note(&t!("{} · pas encore joint · {}", a.nom, a.adresse)),
         }
-        ui.buttons(&[(t!("Lui parler"), Act::ParlerA(a.nom.clone()), true), (t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Copier mes clés"), Act::CopierOuvrir(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
+        ui.buttons(&[(t!("Lui parler"), Act::ParlerA(a.nom.clone()), true), (t!("Son terminal"), Act::TerminalDe(a.nom.clone()), false), (t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Copier mes clés"), Act::CopierOuvrir(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
         if let Some((cible, v)) = &chat.copie
             && cible == &a.nom
         {
@@ -2326,7 +2332,9 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
         ui.note(t!("Elles passent par le canal chiffré, en direct. Un appareil éteint les retrouve à son retour pendant une heure. Un mail ou un rendez-vous que cet appareil suit déjà n'est pas montré deux fois."));
         ui.section(t!("Questions des appareils liés"));
         ui.toggle(t!("Le maki d'ici leur répond"), c.demandes, Act::Bascule("liaison.demandes"));
-        ui.note(t!("Avec ses modèles et ses fichiers, sans le clavier, l'écran, le presse-papiers ni le terminal d'ici. Chaque action est demandée sur l'appareil qui pose la question ; une bulle le signale ici."));
+        ui.note(t!("Avec ses modèles et ses fichiers, sans le clavier, l'écran ni le presse-papiers d'ici. Chaque action est demandée sur l'appareil qui pose la question ; une bulle le signale ici."));
+        ui.toggle(t!("Partager le terminal de la bulle"), c.terminal, Act::Bascule("liaison.terminal"));
+        ui.note(t!("Ils le voient et y tapent (le mot de passe se tape chez eux, chiffré, jamais gardé) ; le maki d'ici peut alors y lancer une commande ou la mise à jour du système à leur demande."));
     }
 }
 

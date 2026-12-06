@@ -40,6 +40,15 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   d'écran, ni le terminal de là-bas, et une bulle y signale qui lui parle. Réglages → Appareils
   → « Le maki d'ici leur répond » pour couper. En ligne de commande :
   `lkatta liaison demander dell [--code] question`.
+- **Terminal partagé entre appareils liés** (étape 4, suite) : Réglages → Appareils → « Son
+  terminal », ou `/terminal dell`, affiche ici le terminal de la bulle de l'autre ordinateur, en
+  direct ; on y répond (« [O/n] », Ctrl+C) et le mot de passe de sudo se tape ici, dans le champ à
+  points : il passe chiffré, sans écho, n'est gardé nulle part. Quand le maki de là-bas lance une
+  commande ou la mise à jour du système à ta demande, son terminal s'ouvre tout seul ici. L'écran
+  de là-bas signale qui le suit ; Réglages → Appareils → « Partager le terminal de la bulle » pour
+  couper. En ligne de commande : `lkatta liaison terminal dell`.
+- **Choisir à qui parler d'un clic** : la pastille « sur : ici » en haut de la bulle passe à
+  chaque appareil lié, puis revient ici.
 - Les huit onglets des réglages tiennent sur une ligne (« Appareils » passait à la ligne en
   français).
 - **Historique des échanges sans secrets** : jetons, clés, mots de passe donnés après « mot de

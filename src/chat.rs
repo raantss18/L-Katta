@@ -811,6 +811,32 @@ impl Chat {
         Entry::Info(t!("Tes questions vont maintenant au maki de « {} » : il répond avec ses modèles et ses fichiers. Chaque action qu'il veut faire là-bas te sera demandée ici. /ici (ou la pastille en haut) pour revenir.", a.nom))
     }
 
+    /// Pastille « sur : … » : appareil lié suivant, puis retour ici.
+    pub fn appareil_suivant(&mut self) -> Entry {
+        let noms = crate::liaison::noms_appareils();
+        let suivant = match &self.distant {
+            None => noms.first(),
+            Some(d) => noms.iter().position(|n| n == d).and_then(|i| noms.get(i + 1)),
+        };
+        match suivant {
+            Some(n) => self.parler_a(&n.clone()),
+            None => self.parler_ici(),
+        }
+    }
+
+    /// Affiche ici le terminal de la bulle de l'appareil lié `nom` (en arrière-plan).
+    pub fn terminal_de(&mut self, nom: &str) {
+        let tx = self.side_tx.clone();
+        let nom = nom.to_string();
+        std::thread::spawn(move || {
+            let m = match crate::liaison::suivre_terminal(&nom, false) {
+                Ok(m) => m,
+                Err(e) => e,
+            };
+            let _ = tx.send(Entry::Info(m));
+        });
+    }
+
     /// Les questions reviennent au maki d'ici.
     pub fn parler_ici(&mut self) -> Entry {
         self.scroll = 0;
@@ -974,6 +1000,11 @@ impl Chat {
                 }
             }
             "/ici" | "/here" => return Some(self.parler_ici()),
+            "/terminal" if !rest.trim().is_empty() || self.distant.is_some() => {
+                let nom = if rest.trim().is_empty() { self.distant.clone().unwrap_or_default() } else { rest.trim().to_string() };
+                self.terminal_de(&nom);
+                Entry::Info(t!("Je cherche le terminal de « {} »…", nom))
+            }
             "/discussion" | "/chat" => {
                 self.basculer_cote(Cote::Discussion);
                 return Some(Entry::Info(cote_aide(self.cote, None)));
@@ -1784,6 +1815,8 @@ pub enum Act {
     CopierOuvrir(String),
     /// Parler au maki de cet appareil lié (la bulle repasse à la discussion).
     ParlerA(String),
+    /// Afficher ici le terminal de la bulle de cet appareil lié.
+    TerminalDe(String),
     CopierChoix(usize),
     CopierEnvoyer,
     CopierAnnuler,
@@ -2065,6 +2098,11 @@ impl Chat {
                 if let Some(l) = crate::liaison::deja() {
                     l.decider(oui);
                 }
+            }
+            Act::TerminalDe(nom) => {
+                self.panneau = None;
+                self.terminal_de(&nom);
+                self.entries.push(Entry::Info(t!("Je cherche le terminal de « {} »…", nom)));
             }
             Act::ParlerA(nom) => {
                 let e = self.parler_a(&nom);

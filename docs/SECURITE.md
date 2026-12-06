@@ -205,5 +205,13 @@ le modèle :
   en cours ne part pas. L'historique reçu est vérifié (rôles `user`/`assistant`, 16 au plus, textes
   bornés). Une question d'ailleurs à la fois ; une bulle la signale sur l'écran qui répond ;
   `[liaison] demandes = false` les refuse toutes. Le journal ne note que « question de X ».
-- Les étapes suivantes (terminal partagé, tablette) ne passent QUE par ce canal ; la tablette ne
+- Terminal partagé (étape 4b) : `[liaison] terminal` (oui par défaut) le permet. Seul un dossier de
+  commande sous `console/` d'ici (nom alphanumérique, jamais un terminal lui-même recopié) est servi ;
+  les touches (4 Kio au plus par tour) ne vont qu'à une commande vivante. Le mot de passe de sudo se
+  tape chez le demandeur : il ne fait que passer (canal chiffré, puis le tube de la commande ;
+  `script` ne l'écrit pas car l'écho est coupé), n'est gardé ni au journal ni au miroir. Le miroir
+  ne devient jamais la commande « courante » d'ici : les outils du modèle d'ici ne la lisent ni n'y
+  écrivent. Sans partage, les outils du terminal (`brain::OUTILS_TERMINAL`) sont retirés aux
+  questions venues d'ailleurs. Une bulle signale sur l'écran qui répond qui suit le terminal.
+- Les étapes suivantes (tablette) ne passent QUE par ce canal ; la tablette ne
   recevra jamais de clé ni de mot de passe.

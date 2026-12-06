@@ -233,11 +233,14 @@ notifications en direct, outils à distance ; app Android légère (Rust egui).
   terminal retirés à distance ; réglage `[liaison] demandes` ; essayé entre deux profils avec
   qwen3.5:9b (question et réponse) ; l'accord d'une action n'est essayé qu'en test (le 9b
   demande en texte au lieu d'appeler l'outil, en local aussi) : à refaire avec le Dell
-- [ ] 4b. Terminal partagé : suivre et répondre depuis l'autre appareil à une commande du terminal
-  de la bulle (mise à jour du système lancée depuis la tablette), mot de passe tapé chez le
-  demandeur, chiffré, jamais gardé
-- [ ] 4c. Bulle : choisir l'appareil d'un clic dans l'en-tête (aujourd'hui : Réglages → Appareils
-  ou `/sur`)
+- [x] 4b. Terminal partagé (2026-12-06) — « Son terminal », `/terminal`, ouverture automatique
+  quand le maki de là-bas lance une commande ; touches et mot de passe renvoyés ; réglage
+  `[liaison] terminal` ; essayé entre deux profils avec une vraie commande sous `script`
+  (réponse « o » et mot de passe arrivés, mot de passe dans aucun journal) ; pas encore essayé
+  avec une vraie mise à jour du système ni avec le Dell
+- [x] 4c. Pastille « sur : ici » dans l'en-tête de la bulle : un clic passe à l'appareil suivant
+- [ ] 4d. Essai complet avec le Dell : question, accord d'une action, mise à jour du système
+  lancée depuis l'autre ordinateur et suivie ici
 - [ ] 5. App Android légère (cœur `lkatta-core` d'abord, docs/ANDROID.md)
 
 ## Secrets hors de l'historique des échanges (demandé par Antsa le 2026-11-29) ✔ (pas encore publié)

@@ -286,6 +286,12 @@ pub fn preview_console(out: &str) -> Result<(), String> {
         ("sombre", journal("mdp", "\x1b[1;34m::\x1b[0;1m Démarrage de la mise à jour…\x1b[0m\r\n[sudo] Mot de passe de antsa : ", None), false),
         ("sombre", journal("fini", "\x1b[32m(4/4) mise à jour de vivaldi\x1b[0m\r\nterminé\r\n", Some("0")), true),
     ];
+    // Le deuxième est le terminal d'un appareil lié, recopié ici, qui attend son mot de passe.
+    let distant = &etats[1].1;
+    let _ = std::fs::write(distant.join("titre"), "dell-inspiron · Mise à jour du système");
+    for f in ["distant", "vu", "mdp"] {
+        let _ = std::fs::write(distant.join(f), "");
+    }
     for (i, (theme, d, reduite)) in etats.into_iter().enumerate() {
         draw::set_theme(theme);
         let mut chat = crate::chat::Chat::new(crate::config::Config::load());

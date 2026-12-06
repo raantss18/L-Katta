@@ -140,4 +140,8 @@
   qui répond, `brain::HORS_DISTANCE` et `Brain::with_distant` ; bulle : `Chat::distant`, `/sur`,
   `/ici`. Essai réel : profils avec un seul `[[moteur]]` Ollama local (jamais de crédits payants),
   `lkatta liaison ecouter` d'un côté, `lkatta liaison demander <nom> [--code] question` de l'autre ;
-  ne pas forcer `LANG` (le trousseau refuse alors les libellés accentués).
+  ne pas forcer `LANG` (le trousseau refuse alors les libellés accentués). Terminal partagé (4b) :
+  `servir_terminal` (racine injectable) / `suivre_terminal_de` (base du miroir injectable) /
+  `recopier` ; miroir = dossier `console/distant-…` (fichiers `distant`, `vu`, `mdp`), reconnu par
+  `console::distant` dans `vivante` et `echo_coupe`. Essai réel : vraie commande sous `script` dans
+  la racine du profil A (comme `console::lancer`), `lkatta liaison terminal <nom>` depuis B.

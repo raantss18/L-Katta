@@ -66,6 +66,9 @@ pub fn run() -> Result<(), String> {
                     let _ = t.send(Msg::Bubble(Message::new(Kind::Info, t!("Reçu de « {} »", de), t!("Rangé au trousseau : {}.", noms.join(", "))), true));
                 }
                 // Qui que ce soit devant cet écran voit qu'un appareil lié utilise le maki.
+                crate::liaison::Avis::Terminal(de, titre) => {
+                    let _ = t.send(Msg::Bubble(Message::new(Kind::Info, t!("« {} » suit le terminal d'ici", de), titre), true));
+                }
                 crate::liaison::Avis::Demande(de, q) => {
                     let _ = t.send(Msg::Bubble(Message::new(Kind::Info, t!("« {} » parle au maki d'ici", de), q), true));
                 }

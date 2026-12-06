@@ -11,7 +11,7 @@ Choix d'Antsa :
 - **Tablette** : une app Android légère (Rust egui, comme Fanoratana), qui ne fait pas tourner de
   modèle elle-même.
 
-Étapes 1 (2026-12-01), 2 (2026-12-02), 3 (2026-12-04) et le début de la 4 (2026-12-06 : parler au maki d'un autre appareil) faites, src/liaison.rs ; le terminal partagé et l'app Android restent à faire. Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
+Étapes 1 (2026-12-01), 2 (2026-12-02), 3 (2026-12-04) et 4 (2026-12-06 : parler au maki d'un autre appareil, terminal partagé) faites, src/liaison.rs ; l'app Android reste à faire. Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
 
 ## Principes de sécurité
 
@@ -59,8 +59,11 @@ Messages courts (JSON dans les trames Noise), dans les deux sens :
   (question ; réponse `accord` avec `oui`) autant qu'il faut → `reponse` ou `erreur` ; ou tout de
   suite `refus` (réglage `[liaison] demandes` coupé) / `occupe` (une question d'ailleurs à la
   fois). Le texte en cours n'est pas envoyé : seule la réponse finie part, secrets masqués.
-- `terminal` : sortie d'une commande du terminal de la bulle, et touches en retour (pour suivre ou
-  répondre à une mise à jour depuis la tablette).
+- `terminal` (`id` du dossier de la commande, `lu` : octets déjà reçus, `touches` en base64) →
+  `terminal` (suite du journal en base64, `lu`, `vivante`, `code`, `mdp`) ou `refus` / `aucun`.
+  Le demandeur interroge toutes les 120 à 500 ms et recopie dans un dossier « miroir »
+  (`console/distant-…`, fichier `distant`) que la bulle affiche comme un terminal d'ici ; ce qu'on
+  y tape passe par son tube vers celui de la commande là-bas.
 - `copie?` (noms seulement) → `accord` (`ordinateur: true`) ou `refus` / `occupe` → `copie`
   (valeurs) → `rangees` : seulement pour la copie de clés entre ordinateurs (point 5).
 - `presence` : en ligne, occupé (visio, Ne pas déranger).
