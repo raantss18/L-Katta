@@ -47,6 +47,9 @@ pub struct Appareil {
     pub ajoute: String,
     #[serde(default)]
     pub vu: String,
+    /// Clés et comptes copiés vers cet appareil (noms seulement) : à changer s'il est retiré.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub recus: Vec<String>,
 }
 
 impl Appareil {
@@ -201,6 +204,9 @@ pub struct Liaison {
     decision: Mutex<Option<Sender<bool>>>,
     /// Adresse d'écoute (pour le texte du code QR).
     pub ecoute: Mutex<Vec<SocketAddr>>,
+    /// Copie de clés proposée par un autre appareil, en attente de décision ici.
+    offre: Mutex<Option<Offre>>,
+    decision_copie: Mutex<Option<Sender<bool>>>,
 }
 
 fn params(p: &str) -> snow::params::NoiseParams {
@@ -216,7 +222,7 @@ pub fn nouvelle_paire() -> (Vec<u8>, Vec<u8>) {
 impl Liaison {
     /// Liaison avec une identité et un dossier donnés (essais, et `charger`).
     pub fn new(dossier: PathBuf, prive: Vec<u8>, public: Vec<u8>, nom: String) -> Arc<Liaison> {
-        Arc::new(Liaison { dossier, prive, public, nom, invitation: Mutex::new(None), etat: Mutex::new(Etat::Rien), decision: Mutex::new(None), ecoute: Mutex::new(vec![]) })
+        Arc::new(Liaison { dossier, prive, public, nom, invitation: Mutex::new(None), etat: Mutex::new(Etat::Rien), decision: Mutex::new(None), ecoute: Mutex::new(vec![]), offre: Mutex::new(None), decision_copie: Mutex::new(None) })
     }
 
     fn fichier(&self) -> PathBuf {
@@ -234,6 +240,7 @@ impl Liaison {
     /// Retire un appareil (par nom ou empreinte) : il est refusé aussitôt.
     pub fn retirer(&self, qui: &str) -> Result<String, String> {
         let mut l = self.appareils();
+        let recus: Vec<String> = l.iter().filter(|a| a.nom == qui || a.empreinte() == qui).flat_map(|a| a.recus.clone()).collect();
         let n = l.len();
         l.retain(|a| a.nom != qui && a.empreinte() != qui);
         if l.len() == n {
@@ -241,7 +248,11 @@ impl Liaison {
         }
         self.sauver(&l)?;
         self.noter(&format!("retiré : {qui}"));
-        Ok(t!("« {} » est retiré : il ne peut plus se connecter.", qui))
+        let mut m = t!("« {} » est retiré : il ne peut plus se connecter.", qui).to_string();
+        if !recus.is_empty() {
+            m = format!("{m} {}", t!("Il avait reçu : {}. S'il est perdu ou vendu, change-les (page de chaque fournisseur, mot de passe du compte mail).", recus.join(", ")));
+        }
+        Ok(m)
     }
 
     fn ajouter(&self, nom: &str, cle: &[u8], adresse: SocketAddr) -> Result<(), String> {
@@ -259,7 +270,7 @@ impl Liaison {
             n = format!("{base} ({k})");
             k += 1;
         }
-        l.push(Appareil { nom: n, cle, adresse: adresse.to_string(), ajoute: chrono::Local::now().to_rfc3339(), vu: chrono::Local::now().to_rfc3339() });
+        l.push(Appareil { nom: n, cle, adresse: adresse.to_string(), ajoute: chrono::Local::now().to_rfc3339(), vu: chrono::Local::now().to_rfc3339(), recus: vec![] });
         self.sauver(&l)
     }
 
@@ -628,6 +639,11 @@ impl Liaison {
     pub fn etat_apercu(&self, e: Etat) {
         self.set_etat(e);
     }
+
+    /// Aperçu : une copie proposée par un autre appareil.
+    pub fn offre_apercu(&self, o: Option<Offre>) {
+        *self.offre.lock().unwrap_or_else(|e| e.into_inner()) = o;
+    }
 }
 
 /// Teste un appareil lié : connexion chiffrée et réponse.
@@ -730,6 +746,13 @@ pub fn repondre(l: &Liaison, mut c: Canal) {
     while let Ok(m) = c.recevoir() {
         let r = match m["type"].as_str() {
             Some("ping") => json!({"type": "pong", "nom": l.nom, "version": env!("CARGO_PKG_VERSION")}),
+            Some("copie?") => {
+                let de = l.connu(&c.distante).map(|a| a.nom).unwrap_or_else(|| t!("appareil").into());
+                if l.accueillir_copie(&de, &m, &mut c, &ranger_trousseau).is_err() {
+                    break;
+                }
+                continue;
+            }
             Some("notifs") => {
                 let de = l.connu(&c.distante).map(|a| a.nom).unwrap_or_else(|| t!("appareil").into());
                 let liste: Vec<Notif> = serde_json::from_value(m["liste"].clone()).unwrap_or_default();
@@ -803,10 +826,29 @@ pub fn cli(args: &[String]) -> Result<(), String> {
         "ecouter" => {
             // Sans le maki (serveur, machine sans écran) : reste joignable par les appareils liés.
             sur_notif(|_, m| println!("{}\n  {}", m.title, m.text.replace('\n', "\n  ")));
+            sur_avis(|a| {
+                if let Avis::Copie(de, noms) = a {
+                    println!("{}", t!("Rangé au trousseau (de « {} ») : {}.", de, noms.join(", ")));
+                }
+            });
             let a = demarrer()?;
+            let l = locale()?;
             println!("{}", t!("À l'écoute sur {} (chiffré de bout en bout). Ctrl+C pour arrêter.", a.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
+            // Copie proposée : l'accord se tape ici.
             loop {
-                std::thread::sleep(Duration::from_secs(3600));
+                if let Some(o) = l.offre() {
+                    let noms: Vec<String> = o.elements.iter().map(|e| e.nom.clone()).collect();
+                    println!("{}", t!("« {} » propose de copier ici : {}.", o.de, noms.join(", ")));
+                    if !o.remplace.is_empty() {
+                        println!("{}", t!("Remplacerait ce qui est déjà ici : {}.", o.remplace.join(", ")));
+                    }
+                    print!("{}", t!("Accepter ? [o/N] "));
+                    let _ = std::io::stdout().flush();
+                    let mut r = String::new();
+                    let _ = std::io::stdin().read_line(&mut r);
+                    l.decider_copie(matches!(r.trim(), "o" | "O" | "oui" | "y" | "yes"));
+                }
+                std::thread::sleep(Duration::from_millis(200));
             }
         }
         "tester" => {
@@ -830,6 +872,25 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             }
             Ok(())
         }
+        "copier" => {
+            // lkatta liaison copier <appareil> [tout | groq openrouter moi@exemple.org …]
+            let l = locale()?;
+            let nom = args.get(1).ok_or_else(|| t!("usage : lkatta liaison copier <appareil> [tout | fournisseur | adresse mail …]").to_string())?;
+            let a = l.appareils().into_iter().find(|a| &a.nom == nom).ok_or_else(|| t!("aucun appareil lié ne s'appelle « {} »", nom).to_string())?;
+            let dispo = a_copier();
+            let voulus = &args[2..];
+            if voulus.is_empty() {
+                println!("{}", t!("À copier (ajoute « tout » ou leurs noms) :"));
+                for e in &dispo {
+                    println!("  {}  ({})", e.id, e.nom);
+                }
+                return Ok(());
+            }
+            let choix: Vec<Element> = dispo.into_iter().filter(|e| voulus.iter().any(|v| v == "tout" || v == &e.id)).collect();
+            println!("{}", t!("Accepte la copie sur « {} » (2 minutes)…", a.nom));
+            println!("{}", l.copier(&a, &choix)?);
+            Ok(())
+        }
         "retirer" => {
             println!("{}", locale()?.retirer(args.get(1).map(String::as_str).unwrap_or(""))?);
             Ok(())
@@ -840,7 +901,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             println!("{}", t!("Identité et appareils liés oubliés sur cet appareil."));
             Ok(())
         }
-        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | notifier [texte] | retirer <nom> | oublier]").into()),
+        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | notifier [texte] | copier <nom> [quoi] | retirer <nom> | oublier]").into()),
     }
 }
 
@@ -1068,6 +1129,240 @@ fn facteur(rx: Receiver<Notif>, liaison: impl Fn() -> Option<Arc<Liaison>>) {
     }
 }
 
+// --- Copie des clés et des comptes mail (étape 3) -------------------------------------------
+//
+// L'appareil source choisit quoi copier (accord ici) ; l'offre part SANS les valeurs ;
+// l'appareil cible montre la liste et attend l'accord de la personne devant lui (2 minutes au
+// plus). Seulement alors les valeurs passent dans le canal Noise et vont droit au trousseau de
+// la cible : rien sur disque. La cible doit se déclarer ordinateur : jamais de clé vers une
+// tablette ou un téléphone (docs/LIAISON.md, point 5).
+
+/// Une clé d'API ou un compte mail (jamais la valeur dans l'offre).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+pub struct Element {
+    /// « cle » ou « mail ».
+    pub genre: String,
+    /// Fournisseur (« groq ») ou adresse mail.
+    pub id: String,
+    pub nom: String,
+    /// Réglages du compte mail (serveurs, identifiant) : rien de secret.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compte: Option<crate::mail::Compte>,
+}
+
+impl Element {
+    fn attrs(&self) -> Option<[&str; 4]> {
+        match self.genre.as_str() {
+            "cle" => Some(["service", "lkatta", "fournisseur", &self.id]),
+            "mail" => Some(["service", "lkatta", "compte", &self.id]),
+            _ => None,
+        }
+    }
+
+    /// Un élément qu'on accepte de ranger : fournisseur connu, adresse plausible.
+    fn valide(&self) -> bool {
+        match self.genre.as_str() {
+            "cle" => crate::cles::fournisseur(&self.id).is_some(),
+            "mail" => self.id.contains('@') && !self.id.contains(char::is_whitespace) && self.id.len() < 200 && self.compte.as_ref().is_none_or(|c| c.adresse == self.id),
+            _ => false,
+        }
+    }
+}
+
+/// Copie proposée ici par un autre appareil, en attente de décision.
+#[derive(Debug, Clone)]
+pub struct Offre {
+    pub de: String,
+    pub elements: Vec<Element>,
+    /// Ceux qui remplaceraient une clé ou un mot de passe déjà rangé ici.
+    pub remplace: Vec<String>,
+    pub expire: Instant,
+}
+
+/// Temps laissé pour accepter une copie sur l'appareil cible.
+pub const ACCORD: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 120 });
+
+/// Clés et comptes de cet appareil qu'on peut copier (une valeur au trousseau).
+pub fn a_copier() -> Vec<Element> {
+    let mut v: Vec<Element> = crate::cles::FOURNISSEURS
+        .iter()
+        .filter(|f| crate::cles::cle(f.id).is_some())
+        .map(|f| Element { genre: "cle".into(), id: f.id.into(), nom: f.nom.into(), compte: None })
+        .collect();
+    for c in crate::config::Config::load().mail {
+        if crate::cles::lookup(&["service", "lkatta", "compte", &c.adresse]).is_some() {
+            v.push(Element { genre: "mail".into(), id: c.adresse.clone(), nom: t!("compte mail {}", c.adresse).into(), compte: Some(c) });
+        }
+    }
+    v
+}
+
+/// Valeur au trousseau de cet appareil (au moment d'envoyer, jamais avant).
+fn valeur(e: &Element) -> Option<String> {
+    match e.genre.as_str() {
+        "cle" => crate::cles::cle(&e.id),
+        _ => crate::cles::lookup(&e.attrs()?),
+    }
+}
+
+/// Range au trousseau de cet appareil ; un compte mail inconnu ici est ajouté aux réglages.
+fn ranger_trousseau(e: &Element, v: &str) -> Result<(), String> {
+    match e.genre.as_str() {
+        "cle" => crate::cles::set_cle(&e.id, v),
+        "mail" => {
+            if v.is_empty() {
+                return Err(t!("mot de passe vide").into());
+            }
+            crate::mail::set_password(&e.id, v)?;
+            let mut cfg = crate::config::Config::load();
+            if let Some(c) = &e.compte
+                && !cfg.mail.iter().any(|x| x.adresse == e.id)
+            {
+                cfg.mail.push(c.clone());
+                cfg.save().map_err(err)?;
+            }
+            Ok(())
+        }
+        _ => Err(t!("inconnu").into()),
+    }
+}
+
+/// Ce que le maki apprend d'une copie (bulle, rechargement des réglages).
+pub enum Avis {
+    /// Une copie attend l'accord ici : appareil, éléments.
+    Offre(String, Vec<String>),
+    /// Clés et comptes rangés ici : appareil, éléments.
+    Copie(String, Vec<String>),
+}
+
+type Avertir = Box<dyn Fn(Avis) + Send + Sync>;
+static AVIS: OnceLock<Avertir> = OnceLock::new();
+
+pub fn sur_avis(f: impl Fn(Avis) + Send + Sync + 'static) {
+    let _ = AVIS.set(Box::new(f));
+}
+
+impl Liaison {
+    /// Copie en attente d'accord ici.
+    pub fn offre(&self) -> Option<Offre> {
+        let o = self.offre.lock().unwrap_or_else(|e| e.into_inner());
+        o.clone().filter(|o| Instant::now() < o.expire)
+    }
+
+    /// Accepte ou refuse la copie en attente.
+    pub fn decider_copie(&self, oui: bool) {
+        if let Some(tx) = self.decision_copie.lock().unwrap_or_else(|e| e.into_inner()).take() {
+            let _ = tx.send(oui);
+        }
+        *self.offre.lock().unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Copie vers un appareil lié : l'accord est demandé là-bas avant tout envoi de valeur.
+    pub fn copier(&self, a: &Appareil, choix: &[Element]) -> Result<String, String> {
+        self.copier_avec(a, choix, &valeur)
+    }
+
+    fn copier_avec(&self, a: &Appareil, choix: &[Element], lire: &dyn Fn(&Element) -> Option<String>) -> Result<String, String> {
+        if choix.is_empty() {
+            return Err(t!("rien de choisi à copier").into());
+        }
+        let mut c = self.connecter(a)?;
+        c.delai(Some(ACCORD + Duration::from_secs(15)));
+        c.envoyer(&json!({"type": "copie?", "liste": choix}))?;
+        let r = c.recevoir().map_err(|_| t!("« {} » n'a pas répondu à temps", a.nom).to_string())?;
+        match r["type"].as_str() {
+            Some("accord") if r["ordinateur"] == true => {}
+            Some("accord") => return Err(t!("« {} » n'est pas un ordinateur : les clés ne vont jamais vers une tablette ou un téléphone.", a.nom).into()),
+            Some("occupe") => return Err(t!("« {} » a déjà une copie en attente.", a.nom).into()),
+            _ => {
+                self.noter(&format!("copie vers {} refusée", a.nom));
+                return Err(t!("Copie refusée sur « {} » (ou pas de réponse dans les 2 minutes).", a.nom).into());
+            }
+        }
+        let mut liste = vec![];
+        let mut manque = vec![];
+        for e in choix {
+            match lire(e) {
+                Some(v) => liste.push(json!({"element": e, "valeur": v})),
+                None => manque.push(e.nom.clone()),
+            }
+        }
+        c.envoyer(&json!({"type": "copie", "liste": liste}))?;
+        drop(liste);
+        let r = c.recevoir()?;
+        let ranges: Vec<String> = serde_json::from_value(r["ranges"].clone()).unwrap_or_default();
+        let erreurs: Vec<String> = serde_json::from_value(r["erreurs"].clone()).unwrap_or_default();
+        // Noté pour pouvoir dire quoi changer si l'appareil est retiré un jour.
+        let mut l = self.appareils();
+        if let Some(x) = l.iter_mut().find(|x| x.cle == a.cle) {
+            for n in &ranges {
+                if !x.recus.contains(n) {
+                    x.recus.push(n.clone());
+                }
+            }
+            let _ = self.sauver(&l);
+        }
+        self.noter(&format!("copie vers {} : {} élément(s) rangé(s)", a.nom, ranges.len()));
+        let mut m = if ranges.is_empty() { t!("Rien n'a été rangé sur « {} ».", a.nom).to_string() } else { t!("Rangé au trousseau de « {} » : {}.", a.nom, ranges.join(", ")) };
+        manque.extend(erreurs);
+        if !manque.is_empty() {
+            m = format!("{m} {}", t!("Pas copié : {}.", manque.join(" ; ")));
+        }
+        Ok(m)
+    }
+
+    /// Copie proposée par l'appareil `de` : accord demandé ici, puis rangement.
+    fn accueillir_copie(&self, de: &str, m: &Value, c: &mut Canal, ranger: &dyn Fn(&Element, &str) -> Result<(), String>) -> Result<(), String> {
+        let elements: Vec<Element> = serde_json::from_value::<Vec<Element>>(m["liste"].clone()).unwrap_or_default().into_iter().filter(Element::valide).take(40).collect();
+        if elements.is_empty() {
+            return c.envoyer(&json!({"type": "refus"}));
+        }
+        let (tx, rx) = channel();
+        {
+            let mut o = self.offre.lock().unwrap_or_else(|e| e.into_inner());
+            if o.as_ref().is_some_and(|o| Instant::now() < o.expire) {
+                return c.envoyer(&json!({"type": "occupe"}));
+            }
+            let remplace = if cfg!(test) { vec![] } else { elements.iter().filter(|e| e.attrs().and_then(|a| crate::cles::lookup(&a)).is_some()).map(|e| e.nom.clone()).collect() };
+            *o = Some(Offre { de: de.into(), elements: elements.clone(), remplace, expire: Instant::now() + ACCORD });
+            *self.decision_copie.lock().unwrap_or_else(|e| e.into_inner()) = Some(tx);
+        }
+        self.noter(&format!("copie proposée par {de} : {} élément(s)", elements.len()));
+        if let Some(f) = AVIS.get() {
+            f(Avis::Offre(de.into(), elements.iter().map(|e| e.nom.clone()).collect()));
+        }
+        let oui = rx.recv_timeout(ACCORD).unwrap_or(false);
+        *self.offre.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self.decision_copie.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        if !oui {
+            self.noter(&format!("copie de {de} refusée ici"));
+            return c.envoyer(&json!({"type": "refus"}));
+        }
+        c.envoyer(&json!({"type": "accord", "ordinateur": true}))?;
+        c.delai(Some(Duration::from_secs(30)));
+        let r = c.recevoir()?;
+        let (mut ranges, mut erreurs) = (vec![], vec![]);
+        if r["type"] == "copie" {
+            for x in r["liste"].as_array().map(Vec::as_slice).unwrap_or_default().iter().take(40) {
+                let (Ok(e), Some(v)) = (serde_json::from_value::<Element>(x["element"].clone()), x["valeur"].as_str()) else { continue };
+                // Seulement ce qui a été montré et accepté ici.
+                if !elements.contains(&e) {
+                    continue;
+                }
+                match ranger(&e, v) {
+                    Ok(()) => ranges.push(e.nom.clone()),
+                    Err(er) => erreurs.push(format!("{} ({er})", e.nom)),
+                }
+            }
+        }
+        self.noter(&format!("copie de {de} : {} élément(s) rangé(s)", ranges.len()));
+        if let Some(f) = AVIS.get() {
+            f(Avis::Copie(de.into(), ranges.clone()));
+        }
+        c.envoyer(&json!({"type": "rangees", "ranges": ranges, "erreurs": erreurs}))
+    }
+}
+
 /// Une liaison d'essai entre deux instances du même processus.
 #[cfg(test)]
 pub(crate) fn essai_paire(dossier: &std::path::Path, nom: &str) -> Arc<Liaison> {
@@ -1253,6 +1548,130 @@ mod tests {
         let _ = std::fs::remove_dir_all(&d);
     }
 
+    /// Appaire A et B (A invite, B rejoint, les deux confirment).
+    fn lier_paire(a: &Arc<Liaison>, b: &Arc<Liaison>) {
+        let (code, _) = a.inviter();
+        let adr = a.ecoute.lock().unwrap()[0].to_string();
+        b.rejoindre(&adr, &code);
+        attendre(a, |e| matches!(e, Etat::Verifier { .. }));
+        attendre(b, |e| matches!(e, Etat::Verifier { .. }));
+        a.decider(true);
+        b.decider(true);
+        attendre(a, |e| matches!(e, Etat::Lie { .. }));
+        attendre(b, |e| matches!(e, Etat::Lie { .. }));
+    }
+
+    /// Décide sur A dès qu'une copie y attend ; renvoie l'offre vue (pour vérifier son contenu).
+    fn decider_quand(a: &Arc<Liaison>, oui: bool) -> std::thread::JoinHandle<Option<Offre>> {
+        let a = a.clone();
+        std::thread::spawn(move || {
+            for _ in 0..200 {
+                if let Some(o) = a.offre() {
+                    a.decider_copie(oui);
+                    return Some(o);
+                }
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            None
+        })
+    }
+
+    /// Copie des clés : rien ne part sans l'accord de la cible ; seul ce qui a été montré et
+    /// accepté est rangé ; jamais vers un appareil qui ne se dit pas ordinateur. Le rangement
+    /// est simulé : le vrai trousseau n'est jamais touché par les essais.
+    #[test]
+    fn copie_avec_accord_des_deux_cotes() {
+        static RANGES: Mutex<Vec<(String, String)>> = Mutex::new(vec![]);
+        let d = std::env::temp_dir().join(format!("lkatta-liaison-copie-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let a = essai_paire(&d.join("a"), "pc-a");
+        let b = essai_paire(&d.join("b"), "pc-b");
+        let loc = SocketAddr::from(([127, 0, 0, 1], 0));
+        let moi = a.clone();
+        a.ecouter(
+            &[loc],
+            Arc::new(move |mut c: Canal| {
+                while let Ok(m) = c.recevoir() {
+                    if m["type"] != "copie?" {
+                        break;
+                    }
+                    let _ = moi.accueillir_copie("pc-b", &m, &mut c, &|e, v| {
+                        RANGES.lock().unwrap().push((e.id.clone(), v.to_string()));
+                        Ok(())
+                    });
+                }
+            }),
+        )
+        .unwrap();
+        b.ecouter(&[loc], Arc::new(gerer_essai)).unwrap();
+        lier_paire(&a, &b);
+        let vers_a = b.appareils().pop().unwrap();
+        let groq = Element { genre: "cle".into(), id: "groq".into(), nom: "Groq".into(), compte: None };
+        let compte = crate::mail::Compte { adresse: "moi@exemple.org".into(), ..Default::default() };
+        let mail = Element { genre: "mail".into(), id: "moi@exemple.org".into(), nom: "compte mail moi@exemple.org".into(), compte: Some(compte) };
+        let lire = |e: &Element| Some(format!("{}{}", concat!("valeur-", "essai-"), e.id));
+
+        // Accepté là-bas : les deux sont rangés, et notés comme reçus par A.
+        let vue = decider_quand(&a, true);
+        let r = b.copier_avec(&vers_a, &[groq.clone(), mail.clone()], &lire).unwrap();
+        let o = vue.join().unwrap().expect("offre montrée sur A");
+        assert_eq!(o.de, "pc-b");
+        assert_eq!(o.elements, vec![groq.clone(), mail.clone()], "l'offre ne porte que les noms");
+        assert!(r.contains("Groq"));
+        assert_eq!(RANGES.lock().unwrap().len(), 2);
+        assert!(RANGES.lock().unwrap().contains(&("groq".into(), "valeur-essai-groq".into())));
+        assert_eq!(b.appareils()[0].recus, vec!["Groq".to_string(), "compte mail moi@exemple.org".to_string()]);
+
+        // Refusé là-bas : rien ne part.
+        RANGES.lock().unwrap().clear();
+        let vue = decider_quand(&a, false);
+        assert!(b.copier_avec(&vers_a, std::slice::from_ref(&groq), &lire).is_err());
+        vue.join().unwrap();
+        assert!(RANGES.lock().unwrap().is_empty());
+
+        // Un élément glissé après l'accord, qui n'était pas dans l'offre : ignoré.
+        let vue = decider_quand(&a, true);
+        let mut c = b.connecter(&vers_a).unwrap();
+        c.delai(Some(Duration::from_secs(10)));
+        c.envoyer(&json!({"type": "copie?", "liste": [groq.clone()]})).unwrap();
+        assert_eq!(c.recevoir().unwrap()["type"], "accord");
+        let openai = Element { genre: "cle".into(), id: "openai".into(), nom: "OpenAI".into(), compte: None };
+        c.envoyer(&json!({"type": "copie", "liste": [{"element": groq, "valeur": "v1"}, {"element": openai, "valeur": "v2"}]})).unwrap();
+        let r = c.recevoir().unwrap();
+        vue.join().unwrap();
+        assert_eq!(r["ranges"], json!(["Groq"]));
+        assert_eq!(RANGES.lock().unwrap().iter().map(|x| x.0.as_str()).collect::<Vec<_>>(), vec!["groq"]);
+
+        // Éléments douteux : jamais montrés.
+        assert!(!Element { genre: "cle".into(), id: "inconnu".into(), nom: "x".into(), compte: None }.valide());
+        assert!(!Element { genre: "mail".into(), id: "pas une adresse".into(), nom: "x".into(), compte: None }.valide());
+        let autre = crate::mail::Compte { adresse: "autre@exemple.org".into(), ..Default::default() };
+        assert!(!Element { genre: "mail".into(), id: "moi@exemple.org".into(), nom: "x".into(), compte: Some(autre) }.valide());
+
+        // Un appareil qui accepte sans se dire ordinateur (tablette) : aucune valeur envoyée.
+        let tablette = a
+            .ecouter(
+                &[loc],
+                Arc::new(|mut c: Canal| {
+                    if c.recevoir().is_ok() {
+                        let _ = c.envoyer(&json!({"type": "accord"}));
+                        // Rien ne doit suivre : B ferme le canal.
+                        assert!(c.recevoir().is_err(), "aucune valeur vers une tablette");
+                    }
+                }),
+            )
+            .unwrap();
+        let mut vers_tablette = vers_a.clone();
+        vers_tablette.adresse = tablette[0].to_string();
+        let e = b.copier_avec(&vers_tablette, std::slice::from_ref(&groq), &lire).unwrap_err();
+        assert!(e.contains("tablette") || e.contains("tablet"));
+
+        // Retiré un jour : on rappelle ce qu'il avait reçu.
+        let m = b.retirer(&vers_a.nom).unwrap();
+        assert!(m.contains("Groq"));
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
     #[test]
     fn mauvais_code_et_refus() {
         let (a, b, d) = deux("refus");
@@ -1276,7 +1695,7 @@ mod tests {
         assert!(a.appareils().is_empty() && b.appareils().is_empty());
         // Un inconnu (clé jamais appairée) est refusé sur le canal.
         let intrus = essai_paire(&d.join("c"), "intrus");
-        let faux_a = Appareil { nom: "pc-a".into(), cle: B64.encode(&a.public), adresse: adr.clone(), ajoute: String::new(), vu: String::new() };
+        let faux_a = Appareil { nom: "pc-a".into(), cle: B64.encode(&a.public), adresse: adr.clone(), ajoute: String::new(), vu: String::new(), recus: vec![] };
         let r = intrus.connecter(&faux_a);
         let refuse = match r {
             Err(_) => true,

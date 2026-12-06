@@ -26,6 +26,12 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   rendez-vous qu'il suit déjà n'est pas montré deux fois. Réglages → Appareils → Notifications
   partagées : envoyer, recevoir, et quoi afficher. Une bulle reçue n'ouvre jamais de lien ni
   ne lance d'action. Essai : `lkatta liaison notifier`.
+- **Copier ses clés d'API et comptes mail vers un autre ordinateur** (étape 3) : Réglages →
+  Appareils → « Copier mes clés » sous l'appareil, on coche ce qu'on veut copier. L'autre
+  ordinateur montre la liste (et ce qu'elle remplacerait) et attend ton accord deux minutes au
+  plus ; seulement alors les valeurs passent, chiffrées, droit dans son trousseau : rien sur
+  disque. Jamais vers une tablette ou un téléphone. Un appareil retiré rappelle ce qu'il avait
+  reçu, pour le changer s'il est perdu. En ligne de commande : `lkatta liaison copier`.
 - **Historique des échanges sans secrets** : jetons, clés, mots de passe donnés après « mot de
   passe : » et numéros de carte y sont masqués ; ceux déjà gardés le sont au démarrage.
 

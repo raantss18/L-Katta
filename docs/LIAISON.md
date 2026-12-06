@@ -11,7 +11,7 @@ Choix d'Antsa :
 - **Tablette** : une app Android légère (Rust egui, comme Fanoratana), qui ne fait pas tourner de
   modèle elle-même.
 
-Étapes 1 (2026-12-01) et 2 (2026-12-02) faites, src/liaison.rs ; les suivantes restent à faire. Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
+Étapes 1 (2026-12-01), 2 (2026-12-02) et 3 (2026-12-04) faites, src/liaison.rs ; les suivantes restent à faire. Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
 
 ## Principes de sécurité
 
@@ -59,7 +59,8 @@ Messages courts (JSON dans les trames Noise), dans les deux sens :
   étapes et ses demandes d'accord renvoyées au demandeur.
 - `terminal` : sortie d'une commande du terminal de la bulle, et touches en retour (pour suivre ou
   répondre à une mise à jour depuis la tablette).
-- `secrets` : seulement pour la copie de clés entre ordinateurs (point 5).
+- `copie?` (noms seulement) → `accord` (`ordinateur: true`) ou `refus` / `occupe` → `copie`
+  (valeurs) → `rangees` : seulement pour la copie de clés entre ordinateurs (point 5).
 - `presence` : en ligne, occupé (visio, Ne pas déranger).
 
 ## Étapes proposées

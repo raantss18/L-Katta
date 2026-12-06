@@ -49,6 +49,27 @@ pub fn run() -> Result<(), String> {
         });
     }
 
+    // Copie de clés proposée par un appareil lié : la bulle mène à Réglages → Appareils, où
+    // l'on accepte ou refuse ; une fois rangées, les réglages sont relus (compte mail ajouté).
+    {
+        let tx = std::sync::Mutex::new(tx.clone());
+        crate::liaison::sur_avis(move |a| {
+            use crate::conseils::{Kind, Message};
+            let Ok(t) = tx.lock() else { return };
+            match a {
+                crate::liaison::Avis::Offre(de, noms) => {
+                    let m = Message::new(Kind::News, t!("« {} » propose de copier ici", de), t!("{}. À accepter ou refuser dans les 2 minutes.", noms.join(", "))).with_link("liaison:copie");
+                    let _ = t.send(Msg::Bubble(m, true));
+                }
+                crate::liaison::Avis::Copie(de, noms) if !noms.is_empty() => {
+                    let _ = t.send(Msg::Reload);
+                    let _ = t.send(Msg::Bubble(Message::new(Kind::Info, t!("Reçu de « {} »", de), t!("Rangé au trousseau : {}.", noms.join(", "))), true));
+                }
+                _ => {}
+            }
+        });
+    }
+
     // Socket de commande.
     {
         let tx = tx.clone();

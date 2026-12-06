@@ -620,6 +620,7 @@ impl App {
             Kind::Alert => vec!["Qu'en faire ?", "Plus tard"],
             Kind::News if m.link.as_deref().is_some_and(|l| l.starts_with("maj:")) => vec!["Mettre à jour", "Plus tard"],
             _ if m.link.as_deref().is_some_and(|l| l.starts_with("echeance:")) => vec!["Ajouter aux rappels", "Non merci"],
+            _ if m.link.as_deref() == Some("liaison:copie") => vec!["Voir et décider", "Refuser"],
             _ if m.link.as_deref() == Some("majsys:lancer") => vec!["Lancer la mise à jour", "Plus tard"],
             _ if m.link.as_deref() == Some("majsys:relancer") => vec!["Relancer", "Plus tard"],
             _ if m.link.as_deref() == Some("majsys:expliquer") => vec!["Qu'en faire ?", "OK"],
@@ -662,6 +663,18 @@ impl App {
                         Err(e) => self.maki.say(t!("Je n'ai pas pu l'ajouter : {}", e), 5.0),
                     }
                 }
+            }
+            "Voir et décider" => {
+                if !self.chat.open {
+                    self.toggle_chat();
+                }
+                self.chat.open_settings(7);
+            }
+            "Refuser" => {
+                if let Some(l) = crate::liaison::deja() {
+                    l.decider_copie(false);
+                }
+                self.maki.say(t!("Refusé : rien n'est copié ici."), 3.5);
             }
             "Lancer la mise à jour" | "Relancer" => {
                 // Le bouton vaut accord : la commande s'affiche dans un terminal où l'on valide.

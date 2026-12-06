@@ -132,4 +132,7 @@
   `lkatta apercu-appareils x.png`. Notifications (étape 2) : `liaison::diffuser` aux endroits du
   démon qui montrent une bulle (rappels, agenda, mails, majsys, alertes de veille et de sauvegarde) ;
   réception par `sur_notif` (bulle, jamais de lien). Essai : `lkatta liaison ecouter` d'un côté
-  (affiche ce qui arrive), `lkatta liaison notifier texte` de l'autre.
+  (affiche ce qui arrive), `lkatta liaison notifier texte` de l'autre. Copie des clés (étape 3) :
+  `copier_avec` / `accueillir_copie` (rangement injectable). Ne jamais essayer l'acceptation entre
+  deux profils de la même machine (le trousseau est commun : les vraies clés seraient réécrites) ;
+  le test `copie_avec_accord_des_deux_cotes` simule le rangement.

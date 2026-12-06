@@ -189,5 +189,12 @@ le modèle :
   `majsys:` ou `maj:` d'un autre appareil n'est jamais transmis). Comptes mail et agendas ne voyagent
   que sous forme d'empreinte (Blake2s), pour éviter les doublons. Rien n'est gardé sur disque : la
   file d'attente (une heure au plus) est en mémoire.
-- Les étapes suivantes (secrets, outils) ne passent QUE par ce canal ; la tablette ne recevra jamais
+- Copie des clés (étape 3) : l'offre ne porte que des noms ; l'appareil cible la montre et attend
+  l'accord de la personne devant lui (2 minutes, une offre à la fois) ; il ne range QUE les éléments
+  montrés et acceptés (un élément glissé ensuite est ignoré), et seulement des fournisseurs connus
+  et des clés plausibles. Les valeurs vont droit au trousseau (secret-tool, par l'entrée standard),
+  jamais sur disque ni au journal. La cible doit se déclarer ordinateur, sinon rien ne part (l'app
+  Android ne le fera jamais). La source note les noms copiés vers chaque appareil, pour dire quoi
+  changer s'il est retiré.
+- Les étapes suivantes (outils) ne passent QUE par ce canal ; la tablette ne recevra jamais
   de clé ni de mot de passe.

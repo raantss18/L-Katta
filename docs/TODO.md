@@ -223,7 +223,11 @@ notifications en direct, outils à distance ; app Android légère (Rust egui).
 - [x] 2. Notifications en direct entre ordinateurs — rappels, rendez-vous, mails, système ;
   file d'une heure pour un appareil éteint ; filtres [liaison] ; pas de doublon si la source est
   suivie des deux côtés ; essayé entre deux profils (2026-12-02), pas encore avec le Dell
-- [ ] 3. Copie des clés et comptes mail entre ordinateurs (accord des deux côtés ; jamais vers la tablette)
+- [x] 3. Copie des clés et comptes mail entre ordinateurs (accord des deux côtés ; jamais vers la
+  tablette) — offre sans valeurs, accord sur la cible (2 min), rangement direct au trousseau ;
+  essai du refus entre deux profils (2026-12-04) ; l'acceptation n'est essayée qu'en test (le
+  trousseau de la machine est commun aux deux profils) : à faire pour de vrai avec le Dell
+- [ ] Onglets des réglages en français : « Appareils » passe à la ligne (8 onglets sur 400 px)
 - [ ] 4. Outils à distance : maki d'un autre appareil, accords renvoyés au demandeur, terminal partagé
 - [ ] 5. App Android légère (cœur `lkatta-core` d'abord, docs/ANDROID.md)
 

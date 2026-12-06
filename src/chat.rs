@@ -148,6 +148,8 @@ pub struct Chat {
     console_lu: std::time::Instant,
     /// Largeur du terminal en colonnes (calculée par le dessin selon la taille du texte).
     pub console_cols: usize,
+    /// Copie de clés en préparation (Réglages → Appareils) : appareil cible, éléments choisis.
+    pub copie: Option<(String, Vec<(crate::liaison::Element, bool)>)>,
 }
 
 /// Panneau de l'historique (fils du côté affiché).
@@ -247,6 +249,7 @@ impl Chat {
             console_cherchee: false,
             console_lu: std::time::Instant::now(),
             console_cols: crate::console::COLS,
+            copie: None,
         }
     }
 
@@ -1730,6 +1733,13 @@ pub enum Act {
     LierAnnuler,
     TesterAppareil(String),
     RetirerAppareil(String),
+    /// Copie des clés et comptes mail vers un appareil lié (étape 3).
+    CopierOuvrir(String),
+    CopierChoix(usize),
+    CopierEnvoyer,
+    CopierAnnuler,
+    /// Accepter ou refuser ici une copie proposée par un autre appareil.
+    CopieDecider(bool),
     LierAdresse(String),
 }
 
@@ -2006,6 +2016,47 @@ impl Chat {
                 if let Some(l) = crate::liaison::deja() {
                     l.decider(oui);
                 }
+            }
+            Act::CopierOuvrir(nom) => {
+                let v = crate::liaison::a_copier();
+                if v.is_empty() {
+                    self.say_panel(false, t!("Aucune clé d'API ni compte mail au trousseau de cet ordinateur."));
+                } else {
+                    self.copie = Some((nom, v.into_iter().map(|e| (e, false)).collect()));
+                }
+            }
+            Act::CopierChoix(i) => {
+                if let Some((_, v)) = &mut self.copie
+                    && let Some(x) = v.get_mut(i)
+                {
+                    x.1 = !x.1;
+                }
+            }
+            Act::CopierAnnuler => self.copie = None,
+            Act::CopierEnvoyer => {
+                let Some((nom, v)) = self.copie.clone() else { return };
+                let choix: Vec<crate::liaison::Element> = v.into_iter().filter(|x| x.1).map(|x| x.0).collect();
+                if choix.is_empty() {
+                    self.say_panel(false, t!("Choisis d'abord ce qu'il faut copier."));
+                    return;
+                }
+                self.copie = None;
+                self.panel_background(&t!("Accepte la copie sur « {} » (2 minutes)…", nom), move || {
+                    let r = crate::liaison::locale().and_then(|l| {
+                        let a = l.appareils().into_iter().find(|a| a.nom == nom).ok_or_else(|| t!("aucun appareil lié ne s'appelle « {} »", nom).to_string())?;
+                        l.copier(&a, &choix)
+                    });
+                    match r {
+                        Ok(t) => (true, t),
+                        Err(e) => (false, e),
+                    }
+                });
+            }
+            Act::CopieDecider(oui) => {
+                if let Some(l) = crate::liaison::deja() {
+                    l.decider_copie(oui);
+                }
+                self.say_panel(true, if oui { t!("Accepté : je range au trousseau…") } else { t!("Refusé : rien n'est copié ici.") });
             }
             Act::LierAnnuler => {
                 if let Some(l) = crate::liaison::deja() {

@@ -2214,6 +2214,18 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
     use crate::chat::{Act, Champ};
     use crate::liaison::Etat;
     let l = crate::liaison::deja();
+    // Copie proposée par un autre appareil : en tête, c'est ce qui presse.
+    if let Some(o) = l.as_ref().and_then(|l| l.offre()) {
+        ui.section(&t!("Copie proposée par « {} »", o.de));
+        let noms: Vec<String> = o.elements.iter().map(|e| e.nom.clone()).collect();
+        ui.note(&t!("À ranger au trousseau de cet ordinateur : {}.", noms.join(", ")));
+        if !o.remplace.is_empty() {
+            ui.note(&t!("Remplacerait ce qui est déjà ici : {}.", o.remplace.join(", ")));
+        }
+        let reste = o.expire.saturating_duration_since(std::time::Instant::now()).as_secs();
+        ui.note(&t!("Accepte seulement si c'est toi qui l'as demandé depuis « {} ». Encore {} s.", o.de, reste));
+        ui.buttons(&[(t!("Accepter"), Act::CopieDecider(true), true), (t!("Refuser"), Act::CopieDecider(false), false)]);
+    }
     ui.section(t!("Lier un appareil"));
     let etat = l.as_ref().map(|l| l.etat()).unwrap_or(Etat::Rien);
     match etat {
@@ -2269,7 +2281,19 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
     for a in &appareils {
         let vu = chrono::DateTime::parse_from_rfc3339(&a.vu).map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string()).unwrap_or_default();
         ui.note(&t!("{} · vu le {} · {}", a.nom, vu, a.adresse));
-        ui.buttons(&[(t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
+        ui.buttons(&[(t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Copier mes clés"), Act::CopierOuvrir(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
+        if let Some((cible, v)) = &chat.copie
+            && cible == &a.nom
+        {
+            ui.note(&t!("Que copier vers « {} » ? Il faudra accepter là-bas aussi ; les valeurs ne partent qu'après.", a.nom));
+            for (i, (e, oui)) in v.iter().enumerate() {
+                ui.toggle(&e.nom, *oui, Act::CopierChoix(i));
+            }
+            ui.buttons(&[(t!("Copier"), Act::CopierEnvoyer, true), (t!("Annuler"), Act::CopierAnnuler, false)]);
+        }
+        if !a.recus.is_empty() {
+            ui.note(&t!("A reçu : {}.", a.recus.join(", ")));
+        }
     }
     if !appareils.is_empty() {
         let c = &chat.cfg().liaison;

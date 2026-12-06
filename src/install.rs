@@ -318,14 +318,32 @@ pub fn preview_appareils(out: &str) -> Result<(), String> {
     *l.ecoute.lock().unwrap() = vec!["100.81.100.67:47830".parse().unwrap()];
     for (i, theme) in ["clair", "sombre"].iter().enumerate() {
         draw::set_theme(theme);
-        if i == 0 {
-            l.inviter();
-        } else {
-            l.etat_apercu(crate::liaison::Etat::Verifier { nom: "dell-inspiron".into(), code: "369 380".into() });
-        }
+        let el = |g: &str, id: &str, nom: &str| crate::liaison::Element { genre: g.into(), id: id.into(), nom: nom.into(), compte: None };
         let mut chat = crate::chat::Chat::new(crate::config::Config::load());
+        if i == 0 {
+            // Copie proposée par un autre appareil, en attente d'accord ici.
+            l.etat_apercu(crate::liaison::Etat::Rien);
+            l.offre_apercu(Some(crate::liaison::Offre {
+                de: "dell-inspiron".into(),
+                elements: vec![el("cle", "openrouter", "OpenRouter"), el("cle", "groq", "Groq"), el("mail", "moi@exemple.org", "compte mail moi@exemple.org")],
+                remplace: vec!["Groq".into()],
+                expire: std::time::Instant::now() + std::time::Duration::from_secs(97),
+            }));
+        } else {
+            l.offre_apercu(None);
+            l.etat_apercu(crate::liaison::Etat::Rien);
+            if let Some(a) = l.appareils().first() {
+                chat.copie = Some((a.nom.clone(), vec![(el("cle", "openrouter", "OpenRouter"), true), (el("cle", "groq", "Groq"), true), (el("mail", "moi@exemple.org", "compte mail moi@exemple.org"), false)]));
+            }
+        }
         chat.toggle();
         chat.open_settings(7);
+        if i == 1
+            && let Some(p) = &mut chat.panneau
+        {
+            // Défilé jusqu'aux appareils liés (choix de la copie).
+            p.scroll = 300.0;
+        }
         let cx = 20.0 + i as f32 * 800.0;
         draw::chat_bubble(&mut pm, &text, &chat, cx + 240.0, 990.0, true, cx, 980.0, u, true, true, 0.0);
     }
