@@ -14,7 +14,8 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   faire passer pour lui. Les appareils liés avant cette version sont à retirer puis à relier.
   Après une revue de sécurité : le code de vérification ne peut plus être orienté par un
   intermédiaire, les secrets de paire sont masqués par une clé aléatoire du trousseau, et retirer
-  un appareil coupe aussi ses connexions déjà ouvertes.
+  un appareil coupe aussi ses connexions déjà ouvertes. Le code d'invitation passe par SPAKE2 :
+  qui intercepte l'appairage ne peut plus chercher le code hors ligne, il n'a qu'un essai.
 
 - **Le maki s'occupe des notifications de l'ordinateur** (Réglages → onglet du maki →
   « Notifications de l'ordinateur », coupé par défaut) : les popups du bureau sont coupés et c'est

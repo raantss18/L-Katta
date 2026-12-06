@@ -260,8 +260,10 @@ Tailscale reste le transport hors de la maison (pas de relais ni de serveur).
   vérification avec engagement des aléas ; coffre aléatoire au trousseau pour masquer les secrets
   de paire (aléa et sceau par entrée) ; retrait qui coupe les canaux ouverts ; plafond de
   connexions non authentifiées ; nom de l'autre appareil nettoyé
-- [ ] Restes de la revue : code d'invitation cherchable hors ligne (40 bits, BLAKE2s nu) →
-  PAKE normalisé (CPace ou SPAKE2) ou secret long dans le QR ; échéance globale de la poignée
+- [x] Code d'invitation : SPAKE2 (RFC 9382, crate `spake2`) avant la poignée de main de
+  l'appairage ; sa clé devient `psk3`, ses messages entrent dans le prologue. Plus de recherche
+  hors ligne : un essai par invitation
+- [ ] Restes de la revue : échéance globale de la poignée
   de main (aujourd'hui 10 s par lecture) ; effacement des secrets en mémoire (`zeroize`) ; clé
   publique dérivée de la clé privée au lieu de `identite.pub` ; rotation de `journal.txt` ;
   écoute sur l'adresse Tailscale IPv6 ; tests du prologue seul et d'une mauvaise `psk0`

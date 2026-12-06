@@ -156,3 +156,4 @@
   sans ML-KEM, jamais d'algorithme maison : seulement des primitives normalisées.
   Secret de paire (`secret_de_paire`, `etiquette`, `cle_de_session`, `Appareil::secret` masqué par
   `Liaison::masque`) : identité qui résiste au quantique ; un appareil sans secret est à relier.
+  Appairage : le code d'invitation passe par SPAKE2 (`pake`, crate `spake2`), jamais utilisé comme clé.

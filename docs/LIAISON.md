@@ -27,7 +27,10 @@ Choix d'Antsa :
 4. **Appairage vérifié à l'œil.** Sur le premier appareil : « Lier un appareil » montre un code QR
    et un code de 8 caractères, valables 5 minutes et une seule fois (adresse, empreinte de la clé,
    secret d'appairage). Le nouvel appareil le scanne ou le tape. Les deux échangent leurs clés
-   publiques dans un canal protégé par ce secret (Noise `XXpsk0+psk3`), puis **les deux écrans
+   publiques dans un canal protégé par ce secret. Le code n'est jamais utilisé comme clé : il entre dans
+   **SPAKE2** (RFC 9382), un échange authentifié par mot de passe dont la clé devient le `psk3`
+   de Noise (`XXpsk0+psk3`). Qui intercepte la connexion ne peut pas chercher le code hors
+   ligne : il n'a qu'un essai, et l'invitation est consommée. Puis **les deux écrans
    affichent le même code de vérification à 6 chiffres** : Antsa confirme des deux côtés. Ce code
    dépend de la poignée de main et de deux aléas : chaque appareil s'engage d'abord sur le sien
    (son condensé) et ne le révèle qu'après avoir reçu l'engagement de l'autre. Un intermédiaire,

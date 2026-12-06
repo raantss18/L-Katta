@@ -75,7 +75,9 @@ pub fn empreinte(cle: &[u8]) -> String {
     B64URL.encode(&h[..16])
 }
 
-/// Clé pré-partagée tirée du code d'invitation (majuscules, sans tiret ni espace).
+/// Mot de passe de l'appairage, tiré du code d'invitation (majuscules, sans tiret ni espace). Il
+/// ne sert jamais de clé : il entre dans SPAKE2 (`pake`), qui ne laisse à un attaquant qu'un
+/// essai par invitation, sans recherche hors ligne possible.
 fn psk(code: &str) -> [u8; 32] {
     let c: String = code.chars().filter(char::is_ascii_alphanumeric).map(|c| c.to_ascii_uppercase()).collect();
     Blake2s256::digest([b"lkatta-appairage-v1:".as_slice(), c.as_bytes()].concat()).into()
@@ -166,6 +168,29 @@ fn kem_repondeur(s: &mut TcpStream) -> Result<Kem, String> {
     let (ct, secret) = ek.encapsulate();
     ecrire_trame(s, ct.as_slice()).map_err(err)?;
     lier_kem(secret.as_slice(), &cle, ct.as_slice())
+}
+
+// --- Appairage : échange authentifié par le code (SPAKE2) -------------------------------------
+
+/// SPAKE2 (RFC 9382, crate `spake2`) entre celui qui rejoint (A) et celui qui invite (B). Rend
+/// la clé pré-partagée `psk3` de Noise et allonge le prologue des deux messages : un code faux
+/// donne une autre clé, et la poignée de main échoue sans rien apprendre sur le code.
+fn pake(s: &mut TcpStream, mot_de_passe: &[u8; 32], initiateur: bool, k: &mut Kem) -> Result<[u8; 32], String> {
+    use spake2::{Ed25519Group, Identity, Password, Spake2};
+    let (mdp, a, b) = (Password::new(mot_de_passe), Identity::new(b"lkatta-rejoint"), Identity::new(b"lkatta-invite"));
+    let (etat, mien) = if initiateur { Spake2::<Ed25519Group>::start_a(&mdp, &a, &b) } else { Spake2::<Ed25519Group>::start_b(&mdp, &a, &b) };
+    let sien = if initiateur {
+        ecrire_trame(s, &mien).map_err(err)?;
+        lire_trame(s).map_err(err)?
+    } else {
+        let m = lire_trame(s).map_err(err)?;
+        ecrire_trame(s, &mien).map_err(err)?;
+        m
+    };
+    let cle = etat.finish(&sien).map_err(|_| t!("l'autre appareil a une version trop ancienne de L Katta (échange post-quantique absent)").to_string())?;
+    let (de_a, de_b) = if initiateur { (&mien, &sien) } else { (&sien, &mien) };
+    k.prologue.extend_from_slice(&condense(&[b"lkatta-pake-messages", de_a, de_b]));
+    Ok(condense(&[b"lkatta-pake", &cle, &k.prologue]))
 }
 
 // --- Secret de paire (authentification post-quantique) ---------------------------------------
@@ -684,8 +709,9 @@ impl Liaison {
 
     /// Poignée de main avec la clé pré-partagée, code de vérification, accord des deux côtés.
     fn appairer(&self, mut flux: TcpStream, pair: SocketAddr, psk: &[u8; 32], initiateur: bool, empreinte_attendue: Option<&str>, adresse_connue: Option<SocketAddr>) -> Result<String, String> {
-        let k = if initiateur { kem_initiateur(&mut flux) } else { kem_repondeur(&mut flux) }?;
-        let b = snow::Builder::new(params(NOISE_APPAIRAGE)).local_private_key(&self.prive).map_err(err)?.prologue(&k.prologue).map_err(err)?.psk(0, &k.secret).map_err(err)?.psk(3, psk).map_err(err)?;
+        let mut k = if initiateur { kem_initiateur(&mut flux) } else { kem_repondeur(&mut flux) }?;
+        let psk3 = pake(&mut flux, psk, initiateur, &mut k)?;
+        let b = snow::Builder::new(params(NOISE_APPAIRAGE)).local_private_key(&self.prive).map_err(err)?.prologue(&k.prologue).map_err(err)?.psk(0, &k.secret).map_err(err)?.psk(3, &psk3).map_err(err)?;
         let h = if initiateur { b.build_initiator() } else { b.build_responder() }.map_err(err)?;
         let (h, distante) = poignee(&mut flux, h, initiateur)?;
         if let Some(k) = empreinte_attendue
@@ -2672,6 +2698,35 @@ mod tests {
             i.read_message(&m[..n], &mut x).is_ok()
         };
         assert!(!ok);
+    }
+
+    /// Un échange SPAKE2 entre deux bouts, chacun avec son code ; rend les deux clés `psk3`.
+    fn essai_pake(code_a: &str, code_b: &str) -> ([u8; 32], [u8; 32], Vec<u8>, Vec<u8>) {
+        let (mut a, mut b) = tuyau();
+        let (pa, pb) = (psk(code_a), psk(code_b));
+        let kem = || Kem { secret: [3u8; 32], prologue: PROLOGUE.to_vec() };
+        let t = std::thread::spawn(move || {
+            let mut k = kem();
+            let c = pake(&mut b, &pb, false, &mut k).unwrap();
+            (c, k.prologue)
+        });
+        let mut k = kem();
+        let ca = pake(&mut a, &pa, true, &mut k).unwrap();
+        let (cb, prologue_b) = t.join().unwrap();
+        (ca, cb, k.prologue, prologue_b)
+    }
+
+    #[test]
+    fn code_d_invitation_par_spake2() {
+        let (ca, cb, pa, pb) = essai_pake("abcd-efgh", "ABCDEFGH");
+        assert_eq!(ca, cb, "même code : même clé");
+        assert_eq!(pa, pb);
+        assert_eq!(pa.len(), PROLOGUE.len() + 32, "les deux messages entrent dans le prologue");
+        // Code faux : aucune erreur visible, seulement deux clés différentes (Noise refusera).
+        let (ca, cb, _, _) = essai_pake("ABCDEFGH", "ABCDEFGJ");
+        assert_ne!(ca, cb);
+        // Chaque échange donne une autre clé, même avec le même code.
+        assert_ne!(essai_pake("ABCDEFGH", "ABCDEFGH").0, essai_pake("ABCDEFGH", "ABCDEFGH").0);
     }
 
     #[test]

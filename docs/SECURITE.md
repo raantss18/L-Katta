@@ -188,15 +188,15 @@ le modèle :
   dans `appareils.json` par une clé aléatoire du trousseau (le coffre), avec un aléa et un sceau
   par entrée. Revue interne du 2026-12-06 (agent indépendant) : trois constats corrigés (code de
   vérification orientable, masque dérivé de la clé privée, canal resté ouvert après un retrait).
-  Limites : crate `ml-kem` sans audit publié ; pas d'audit par un cryptographe ; le code
-  d'invitation (40 bits) peut être cherché hors ligne par un faux répondeur très équipé, le code
-  de vérification restant alors la protection ; secrets non effacés de la mémoire.
+  Limites : crate `ml-kem` sans audit publié ; pas d'audit par un cryptographe ; crate `spake2`
+  sans audit publié non plus ; SPAKE2 n'est pas post-quantique, mais le code d'invitation ne sert
+  qu'une fois et ne protège aucun secret durable ; secrets non effacés de la mémoire.
 - Canal Noise `XXpsk0_25519_ChaChaPoly_BLAKE2s` : authentification mutuelle, secret persistant. Seuls les
   appareils de `liaison/appareils.json` passent ; un inconnu est refusé et noté dans `liaison/journal.txt`
   (heure, adresse ; jamais de clé). Retirer un appareil coupe aussi ses canaux déjà ouverts. Seize
   connexions au plus attendent en même temps d'être authentifiées.
 - Appairage `XXpsk0+psk3` : code à usage unique (40 bits, 5 minutes), consommé par toute tentative, même
-  ratée ; code de vérification à 6 chiffres tiré de la poignée de main et de deux aléas engagés avant
+  ratée, et passé par SPAKE2 (pas de recherche hors ligne du code) ; code de vérification à 6 chiffres tiré de la poignée de main et de deux aléas engagés avant
   d'être révélés, confirmé des deux côtés (un intermédiaire, même avec le code d'invitation, donne
   deux codes différents sauf une chance sur un million). Le code QR porte aussi l'empreinte de la
   clé de l'appareil qui invite.
