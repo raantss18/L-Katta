@@ -21,15 +21,18 @@ Choix d'Antsa :
    (`Noise_XXpsk0_25519_ChaChaPoly_BLAKE2s`, crate `snow`, hybride post-quantique : voir plus bas) avec authentification mutuelle et secret
    persistant (*forward secrecy*). Un réseau Tailscale compromis ou un réseau local sans Tailscale
    ne voit rien.
-3. **Clés privées au trousseau.** L'identité de chaque appareil (paire X25519 pour Noise, Ed25519
-   pour signer) vit dans le trousseau du bureau (Secret Service), ou dans l'Android Keystore pour
+3. **Clés privées au trousseau.** L'identité de chaque appareil (paire X25519 pour Noise, et la clé du
+   coffre qui masque les secrets de paire) vit dans le trousseau du bureau (Secret Service), ou dans l'Android Keystore pour
    la tablette. Jamais dans un fichier de L Katta.
 4. **Appairage vérifié à l'œil.** Sur le premier appareil : « Lier un appareil » montre un code QR
    et un code de 8 caractères, valables 5 minutes et une seule fois (adresse, empreinte de la clé,
    secret d'appairage). Le nouvel appareil le scanne ou le tape. Les deux échangent leurs clés
-   publiques dans un canal protégé par ce secret (Noise `XXpsk3`), puis **les deux écrans
-   affichent le même code de vérification à 6 chiffres** : Antsa confirme des deux côtés. Un code
-   intercepté ne suffit pas.
+   publiques dans un canal protégé par ce secret (Noise `XXpsk0+psk3`), puis **les deux écrans
+   affichent le même code de vérification à 6 chiffres** : Antsa confirme des deux côtés. Ce code
+   dépend de la poignée de main et de deux aléas : chaque appareil s'engage d'abord sur le sien
+   (son condensé) et ne le révèle qu'après avoir reçu l'engagement de l'autre. Un intermédiaire,
+   même s'il connaît le code d'invitation, ne peut donc pas essayer des clés jusqu'à obtenir le
+   même code des deux côtés : il n'a qu'une chance sur un million.
 5. **Les secrets ne voyagent que sur demande, et seulement entre ordinateurs.** « Copier mes clés
    vers le Dell » : liste des clés et comptes choisis, accord sur l'appareil source **et** sur
    l'appareil cible, envoi dans le canal Noise, rangement direct au trousseau de la cible, rien
@@ -77,8 +80,10 @@ de 32 octets :
 3. La clé pré-partagée de Noise (`psk0`) est le condensé du secret ML-KEM et du secret de paire.
    Sans lui, la poignée de main échoue, même avec la bonne clé X25519. La clé X25519 est
    toujours vérifiée ensuite.
-4. Dans `appareils.json`, le secret est écrit masqué par un condensé de la clé privée de
-   l'appareil (au trousseau) : le fichier seul ne donne rien.
+4. Dans `appareils.json`, le secret est écrit masqué par une clé aléatoire, le coffre, gardée
+   au trousseau avec la clé privée et sans lien avec X25519 : retrouver la clé privée d'après
+   la clé publique ne donne pas les secrets. Chaque entrée a son aléa et un sceau ; une entrée
+   altérée ou recopiée est rejetée.
 
 Un appareil lié avant ce secret est à retirer puis à relier. Aucun algorithme n'est écrit ici :
 seulement l'assemblage de primitives normalisées (X25519, ML-KEM, BLAKE2s, ChaCha20-Poly1305).

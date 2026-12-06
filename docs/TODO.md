@@ -256,7 +256,16 @@ Tailscale reste le transport hors de la maison (pas de relais ni de serveur).
   `appareils.json` il est masqué par la clé privée (trousseau). Tests : mauvais secret refusé,
   appareil lié avant refusé avec un message clair
 - [ ] Dans Réglages → Appareils, marquer « à relier » un appareil lié avant le secret de paire
-- [ ] Revue de sécurité indépendante avant publication (`ml-kem` n'a pas d'audit publié)
+- [x] Revue par un agent indépendant (2026-12-06), constats vérifiés et corrigés : code de
+  vérification avec engagement des aléas ; coffre aléatoire au trousseau pour masquer les secrets
+  de paire (aléa et sceau par entrée) ; retrait qui coupe les canaux ouverts ; plafond de
+  connexions non authentifiées ; nom de l'autre appareil nettoyé
+- [ ] Restes de la revue : code d'invitation cherchable hors ligne (40 bits, BLAKE2s nu) →
+  PAKE normalisé (CPace ou SPAKE2) ou secret long dans le QR ; échéance globale de la poignée
+  de main (aujourd'hui 10 s par lecture) ; effacement des secrets en mémoire (`zeroize`) ; clé
+  publique dérivée de la clé privée au lieu de `identite.pub` ; rotation de `journal.txt` ;
+  écoute sur l'adresse Tailscale IPv6 ; tests du prologue seul et d'une mauvaise `psk0`
+- [ ] Audit par un cryptographe avant de présenter la liaison comme sûre (`ml-kem` sans audit publié)
 - [ ] Essai réel avec le Dell (avec 4d)
 
 ## Le maki s'occupe des notifications (demandé par Antsa le 2026-12-06) — src/tri.rs, src/silence.rs

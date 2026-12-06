@@ -455,4 +455,6 @@ pub const T: &[(&str, &str)] = &[
     ("l'autre appareil a une version trop ancienne de L Katta (échange post-quantique absent)", "the other device runs a version of L Katta that is too old (no post-quantum exchange)"),
     ("{} : {}", "{}: {}"),
     ("« {} » a été lié avec une version plus ancienne : retire-le puis relie-le, sur les deux appareils", "“{}” was linked with an older version: remove it then link it again, on both devices"),
+    ("l'autre appareil n'a pas tenu son engagement : appairage refusé", "the other device did not keep its commitment: pairing refused"),
+    ("cet appareil a été retiré", "this device has been removed"),
 ];

@@ -3,11 +3,13 @@
 //! - Identité : paire X25519 propre à l'appareil ; la clé privée vit au trousseau (Secret
 //!   Service), jamais dans un fichier. La clé publique est notée à côté des appareils liés.
 //! - Canal : TCP (adresse Tailscale de préférence, sinon réseau local ; jamais publique), puis
-//!   Noise `XX_25519_ChaChaPoly_BLAKE2s` : authentification mutuelle et secret persistant. Seuls
-//!   les appareils liés (clé publique connue) sont acceptés.
+//!   échange ML-KEM-768 et Noise `XXpsk0_25519_ChaChaPoly_BLAKE2s` (hybride post-quantique) :
+//!   authentification mutuelle et secret persistant. Seuls les appareils liés (clé publique et
+//!   secret de paire connus) sont acceptés.
 //! - Appairage : code à usage unique (8 caractères, 5 minutes) qui donne la clé pré-partagée
-//!   d'un Noise `XXpsk3` ; puis un code de vérification à 6 chiffres, tiré du condensé de la
-//!   poignée de main, doit être confirmé sur LES DEUX appareils. Une tentative ratée consomme
+//!   `psk3` d'un Noise `XXpsk0+psk3` ; puis un code de vérification à 6 chiffres, tiré de la
+//!   poignée de main et de deux aléas engagés avant d'être révélés, doit être confirmé sur LES
+//!   DEUX appareils. Une tentative ratée consomme
 //!   l'invitation (pas d'essais en série).
 
 use std::io::{Read, Write};
@@ -194,6 +196,18 @@ fn cle_de_session(secret: &[u8; 32], k: &Kem) -> [u8; 32] {
     condense(&[b"lkatta-session", &k.secret, secret])
 }
 
+/// Engagement sur un aléa de l'appairage (révélé ensuite).
+fn engagement(alea: &[u8; 32]) -> [u8; 32] {
+    condense(&[b"lkatta-engagement", alea])
+}
+
+/// Nom annoncé par l'autre appareil : court, sans caractère de contrôle (journal, bulle).
+fn nom_propre(n: &str) -> String {
+    let n: String = n.chars().filter(|c| !c.is_control()).take(60).collect();
+    let n = n.trim();
+    if n.is_empty() { "?".into() } else { n.into() }
+}
+
 fn egaux(a: &[u8], b: &[u8]) -> bool {
     a.len() == b.len() && a.iter().zip(b).fold(0u8, |x, (p, q)| x | (p ^ q)) == 0
 }
@@ -225,10 +239,21 @@ pub struct Canal {
     pub distante: Vec<u8>,
     #[allow(dead_code)]
     pub pair: SocketAddr,
+    /// Levé quand l'appareil est retiré : le canal ne lit ni n'écrit plus rien.
+    coupe: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Canal {
+    fn retire(&self) -> Result<(), String> {
+        if self.coupe.load(std::sync::atomic::Ordering::SeqCst) {
+            let _ = self.flux.shutdown(std::net::Shutdown::Both);
+            return Err(t!("cet appareil a été retiré").into());
+        }
+        Ok(())
+    }
+
     pub fn envoyer(&mut self, v: &Value) -> Result<(), String> {
+        self.retire()?;
         let texte = v.to_string();
         // Message découpé si besoin (une trame Noise : 65 535 octets au plus, étiquette comprise).
         let mut buf = vec![0u8; 65535];
@@ -246,6 +271,8 @@ impl Canal {
         let mut buf = vec![0u8; 65535];
         loop {
             let m = lire_trame(&mut self.flux).map_err(err)?;
+            // Retiré pendant l'attente : ce qui vient d'arriver n'est pas lu.
+            self.retire()?;
             let n = self.noise.read_message(&m, &mut buf).map_err(|_| "trame altérée".to_string())?;
             if n == 0 {
                 break;
@@ -289,6 +316,8 @@ struct Invitation {
 pub struct Liaison {
     dossier: PathBuf,
     prive: Vec<u8>,
+    /// Clé aléatoire gardée au trousseau, qui masque les secrets de paire écrits sur le disque.
+    coffre: [u8; 32],
     pub public: Vec<u8>,
     pub nom: String,
     invitation: Mutex<Option<Invitation>>,
@@ -299,10 +328,19 @@ pub struct Liaison {
     /// Copie de clés proposée par un autre appareil, en attente de décision ici.
     offre: Mutex<Option<Offre>>,
     decision_copie: Mutex<Option<Sender<bool>>>,
+    /// Canaux ouverts (clé de l'autre appareil, signal de coupure) : retirer un appareil les ferme.
+    canaux: Mutex<Vec<(Vec<u8>, std::sync::Weak<std::sync::atomic::AtomicBool>)>>,
 }
 
 fn params(p: &str) -> snow::params::NoiseParams {
     p.parse().expect("paramètres Noise")
+}
+
+/// Nouvelle clé de coffre (32 octets au hasard).
+fn nouveau_coffre() -> [u8; 32] {
+    let mut c = [0u8; 32];
+    getrandom::fill(&mut c).expect("aléa du système");
+    c
 }
 
 /// Nouvelle paire de clés X25519.
@@ -313,12 +351,21 @@ pub fn nouvelle_paire() -> (Vec<u8>, Vec<u8>) {
 
 impl Liaison {
     /// Liaison avec une identité et un dossier donnés (essais, et `charger`).
-    pub fn new(dossier: PathBuf, prive: Vec<u8>, public: Vec<u8>, nom: String) -> Arc<Liaison> {
-        Arc::new(Liaison { dossier, prive, public, nom, invitation: Mutex::new(None), etat: Mutex::new(Etat::Rien), decision: Mutex::new(None), ecoute: Mutex::new(vec![]), offre: Mutex::new(None), decision_copie: Mutex::new(None) })
+    pub fn new(dossier: PathBuf, prive: Vec<u8>, public: Vec<u8>, coffre: [u8; 32], nom: String) -> Arc<Liaison> {
+        Arc::new(Liaison { dossier, prive, coffre, public, nom, invitation: Mutex::new(None), etat: Mutex::new(Etat::Rien), decision: Mutex::new(None), ecoute: Mutex::new(vec![]), offre: Mutex::new(None), decision_copie: Mutex::new(None), canaux: Mutex::new(vec![]) })
     }
 
     fn fichier(&self) -> PathBuf {
         self.dossier.join("appareils.json")
+    }
+
+    /// Note un canal ouvert avec cet appareil ; rend son signal de coupure.
+    fn suivre(&self, cle: &[u8]) -> Arc<std::sync::atomic::AtomicBool> {
+        let s = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let mut c = self.canaux.lock().unwrap_or_else(|e| e.into_inner());
+        c.retain(|(_, w)| w.strong_count() > 0);
+        c.push((cle.to_vec(), Arc::downgrade(&s)));
+        s
     }
 
     pub fn appareils(&self) -> Vec<Appareil> {
@@ -333,12 +380,21 @@ impl Liaison {
     pub fn retirer(&self, qui: &str) -> Result<String, String> {
         let mut l = self.appareils();
         let recus: Vec<String> = l.iter().filter(|a| a.nom == qui || a.empreinte() == qui).flat_map(|a| a.recus.clone()).collect();
+        let retires: Vec<Vec<u8>> = l.iter().filter(|a| a.nom == qui || a.empreinte() == qui).filter_map(|a| B64.decode(&a.cle).ok()).collect();
         let n = l.len();
         l.retain(|a| a.nom != qui && a.empreinte() != qui);
         if l.len() == n {
             return Err(t!("aucun appareil lié ne s'appelle « {} »", qui));
         }
         self.sauver(&l)?;
+        // Ses canaux déjà ouverts sont coupés : plus rien n'y est lu ni écrit.
+        for (cle, w) in self.canaux.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            if retires.contains(cle)
+                && let Some(s) = w.upgrade()
+            {
+                s.store(true, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
         self.noter(&format!("retiré : {qui}"));
         let mut m = t!("« {} » est retiré : il ne peut plus se connecter.", qui).to_string();
         if !recus.is_empty() {
@@ -368,24 +424,41 @@ impl Liaison {
 
     /// Masque du secret d'une paire dans `appareils.json` : il dépend de la clé privée (au
     /// trousseau) et de la clé de l'autre appareil.
-    fn masque(&self, cle_b64: &str) -> [u8; 32] {
-        condense(&[b"lkatta-masque", &self.prive, cle_b64.as_bytes()])
+    /// Masque du secret d'une paire dans `appareils.json` : il dépend du coffre (clé aléatoire
+    /// au trousseau, sans lien avec X25519), d'un aléa propre à l'entrée et de l'autre appareil.
+    fn masque(&self, alea: &[u8], cle_b64: &str) -> [u8; 32] {
+        condense(&[b"lkatta-masque", &self.coffre, alea, cle_b64.as_bytes()])
     }
 
+    fn sceau(&self, alea: &[u8], cle_b64: &str, secret: &[u8; 32]) -> [u8; 32] {
+        condense(&[b"lkatta-sceau", &self.coffre, alea, cle_b64.as_bytes(), secret])
+    }
+
+    /// Aléa (16 octets), secret masqué (32), sceau (16) : une entrée altérée ou recopiée d'un
+    /// autre appareil est rejetée.
     fn masquer_secret(&self, cle_b64: &str, secret: &[u8; 32]) -> String {
-        let m = self.masque(cle_b64);
-        B64.encode(secret.iter().zip(m).map(|(a, b)| a ^ b).collect::<Vec<u8>>())
+        let mut alea = [0u8; 16];
+        getrandom::fill(&mut alea).expect("aléa du système");
+        let m = self.masque(&alea, cle_b64);
+        let mut v = alea.to_vec();
+        v.extend(secret.iter().zip(m).map(|(a, b)| a ^ b));
+        v.extend_from_slice(&self.sceau(&alea, cle_b64, secret)[..16]);
+        B64.encode(v)
     }
 
     /// Secret de la paire formée avec cet appareil ; absent s'il a été lié par une version sans ce secret.
     fn secret_de(&self, a: &Appareil) -> Option<[u8; 32]> {
-        let b: [u8; 32] = B64.decode(&a.secret).ok()?.try_into().ok()?;
-        let m = self.masque(&a.cle);
+        let b = B64.decode(&a.secret).ok()?;
+        if b.len() != 64 {
+            return None;
+        }
+        let (alea, reste) = b.split_at(16);
+        let m = self.masque(alea, &a.cle);
         let mut s = [0u8; 32];
         for i in 0..32 {
-            s[i] = b[i] ^ m[i];
+            s[i] = reste[i] ^ m[i];
         }
-        Some(s)
+        egaux(&self.sceau(alea, &a.cle, &s)[..16], &reste[32..]).then_some(s)
     }
 
     fn connu(&self, cle: &[u8]) -> Option<Appareil> {
@@ -491,14 +564,33 @@ impl Liaison {
 
     fn accueillir(self: &Arc<Self>, mut flux: TcpStream, gerer: Arc<dyn Fn(Canal) + Send + Sync>) {
         let Ok(pair) = flux.peer_addr() else { return };
+        // Pas plus de quelques connexions à la fois avant authentification (un inconnu ne peut
+        // pas épuiser la machine en ouvrant des connexions qui traînent).
+        static EN_ATTENTE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+        struct Place;
+        impl Drop for Place {
+            fn drop(&mut self) {
+                EN_ATTENTE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        if EN_ATTENTE.fetch_add(1, std::sync::atomic::Ordering::SeqCst) >= 16 {
+            EN_ATTENTE.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
+            return;
+        }
+        let place = Place;
         let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
+        let _ = flux.set_write_timeout(Some(Duration::from_secs(10)));
         let mut mode = [0u8; 1];
         if flux.read_exact(&mut mode).is_err() {
             return;
         }
         match mode[0] {
             MODE_CANAL => match self.repondre_canal(flux, pair) {
-                Ok(c) => gerer(c),
+                Ok(c) => {
+                    // Authentifié : la place est rendue, le canal peut durer.
+                    drop(place);
+                    gerer(c)
+                }
                 Err(e) => self.noter(&format!("{pair} refusé : {e}")),
             },
             MODE_APPAIRAGE => {
@@ -527,8 +619,10 @@ impl Liaison {
             return Err(format!("clé {} différente de celle de {}", empreinte(&distante), a.nom));
         }
         self.vu(&distante, pair);
+        let _ = flux.set_write_timeout(None);
         let _ = flux.set_read_timeout(None);
-        Ok(Canal { flux, noise: h.into_transport_mode().map_err(err)?, distante, pair })
+        let coupe = self.suivre(&distante);
+        Ok(Canal { flux, noise: h.into_transport_mode().map_err(err)?, distante, pair, coupe })
     }
 
     /// Se connecte à un appareil lié (sa clé doit être celle notée à l'appairage).
@@ -549,7 +643,8 @@ impl Liaison {
         }
         self.vu(&distante, adr);
         let _ = flux.set_read_timeout(None);
-        Ok(Canal { flux, noise: h.into_transport_mode().map_err(err)?, distante, pair: adr })
+        let coupe = self.suivre(&distante);
+        Ok(Canal { flux, noise: h.into_transport_mode().map_err(err)?, distante, pair: adr, coupe })
     }
 
     // --- Appairage -------------------------------------------------------------------------
@@ -599,19 +694,31 @@ impl Liaison {
             return Err(t!("la clé de l'autre appareil ne correspond pas au code QR : appairage refusé").into());
         }
         let empreinte_poignee = h.get_handshake_hash().to_vec();
-        let code = verification(&empreinte_poignee);
-        let mut c = Canal { flux, noise: h.into_transport_mode().map_err(err)?, distante: distante.clone(), pair };
+        let mut c = Canal { flux, noise: h.into_transport_mode().map_err(err)?, distante: distante.clone(), pair, coupe: Default::default() };
         c.delai(Some(CONFIRMATION + Duration::from_secs(10)));
         // Chacun donne son nom et son port d'écoute.
         let port = self.ecoute.lock().unwrap_or_else(|e| e.into_inner()).first().map(|a| a.port()).unwrap_or(PORT);
         // Et la moitié du secret de paire, tirée au hasard (le canal est déjà chiffré, hybride).
         let mut alea = [0u8; 32];
         getrandom::fill(&mut alea).map_err(err)?;
-        c.envoyer(&json!({"nom": self.nom, "port": port, "version": env!("CARGO_PKG_VERSION"), "alea": B64.encode(alea)}))?;
+        // Chacun s'engage d'abord sur son aléa (son condensé), et ne le révèle qu'après avoir reçu
+        // l'engagement de l'autre : le code de vérification en dépend, donc personne ne peut
+        // l'orienter en essayant des clés jusqu'à tomber sur le même code des deux côtés.
+        let trente_deux = |v: &Value, champ: &str| -> Result<[u8; 32], String> {
+            v[champ].as_str().and_then(|x| B64.decode(x).ok()).and_then(|x| x.try_into().ok()).ok_or_else(|| t!("l'autre appareil a une version trop ancienne de L Katta (échange post-quantique absent)").to_string())
+        };
+        c.envoyer(&json!({"nom": self.nom, "port": port, "version": env!("CARGO_PKG_VERSION"), "engagement": B64.encode(engagement(&alea))}))?;
         let lui = c.recevoir()?;
-        let son_alea: [u8; 32] = lui["alea"].as_str().and_then(|x| B64.decode(x).ok()).and_then(|x| x.try_into().ok()).ok_or_else(|| t!("l'autre appareil a une version trop ancienne de L Katta (échange post-quantique absent)").to_string())?;
-        let secret = if initiateur { secret_de_paire(&alea, &son_alea, &empreinte_poignee) } else { secret_de_paire(&son_alea, &alea, &empreinte_poignee) };
-        let nom = lui["nom"].as_str().unwrap_or("?").chars().take(60).collect::<String>();
+        let son_engagement = trente_deux(&lui, "engagement")?;
+        c.envoyer(&json!({"alea": B64.encode(alea)}))?;
+        let son_alea = trente_deux(&c.recevoir()?, "alea")?;
+        if !egaux(&engagement(&son_alea), &son_engagement) || egaux(&son_alea, &alea) {
+            return Err(t!("l'autre appareil n'a pas tenu son engagement : appairage refusé").into());
+        }
+        let (a_i, a_r) = if initiateur { (&alea, &son_alea) } else { (&son_alea, &alea) };
+        let secret = secret_de_paire(a_i, a_r, &empreinte_poignee);
+        let code = verification(&condense(&[b"lkatta-verification", &empreinte_poignee, a_i, a_r]));
+        let nom = nom_propre(lui["nom"].as_str().unwrap_or("?"));
         let son_port = lui["port"].as_u64().and_then(|p| u16::try_from(p).ok()).unwrap_or(PORT);
         // Comparer à l'œil, puis confirmer ici ; l'autre fait de même.
         let (tx, rx): (Sender<bool>, Receiver<bool>) = channel();
@@ -716,20 +823,35 @@ pub fn nom_machine() -> String {
 }
 
 /// Identité de cet appareil : lue au trousseau, créée à la première liaison.
-fn identite() -> Result<(Vec<u8>, Vec<u8>), String> {
+/// Au trousseau : « clé privée:coffre » (base64). Le coffre est une clé aléatoire sans lien avec
+/// X25519 : retrouver la clé privée d'après la clé publique ne donne pas les secrets de paire.
+fn identite() -> Result<(Vec<u8>, Vec<u8>, [u8; 32]), String> {
     let a = attrs_identite();
     let a: Vec<&str> = a.iter().map(String::as_str).collect();
     let pubf = dossier().join("identite.pub");
-    if let Some(p) = crate::cles::lookup(&a)
-        && let Ok(prive) = B64.decode(p.trim())
-        && let Some(public) = std::fs::read_to_string(&pubf).ok().and_then(|s| B64.decode(s.trim()).ok())
-    {
-        return Ok((prive, public));
+    let ranger = |prive: &[u8], coffre: &[u8; 32]| crate::cles::store(t!("L Katta : identité de cet appareil (liaison)"), &a, &format!("{}:{}", B64.encode(prive), B64.encode(coffre))).map_err(|e| t!("la liaison a besoin du trousseau du bureau : {}", e));
+    if let Some(p) = crate::cles::lookup(&a) {
+        let (p, c) = p.trim().split_once(':').unwrap_or((p.trim(), ""));
+        if let Ok(prive) = B64.decode(p)
+            && let Some(public) = std::fs::read_to_string(&pubf).ok().and_then(|s| B64.decode(s.trim()).ok())
+        {
+            let coffre = match B64.decode(c).ok().and_then(|c| <[u8; 32]>::try_from(c).ok()) {
+                Some(c) => c,
+                // Identité créée avant le coffre : on l'ajoute, la clé privée ne change pas.
+                None => {
+                    let c = nouveau_coffre();
+                    ranger(&prive, &c)?;
+                    c
+                }
+            };
+            return Ok((prive, public, coffre));
+        }
     }
     let (prive, public) = nouvelle_paire();
-    crate::cles::store(t!("L Katta : identité de cet appareil (liaison)"), &a, &B64.encode(&prive)).map_err(|e| t!("la liaison a besoin du trousseau du bureau : {}", e))?;
+    let coffre = nouveau_coffre();
+    ranger(&prive, &coffre)?;
     paths::write_private(&pubf, B64.encode(&public).as_bytes()).map_err(err)?;
-    Ok((prive, public))
+    Ok((prive, public, coffre))
 }
 
 /// Efface l'identité (avant de tout délier, ou à la désinstallation).
@@ -746,8 +868,8 @@ pub fn locale() -> Result<Arc<Liaison>, String> {
     if let Some(l) = LIAISON.get() {
         return Ok(l.clone());
     }
-    let (prive, public) = identite()?;
-    let l = Liaison::new(dossier(), prive, public, nom_machine());
+    let (prive, public, coffre) = identite()?;
+    let l = Liaison::new(dossier(), prive, public, coffre, nom_machine());
     Ok(LIAISON.get_or_init(|| l).clone())
 }
 
@@ -759,7 +881,7 @@ pub fn deja() -> Option<Arc<Liaison>> {
 /// Aperçu (`lkatta apercu-appareils`) : une identité jetable, jamais au trousseau.
 pub fn pour_apercu() -> Arc<Liaison> {
     let (p, q) = nouvelle_paire();
-    LIAISON.get_or_init(|| Liaison::new(dossier(), p, q, nom_machine())).clone()
+    LIAISON.get_or_init(|| Liaison::new(dossier(), p, q, nouveau_coffre(), nom_machine())).clone()
 }
 
 impl Liaison {
@@ -872,6 +994,11 @@ pub fn gerer(c: Canal) {
 /// Réponses d'une liaison donnée (le maki : `gerer` ; les essais : leur propre liaison).
 pub fn repondre(l: &Liaison, mut c: Canal) {
     while let Ok(m) = c.recevoir() {
+        // Retiré pendant que le canal était ouvert : plus rien ne passe.
+        if l.connu(&c.distante).is_none() {
+            l.noter(&format!("{} : canal fermé, appareil retiré", c.pair));
+            break;
+        }
         let r = match m["type"].as_str() {
             Some("ping") => json!({"type": "pong", "nom": l.nom, "version": env!("CARGO_PKG_VERSION")}),
             Some("copie?") => {
@@ -1968,7 +2095,7 @@ fn recopier(c: &mut Canal, d: &std::path::Path, id: &str, mut r: Value) {
 #[cfg(test)]
 pub(crate) fn essai_paire(dossier: &std::path::Path, nom: &str) -> Arc<Liaison> {
     let (p, q) = nouvelle_paire();
-    Liaison::new(dossier.to_path_buf(), p, q, nom.into())
+    Liaison::new(dossier.to_path_buf(), p, q, nouveau_coffre(), nom.into())
 }
 
 #[cfg(test)]
@@ -2060,8 +2187,20 @@ mod tests {
         crate::lang::regler("fr");
         faux.secret.clear();
         assert!(b.connecter(&faux).err().is_some_and(|e| e.contains("relie-le")));
-        // Retiré : refusé aussitôt.
+        // Retiré : refusé aussitôt, même sur un canal déjà ouvert.
+        let mut ouvert = b.connecter(&vers_a).unwrap();
+        ouvert.envoyer(&json!({"type": "ping"})).unwrap();
+        assert!(ouvert.recevoir().is_ok());
         a.retirer("tablette-b").unwrap();
+        assert!(ouvert.envoyer(&json!({"type": "ping"})).is_err() || ouvert.recevoir().is_err(), "le canal ouvert se ferme au retrait");
+        // Une entrée altérée ou recopiée d'un autre appareil est rejetée (sceau).
+        let mut abime = vers_a.clone();
+        let mut octets = B64.decode(&abime.secret).unwrap();
+        octets[20] ^= 1;
+        abime.secret = B64.encode(octets);
+        assert!(b.secret_de(&abime).is_none());
+        assert_ne!(b.masquer_secret(&vers_a.cle, &[1u8; 32]), b.masquer_secret(&vers_a.cle, &[1u8; 32]), "un aléa par entrée");
+        assert_eq!(nom_propre("pc\n\u{1b}[31m-a  "), "pc[31m-a");
         let mut ch = b.connecter(&vers_a);
         let refuse = match &mut ch {
             Err(_) => true,

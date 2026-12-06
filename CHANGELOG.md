@@ -12,6 +12,9 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   L'identité aussi résiste : à l'appairage, les deux appareils créent un secret qui n'appartient
   qu'à eux, mêlé ensuite à chaque connexion. Imiter la clé d'un appareil ne suffit plus pour se
   faire passer pour lui. Les appareils liés avant cette version sont à retirer puis à relier.
+  Après une revue de sécurité : le code de vérification ne peut plus être orienté par un
+  intermédiaire, les secrets de paire sont masqués par une clé aléatoire du trousseau, et retirer
+  un appareil coupe aussi ses connexions déjà ouvertes.
 
 - **Le maki s'occupe des notifications de l'ordinateur** (Réglages → onglet du maki →
   « Notifications de l'ordinateur », coupé par défaut) : les popups du bureau sont coupés et c'est

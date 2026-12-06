@@ -185,14 +185,20 @@ le modèle :
   données) ; seule la clé publique est écrite à côté (`liaison/identite.pub`).
 - Échange hybride post-quantique (docs/LIAISON.md) : ML-KEM-768 mêlé à Noise en `psk0`, lié par le
   prologue, sans repli. Identité : secret par paire d'appareils créé à l'appairage, mêlé à `psk0`, masqué
-  dans `appareils.json` par la clé privée du trousseau. Limites : crate `ml-kem` sans audit
-  publié ; assemblage sans revue indépendante ; qui a la clé privée et le fichier a tout.
+  dans `appareils.json` par une clé aléatoire du trousseau (le coffre), avec un aléa et un sceau
+  par entrée. Revue interne du 2026-12-06 (agent indépendant) : trois constats corrigés (code de
+  vérification orientable, masque dérivé de la clé privée, canal resté ouvert après un retrait).
+  Limites : crate `ml-kem` sans audit publié ; pas d'audit par un cryptographe ; le code
+  d'invitation (40 bits) peut être cherché hors ligne par un faux répondeur très équipé, le code
+  de vérification restant alors la protection ; secrets non effacés de la mémoire.
 - Canal Noise `XXpsk0_25519_ChaChaPoly_BLAKE2s` : authentification mutuelle, secret persistant. Seuls les
   appareils de `liaison/appareils.json` passent ; un inconnu est refusé et noté dans `liaison/journal.txt`
-  (heure, adresse, empreinte ; jamais de clé).
+  (heure, adresse ; jamais de clé). Retirer un appareil coupe aussi ses canaux déjà ouverts. Seize
+  connexions au plus attendent en même temps d'être authentifiées.
 - Appairage `XXpsk0+psk3` : code à usage unique (40 bits, 5 minutes), consommé par toute tentative, même
-  ratée ; code de vérification à 6 chiffres tiré du condensé de la poignée de main, confirmé des deux
-  côtés (un intermédiaire donnerait deux codes différents). Le code QR porte aussi l'empreinte de la
+  ratée ; code de vérification à 6 chiffres tiré de la poignée de main et de deux aléas engagés avant
+  d'être révélés, confirmé des deux côtés (un intermédiaire, même avec le code d'invitation, donne
+  deux codes différents sauf une chance sur un million). Le code QR porte aussi l'empreinte de la
   clé de l'appareil qui invite.
 - Écoute : adresses Tailscale (100.64/10), sinon l'adresse privée du réseau local ; jamais publique.
   Démarrée seulement quand un appareil est lié ou qu'une invitation est ouverte.
