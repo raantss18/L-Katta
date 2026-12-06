@@ -26,9 +26,12 @@ use serde_json::{Value, json};
 use crate::paths;
 
 pub const PORT: u16 = 47830;
-const NOISE: &str = "Noise_XX_25519_ChaChaPoly_BLAKE2s";
-const NOISE_APPAIRAGE: &str = "Noise_XXpsk3_25519_ChaChaPoly_BLAKE2s";
-const PROLOGUE: &[u8] = b"lkatta-liaison-v1";
+// Échange hybride : X25519 (Noise XX) et ML-KEM-768 (FIPS 203). Le secret de ML-KEM entre dans
+// Noise comme clé pré-partagée dès le premier message (psk0) : pour lire un échange enregistré,
+// il faut casser les deux.
+const NOISE: &str = "Noise_XXpsk0_25519_ChaChaPoly_BLAKE2s";
+const NOISE_APPAIRAGE: &str = "Noise_XXpsk0+psk3_25519_ChaChaPoly_BLAKE2s";
+const PROLOGUE: &[u8] = b"lkatta-liaison-v2";
 const MODE_CANAL: u8 = b'C';
 const MODE_APPAIRAGE: u8 = b'P';
 /// Durée de validité d'une invitation.
@@ -104,6 +107,58 @@ fn lire_trame(s: &mut TcpStream) -> std::io::Result<Vec<u8>> {
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
+}
+
+// --- Échange post-quantique ------------------------------------------------------------------
+
+/// Tailles fixées par FIPS 203 pour ML-KEM-768.
+const TAILLE_CLE_KEM: usize = 1184;
+const TAILLE_CHIFFRE_KEM: usize = 1088;
+
+/// Secret partagé par ML-KEM et prologue Noise qui lie toute la poignée de main à cet échange
+/// (une clé ou un chiffré changés en route font échouer la poignée de main).
+struct Kem {
+    secret: [u8; 32],
+    prologue: Vec<u8>,
+}
+
+fn lier_kem(secret: &[u8], cle: &[u8], chiffre: &[u8]) -> Result<Kem, String> {
+    use blake2::Digest;
+    let mut h = blake2::Blake2s256::new();
+    h.update(cle);
+    h.update(chiffre);
+    let mut prologue = PROLOGUE.to_vec();
+    prologue.extend_from_slice(&h.finalize());
+    Ok(Kem { secret: secret.try_into().map_err(|_| "secret ML-KEM de taille inattendue")?, prologue })
+}
+
+/// Côté qui appelle : envoie une clé d'encapsulation neuve (jetée après usage), reçoit le chiffré.
+fn kem_initiateur(s: &mut TcpStream) -> Result<Kem, String> {
+    use ml_kem::kem::{Decapsulate, KeyExport, Kem as _};
+    let (dk, ek) = ml_kem::MlKem768::generate_keypair();
+    let cle = ek.to_bytes();
+    ecrire_trame(s, cle.as_slice()).map_err(err)?;
+    let chiffre = lire_trame(s).map_err(err)?;
+    if chiffre.len() != TAILLE_CHIFFRE_KEM {
+        return Err(t!("l'autre appareil a une version trop ancienne de L Katta (échange post-quantique absent)").into());
+    }
+    let ct = ml_kem::ml_kem_768::Ciphertext::try_from(chiffre.as_slice()).map_err(|_| "chiffré ML-KEM illisible")?;
+    let secret = dk.decapsulate(&ct);
+    lier_kem(secret.as_slice(), cle.as_slice(), &chiffre)
+}
+
+/// Côté qui répond : reçoit la clé, renvoie le chiffré.
+fn kem_repondeur(s: &mut TcpStream) -> Result<Kem, String> {
+    use ml_kem::kem::{Encapsulate, Key};
+    type Cle = ml_kem::ml_kem_768::EncapsulationKey;
+    let cle = lire_trame(s).map_err(err)?;
+    if cle.len() != TAILLE_CLE_KEM {
+        return Err("version trop ancienne : échange post-quantique absent".into());
+    }
+    let ek = Cle::new(&Key::<Cle>::try_from(cle.as_slice()).map_err(|_| "clé ML-KEM illisible")?).map_err(|_| "clé ML-KEM refusée")?;
+    let (ct, secret) = ek.encapsulate();
+    ecrire_trame(s, ct.as_slice()).map_err(err)?;
+    lier_kem(secret.as_slice(), &cle, ct.as_slice())
 }
 
 /// Poignée de main Noise (trois messages XX), des deux côtés.
@@ -403,7 +458,8 @@ impl Liaison {
     }
 
     fn repondre_canal(&self, mut flux: TcpStream, pair: SocketAddr) -> Result<Canal, String> {
-        let h = snow::Builder::new(params(NOISE)).local_private_key(&self.prive).map_err(err)?.prologue(PROLOGUE).map_err(err)?.build_responder().map_err(err)?;
+        let k = kem_repondeur(&mut flux)?;
+        let h = snow::Builder::new(params(NOISE)).local_private_key(&self.prive).map_err(err)?.prologue(&k.prologue).map_err(err)?.psk(0, &k.secret).map_err(err)?.build_responder().map_err(err)?;
         let (h, distante) = poignee(&mut flux, h, false)?;
         if self.connu(&distante).is_none() {
             return Err(format!("clé inconnue {}", empreinte(&distante)));
@@ -420,7 +476,8 @@ impl Liaison {
         let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
         flux.write_all(&[MODE_CANAL]).map_err(err)?;
         let attendue = B64.decode(&a.cle).map_err(err)?;
-        let h = snow::Builder::new(params(NOISE)).local_private_key(&self.prive).map_err(err)?.prologue(PROLOGUE).map_err(err)?.build_initiator().map_err(err)?;
+        let k = kem_initiateur(&mut flux).map_err(|e| t!("{} : {}", a.nom, e))?;
+        let h = snow::Builder::new(params(NOISE)).local_private_key(&self.prive).map_err(err)?.prologue(&k.prologue).map_err(err)?.psk(0, &k.secret).map_err(err)?.build_initiator().map_err(err)?;
         let (h, distante) = poignee(&mut flux, h, true).map_err(|e| t!("{} refuse la connexion (retiré de ses appareils liés ?) : {}", a.nom, e))?;
         if distante != attendue {
             self.noter(&format!("{adr} : clé différente de celle de {}", a.nom));
@@ -468,7 +525,8 @@ impl Liaison {
 
     /// Poignée de main avec la clé pré-partagée, code de vérification, accord des deux côtés.
     fn appairer(&self, mut flux: TcpStream, pair: SocketAddr, psk: &[u8; 32], initiateur: bool, empreinte_attendue: Option<&str>, adresse_connue: Option<SocketAddr>) -> Result<String, String> {
-        let b = snow::Builder::new(params(NOISE_APPAIRAGE)).local_private_key(&self.prive).map_err(err)?.prologue(PROLOGUE).map_err(err)?.psk(3, psk).map_err(err)?;
+        let k = if initiateur { kem_initiateur(&mut flux) } else { kem_repondeur(&mut flux) }?;
+        let b = snow::Builder::new(params(NOISE_APPAIRAGE)).local_private_key(&self.prive).map_err(err)?.prologue(&k.prologue).map_err(err)?.psk(0, &k.secret).map_err(err)?.psk(3, psk).map_err(err)?;
         let h = if initiateur { b.build_initiator() } else { b.build_responder() }.map_err(err)?;
         let (h, distante) = poignee(&mut flux, h, initiateur)?;
         if let Some(k) = empreinte_attendue
@@ -2339,6 +2397,64 @@ mod tests {
         let m = b.retirer(&vers_a.nom).unwrap();
         assert!(m.contains("Groq"));
         let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Deux bouts d'une connexion locale.
+    fn tuyau() -> (TcpStream, TcpStream) {
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let a = TcpStream::connect(l.local_addr().unwrap()).unwrap();
+        (a, l.accept().unwrap().0)
+    }
+
+    #[test]
+    fn echange_post_quantique_lie_a_la_poignee() {
+        let (mut a, mut b) = tuyau();
+        let t = std::thread::spawn(move || kem_repondeur(&mut b).unwrap());
+        let ka = kem_initiateur(&mut a).unwrap();
+        let kb = t.join().unwrap();
+        assert_eq!(ka.secret, kb.secret);
+        assert_eq!(ka.prologue, kb.prologue);
+        assert!(ka.prologue.starts_with(PROLOGUE) && ka.prologue.len() == PROLOGUE.len() + 32);
+        assert_ne!(ka.secret, [0u8; 32]);
+        // Chaque connexion a son secret : la clé ML-KEM ne sert qu'une fois.
+        let (mut a, mut b) = tuyau();
+        let t = std::thread::spawn(move || kem_repondeur(&mut b).unwrap());
+        let k2 = kem_initiateur(&mut a).unwrap();
+        t.join().unwrap();
+        assert_ne!(k2.secret, ka.secret);
+    }
+
+    #[test]
+    fn chiffre_modifie_en_route_fait_echouer_la_poignee() {
+        use ml_kem::kem::{Decapsulate, Encapsulate, KeyExport, Kem as _};
+        let (dk, ek) = ml_kem::MlKem768::generate_keypair();
+        let (ct, secret) = ek.encapsulate();
+        let mut faux = ct.to_vec();
+        faux[7] ^= 1;
+        let recu = dk.decapsulate(&ml_kem::ml_kem_768::Ciphertext::try_from(faux.as_slice()).unwrap());
+        // ML-KEM rend alors un autre secret, sans erreur : c'est Noise qui refuse.
+        assert_ne!(recu.as_slice(), secret.as_slice());
+        let cle = ek.to_bytes();
+        let (ka, kb) = (lier_kem(secret.as_slice(), cle.as_slice(), ct.as_slice()).unwrap(), lier_kem(recu.as_slice(), cle.as_slice(), &faux).unwrap());
+        let (pa, pb) = (nouvelle_paire(), nouvelle_paire());
+        let mut i = snow::Builder::new(params(NOISE)).local_private_key(&pa.0).unwrap().prologue(&ka.prologue).unwrap().psk(0, &ka.secret).unwrap().build_initiator().unwrap();
+        let mut r = snow::Builder::new(params(NOISE)).local_private_key(&pb.0).unwrap().prologue(&kb.prologue).unwrap().psk(0, &kb.secret).unwrap().build_responder().unwrap();
+        let (mut m, mut x) = (vec![0u8; 65535], vec![0u8; 65535]);
+        let n = i.write_message(&[], &mut m).unwrap();
+        // Dès le premier message (psk0), ou au plus tard au deuxième : jamais de canal ouvert.
+        let ok = r.read_message(&m[..n], &mut x).is_ok() && {
+            let n = r.write_message(&[], &mut m).unwrap();
+            i.read_message(&m[..n], &mut x).is_ok()
+        };
+        assert!(!ok);
+    }
+
+    #[test]
+    fn ancienne_version_refusee_sans_canal() {
+        // Un appareil d'avant l'échange post-quantique envoie tout de suite son message Noise (32 octets).
+        let (mut a, mut b) = tuyau();
+        ecrire_trame(&mut a, &[7u8; 32]).unwrap();
+        assert!(kem_repondeur(&mut b).is_err());
     }
 
     #[test]

@@ -452,4 +452,6 @@ pub const T: &[(&str, &str)] = &[
     ("Le périphérique n'a pas pu être ouvert : vérifie le câble, puis je peux regarder ce que dit le système.", "The device couldn't be opened: check the cable, then I can look at what the system says."),
     ("La connexion est tombée : je peux vérifier le réseau et tenter de le relancer.", "The connection dropped: I can check the network and try to bring it back."),
     ("Un programme a planté : je peux lire le journal du système pour trouver la cause.", "A program crashed: I can read the system log to find the cause."),
+    ("l'autre appareil a une version trop ancienne de L Katta (échange post-quantique absent)", "the other device runs a version of L Katta that is too old (no post-quantum exchange)"),
+    ("{} : {}", "{}: {}"),
 ];

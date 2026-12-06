@@ -4,6 +4,12 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Prochaine version (pas encore publiée)
 
+- **Liaison résistante aux ordinateurs quantiques** : l'échange de clés entre appareils liés est
+  maintenant hybride, X25519 et ML-KEM-768 (la norme FIPS 203 du NIST). Un échange enregistré
+  aujourd'hui ne pourra pas être déchiffré plus tard, même par un ordinateur quantique : il
+  faudrait casser les deux à la fois. Une clé ML-KEM neuve à chaque connexion, liée à la poignée
+  de main Noise ; un appareil resté à une version sans cet échange est refusé, sans repli.
+
 - **Le maki s'occupe des notifications de l'ordinateur** (Réglages → onglet du maki →
   « Notifications de l'ordinateur », coupé par défaut) : les popups du bureau sont coupés et c'est
   lui qui parle. Un rendez-vous, un mail ou une panne sont dits tout de suite ; pour une panne

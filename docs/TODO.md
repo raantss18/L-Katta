@@ -243,6 +243,19 @@ notifications en direct, outils à distance ; app Android légère (Rust egui).
   lancée depuis l'autre ordinateur et suivie ici
 - [ ] 5. App Android légère (cœur `lkatta-core` d'abord, docs/ANDROID.md)
 
+## Liaison post-quantique (demandé par Antsa le 2026-12-06)
+Choix d'Antsa : hybride X25519 + ML-KEM ; les appareils déjà liés peuvent être reliés à nouveau ;
+Tailscale reste le transport hors de la maison (pas de relais ni de serveur).
+- [x] Échange ML-KEM-768 (FIPS 203, crate `ml-kem`, Rust pur) avant la poignée de main, secret
+  mêlé à Noise en `psk0`, clé et chiffré liés par le prologue ; appairage `XXpsk0+psk3`
+- [x] Pas de repli vers l'ancien échange (prologue v2) ; tests : secret commun, chiffré modifié
+  refusé, ancienne version refusée
+- [ ] Authentification post-quantique : aujourd'hui l'identité d'un appareil reste une clé
+  X25519 (un attaquant quantique actif, le jour venu, pourrait se faire passer pour lui). Piste :
+  un secret par paire d'appareils, gardé au trousseau à l'appairage et mêlé à chaque connexion
+- [ ] Revue de sécurité indépendante avant publication (`ml-kem` n'a pas d'audit publié)
+- [ ] Essai réel avec le Dell (avec 4d)
+
 ## Le maki s'occupe des notifications (demandé par Antsa le 2026-12-06) — src/tri.rs, src/silence.rs
 - [x] Capture par zbus (urgence, identifiant de l'application, applications GNOME), repli `dbus-monitor`
 - [x] Popups du bureau coupés puis rendus : Plasma (inhibition tenue par la connexion), GNOME,

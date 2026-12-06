@@ -183,10 +183,13 @@ le modèle :
 
 - Identité X25519 propre à chaque appareil, clé privée au trousseau (attributs propres au dossier de
   données) ; seule la clé publique est écrite à côté (`liaison/identite.pub`).
-- Canal Noise `XX_25519_ChaChaPoly_BLAKE2s` : authentification mutuelle, secret persistant. Seuls les
+- Échange hybride post-quantique (docs/LIAISON.md) : ML-KEM-768 mêlé à Noise en `psk0`, lié par le
+  prologue, sans repli. Limites : identité des appareils encore en X25519 seul ; crate `ml-kem`
+  sans audit publié.
+- Canal Noise `XXpsk0_25519_ChaChaPoly_BLAKE2s` : authentification mutuelle, secret persistant. Seuls les
   appareils de `liaison/appareils.json` passent ; un inconnu est refusé et noté dans `liaison/journal.txt`
   (heure, adresse, empreinte ; jamais de clé).
-- Appairage `XXpsk3` : code à usage unique (40 bits, 5 minutes), consommé par toute tentative, même
+- Appairage `XXpsk0+psk3` : code à usage unique (40 bits, 5 minutes), consommé par toute tentative, même
   ratée ; code de vérification à 6 chiffres tiré du condensé de la poignée de main, confirmé des deux
   côtés (un intermédiaire donnerait deux codes différents). Le code QR porte aussi l'empreinte de la
   clé de l'appareil qui invite.

@@ -151,3 +151,6 @@
   service de notification, `choisir`). Tant que `silence::actif()`, `bureau::ne_pas_deranger` ne
   doit pas prendre notre coupure pour celle de la personne. Essais réels (popups coupés deux
   secondes) : `XDG_DATA_HOME=<scratch> cargo test silence_reel -- --ignored` et `ecoute_reelle`.
+- Liaison post-quantique : `kem_initiateur` / `kem_repondeur` (ML-KEM-768, crate `ml-kem`) avant
+  chaque poignée de main, secret en `psk0`, prologue v2 + condensé. Jamais de repli vers un échange
+  sans ML-KEM, jamais d'algorithme maison : seulement des primitives normalisées.

@@ -18,7 +18,7 @@ Choix d'Antsa :
 1. **Rien sans appairage.** Un appareil n'accepte que les appareils appairés, reconnus par leur
    clé publique. L'adresse (IP Tailscale ou locale) ne vaut pas preuve.
 2. **Double chiffrement.** Tailscale (WireGuard) chiffre déjà ; L Katta ajoute un canal **Noise**
-   (`Noise_XX_25519_ChaChaPoly_BLAKE2s`, crate `snow`) avec authentification mutuelle et secret
+   (`Noise_XXpsk0_25519_ChaChaPoly_BLAKE2s`, crate `snow`, hybride post-quantique : voir plus bas) avec authentification mutuelle et secret
    persistant (*forward secrecy*). Un réseau Tailscale compromis ou un réseau local sans Tailscale
    ne voit rien.
 3. **Clés privées au trousseau.** L'identité de chaque appareil (paire X25519 pour Noise, Ed25519
@@ -47,6 +47,26 @@ Choix d'Antsa :
    par l'appairage. Journal des connexions consultable.
 9. **Traces.** Ce qui passe (notifications, échanges) suit les mêmes règles que le journal local :
    secrets masqués (`souvenirs::masquer`), rien d'autre gardé.
+
+## Échange hybride post-quantique
+
+Menace visée : quelqu'un enregistre aujourd'hui ce qui passe sur le réseau et le déchiffre le jour
+où un ordinateur quantique casse X25519. Réponse : l'échange de clés combine X25519 et
+**ML-KEM-768** (FIPS 203, crate `ml-kem`, Rust pur) ; il faut casser les deux.
+
+1. Après l'octet de mode, celui qui appelle envoie une clé d'encapsulation ML-KEM neuve
+   (1184 octets, jetée après la connexion) ; l'autre répond par le chiffré (1088 octets).
+2. Le secret de 32 octets entre dans Noise comme clé pré-partagée dès le premier message
+   (`psk0`) : canal `XXpsk0`, appairage `XXpsk0+psk3` (le code d'invitation reste en `psk3`).
+3. Le prologue Noise est `lkatta-liaison-v2` suivi du condensé BLAKE2s de la clé et du chiffré :
+   toute modification en route fait échouer la poignée de main, avant tout message.
+4. Pas de repli : un appareil qui n'envoie pas cet échange est refusé.
+
+Le chiffrement des messages (ChaCha20-Poly1305, clé de 256 bits) résiste déjà. Ce qui ne l'est
+pas encore : l'**identité** des appareils reste une clé X25519. Un attaquant qui aurait un
+ordinateur quantique *au moment de la connexion* pourrait se faire passer pour un appareil lié ;
+il ne peut rien contre les échanges passés. Aucun algorithme n'est écrit ici : seulement
+l'assemblage de deux échanges normalisés.
 
 ## Ce qui passe sur le canal
 
