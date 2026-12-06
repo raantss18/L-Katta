@@ -720,6 +720,8 @@ pub struct ChatLayout {
     /// Bouton de l'historique des fils, et ligne du fil ouvert (un clic ouvre l'historique).
     pub histo_btn: R,
     pub fil: R,
+    /// Pastille « → appareil » : un clic ramène les questions au maki d'ici.
+    pub distant: Option<R>,
     /// Bouton « Arrêter » pendant qu'il travaille.
     pub stop: Option<R>,
     /// Trombone de la saisie (joindre des fichiers), et pastilles des fichiers joints (× retire).
@@ -1193,6 +1195,17 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
             g.draw(pm, fz, fx, fy, &projet, th().acc);
             fx += g.width(fz, &projet) + 8.0 * s;
         }
+        // Questions envoyées au maki d'un appareil lié : pastille (un clic revient ici).
+        if let Some(nom) = &chat.distant {
+            let lab = format!("→ {nom}  ×");
+            let g = police(text, St::Gras);
+            let lw = g.width(fz, &lab);
+            let r = (fx - 2.0 * s, fy - 3.0 * s, lw + 14.0 * s, text.line_height(fz) + 6.0 * s);
+            rrect(pm, r, r.3 / 2.0, &paint(th().acc), None);
+            g.draw(pm, fz, fx + 5.0 * s, fy, &lab, th().acc_text);
+            lay.distant = Some(r);
+            fx += r.2 + 8.0 * s;
+        }
         let titre = if chat.fil.titre.trim().is_empty() {
             if chat.entries.iter().any(|e| matches!(e, crate::chat::Entry::User(_))) { t!("Fil en cours").to_string() } else { t!("Nouveau fil").to_string() }
         } else {
@@ -1363,6 +1376,8 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
             t!("Tape pour chercher un fil · Entrée : ouvrir · Échap : fermer")
         } else if !chat.pieces.is_empty() {
             t!("Que veux-tu que j'en fasse ?")
+        } else if let Some(nom) = &chat.distant {
+            &*t!("Écris au maki de « {} »…", nom)
         } else if focused {
             t!("Écris ici… (Entrée : envoyer, Échap : fermer)")
         } else {
@@ -2279,9 +2294,12 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
         ui.note(t!("Aucun pour l'instant."));
     }
     for a in &appareils {
-        let vu = chrono::DateTime::parse_from_rfc3339(&a.vu).map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string()).unwrap_or_default();
-        ui.note(&t!("{} · vu le {} · {}", a.nom, vu, a.adresse));
-        ui.buttons(&[(t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Copier mes clés"), Act::CopierOuvrir(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
+        let vu = chrono::DateTime::parse_from_rfc3339(&a.vu).map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string());
+        match vu {
+            Ok(vu) => ui.note(&t!("{} · vu le {} · {}", a.nom, vu, a.adresse)),
+            Err(_) => ui.note(&t!("{} · pas encore joint · {}", a.nom, a.adresse)),
+        }
+        ui.buttons(&[(t!("Lui parler"), Act::ParlerA(a.nom.clone()), true), (t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Copier mes clés"), Act::CopierOuvrir(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
         if let Some((cible, v)) = &chat.copie
             && cible == &a.nom
         {
@@ -2306,6 +2324,9 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
             ui.toggle(t!("Système : mise à jour finie, santé, sauvegarde"), c.systeme, Act::Bascule("liaison.systeme"));
         }
         ui.note(t!("Elles passent par le canal chiffré, en direct. Un appareil éteint les retrouve à son retour pendant une heure. Un mail ou un rendez-vous que cet appareil suit déjà n'est pas montré deux fois."));
+        ui.section(t!("Questions des appareils liés"));
+        ui.toggle(t!("Le maki d'ici leur répond"), c.demandes, Act::Bascule("liaison.demandes"));
+        ui.note(t!("Avec ses modèles et ses fichiers, sans le clavier, l'écran, le presse-papiers ni le terminal d'ici. Chaque action est demandée sur l'appareil qui pose la question ; une bulle le signale ici."));
     }
 }
 
@@ -2567,8 +2588,20 @@ fn draw_panel(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
         ty += 4.0 * s;
     }
     // Onglets : des mots, l'actif souligné à l'encre verte (comme un signet).
-    for (i, name) in onglets.iter().map(|n| crate::lang::trd(n)).enumerate() {
-        let sz = 12.5 * s;
+    // Tout sur une ligne si possible : on resserre l'écart, puis la taille (jamais sous 10,5).
+    let noms: Vec<&str> = onglets.iter().map(|n| crate::lang::trd(n)).collect();
+    let largeur = |sz: f32, gap: f32| noms.iter().map(|n| text.width(sz, n)).sum::<f32>() + gap * noms.len().saturating_sub(1) as f32;
+    let mut sz = 12.5 * s;
+    let mut gap = 11.0 * s;
+    if largeur(sz, gap) > w {
+        gap = 7.0 * s;
+        let brut = largeur(sz, 0.0);
+        let place = w - 2.0 * s - gap * noms.len().saturating_sub(1) as f32;
+        if brut > place {
+            sz = (sz * place / brut).max(10.5 * s);
+        }
+    }
+    for (i, name) in noms.into_iter().enumerate() {
         let lw = text.width(sz, name);
         if tx + lw > x + w {
             tx = x;
@@ -2579,8 +2612,8 @@ fn draw_panel(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
         if actif {
             line(pm, Transform::identity(), (tx, ty + 22.0 * s), (tx + lw, ty + 22.0 * s), 2.2 * s, th().acc);
         }
-        lay.picks_panel.push(((tx - 5.0 * s, ty - 2.0 * s, lw + 10.0 * s, 27.0 * s), Act::Onglet(i)));
-        tx += lw + 11.0 * s;
+        lay.picks_panel.push(((tx - gap / 2.0, ty - 2.0 * s, lw + gap, 27.0 * s), Act::Onglet(i)));
+        tx += lw + gap;
     }
     if !onglets.is_empty() {
         line(pm, Transform::identity(), (x, ty + 23.5 * s), (x + w, ty + 23.5 * s), 1.0, mix(th().bg, th().border, 0.55));

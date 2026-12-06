@@ -132,6 +132,8 @@ pub struct Chat {
     en_file: std::collections::VecDeque<String>,
     /// Côté de la bulle : Discussion (le divers) ou Code (fichiers et système d'un projet).
     pub cote: Cote,
+    /// Appareil lié dont le maki répond aux questions (étape 4 de la liaison) ; None : ici.
+    pub distant: Option<String>,
     /// Fil ouvert (titre, dossier…) ; son contenu vit dans `entries`, `history` et `fiche`.
     pub fil: fils::Fil,
     titre_rx: Option<Receiver<(String, String)>>,
@@ -250,6 +252,7 @@ impl Chat {
             console_lu: std::time::Instant::now(),
             console_cols: crate::console::COLS,
             copie: None,
+            distant: None,
         }
     }
 
@@ -797,6 +800,26 @@ impl Chat {
         self.sauver();
     }
 
+    /// Les questions iront au maki de l'appareil lié `nom`.
+    pub fn parler_a(&mut self, nom: &str) -> Entry {
+        let l = crate::liaison::deja().or_else(|| crate::liaison::locale().ok());
+        let Some(a) = l.and_then(|l| l.appareils().into_iter().find(|a| a.nom.eq_ignore_ascii_case(nom))) else {
+            return Entry::Info(t!("Aucun appareil lié ne s'appelle « {} ».", nom));
+        };
+        self.distant = Some(a.nom.clone());
+        self.scroll = 0;
+        Entry::Info(t!("Tes questions vont maintenant au maki de « {} » : il répond avec ses modèles et ses fichiers. Chaque action qu'il veut faire là-bas te sera demandée ici. /ici (ou la pastille en haut) pour revenir.", a.nom))
+    }
+
+    /// Les questions reviennent au maki d'ici.
+    pub fn parler_ici(&mut self) -> Entry {
+        self.scroll = 0;
+        match self.distant.take() {
+            Some(n) => Entry::Info(t!("Retour au maki d'ici (plus de questions à « {} »).", n)),
+            None => Entry::Info(t!("C'est déjà le maki d'ici qui répond.").into()),
+        }
+    }
+
     /// Côté Discussion : recherche approfondie oui / non (puce « Recherche »).
     pub fn mode_suivant(&mut self) {
         if self.cote == Cote::Code {
@@ -841,6 +864,20 @@ impl Chat {
         let fiche = self.fiche.clone();
         let (cote, dossier) = (self.cote, self.fil.dossier.clone());
         let text = text.clone();
+        if let Some(nom) = self.distant.clone() {
+            // Le maki d'un appareil lié répond : ses étapes et ses demandes d'accord arrivent ici.
+            let q = crate::liaison::demande(&hist, cote, mode);
+            std::thread::spawn(move || {
+                crate::controle::adopter(n);
+                let mut host = WorkHost(tx.clone());
+                let r = crate::liaison::demander_a(&nom, &q, &mut host);
+                if let Ok(t) = &r {
+                    hist.push(json!({"role": "assistant", "content": t}));
+                }
+                let _ = tx.send(Work::Done(r, hist));
+            });
+            return;
+        }
         std::thread::spawn(move || {
             crate::controle::adopter(n);
             let mut host = WorkHost(tx.clone());
@@ -927,6 +964,16 @@ impl Chat {
                 self.basculer_cote(Cote::Code);
                 return Some(Entry::Info(cote_aide(self.cote, self.fil.dossier.as_deref())));
             }
+            "/sur" | "/on" if !rest.trim().is_empty() => return Some(self.parler_a(rest.trim())),
+            "/sur" | "/on" => {
+                let noms: Vec<String> = crate::liaison::deja().or_else(|| crate::liaison::locale().ok()).map(|l| l.appareils().into_iter().map(|a| a.nom).collect()).unwrap_or_default();
+                if noms.is_empty() {
+                    Entry::Info(t!("Aucun appareil lié : Réglages → Appareils pour en lier un.").into())
+                } else {
+                    Entry::Info(t!("/sur <appareil> pour parler à son maki : {}. /ici pour revenir.", noms.join(", ")))
+                }
+            }
+            "/ici" | "/here" => return Some(self.parler_ici()),
             "/discussion" | "/chat" => {
                 self.basculer_cote(Cote::Discussion);
                 return Some(Entry::Info(cote_aide(self.cote, None)));
@@ -1735,6 +1782,8 @@ pub enum Act {
     RetirerAppareil(String),
     /// Copie des clés et comptes mail vers un appareil lié (étape 3).
     CopierOuvrir(String),
+    /// Parler au maki de cet appareil lié (la bulle repasse à la discussion).
+    ParlerA(String),
     CopierChoix(usize),
     CopierEnvoyer,
     CopierAnnuler,
@@ -2016,6 +2065,11 @@ impl Chat {
                 if let Some(l) = crate::liaison::deja() {
                     l.decider(oui);
                 }
+            }
+            Act::ParlerA(nom) => {
+                let e = self.parler_a(&nom);
+                self.panneau = None;
+                self.entries.push(e);
             }
             Act::CopierOuvrir(nom) => {
                 let v = crate::liaison::a_copier();

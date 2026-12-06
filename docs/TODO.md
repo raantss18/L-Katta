@@ -227,8 +227,17 @@ notifications en direct, outils à distance ; app Android légère (Rust egui).
   tablette) — offre sans valeurs, accord sur la cible (2 min), rangement direct au trousseau ;
   essai du refus entre deux profils (2026-12-04) ; l'acceptation n'est essayée qu'en test (le
   trousseau de la machine est commun aux deux profils) : à faire pour de vrai avec le Dell
-- [ ] Onglets des réglages en français : « Appareils » passe à la ligne (8 onglets sur 400 px)
-- [ ] 4. Outils à distance : maki d'un autre appareil, accords renvoyés au demandeur, terminal partagé
+- [x] Onglets des réglages en français : « Appareils » passait à la ligne (resserrés, 2026-12-06)
+- [x] 4a. Parler au maki d'un autre appareil, accords renvoyés au demandeur (2026-12-06) — bouton
+  « Lui parler », `/sur` et `/ici`, pastille en haut ; outils d'écran, de presse-papiers et de
+  terminal retirés à distance ; réglage `[liaison] demandes` ; essayé entre deux profils avec
+  qwen3.5:9b (question et réponse) ; l'accord d'une action n'est essayé qu'en test (le 9b
+  demande en texte au lieu d'appeler l'outil, en local aussi) : à refaire avec le Dell
+- [ ] 4b. Terminal partagé : suivre et répondre depuis l'autre appareil à une commande du terminal
+  de la bulle (mise à jour du système lancée depuis la tablette), mot de passe tapé chez le
+  demandeur, chiffré, jamais gardé
+- [ ] 4c. Bulle : choisir l'appareil d'un clic dans l'en-tête (aujourd'hui : Réglages → Appareils
+  ou `/sur`)
 - [ ] 5. App Android légère (cœur `lkatta-core` d'abord, docs/ANDROID.md)
 
 ## Secrets hors de l'historique des échanges (demandé par Antsa le 2026-11-29) ✔ (pas encore publié)

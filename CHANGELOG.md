@@ -32,6 +32,16 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   plus ; seulement alors les valeurs passent, chiffrées, droit dans son trousseau : rien sur
   disque. Jamais vers une tablette ou un téléphone. Un appareil retiré rappelle ce qu'il avait
   reçu, pour le changer s'il est perdu. En ligne de commande : `lkatta liaison copier`.
+- **Parler au maki d'un autre appareil** (étape 4, première partie) : Réglages → Appareils →
+  « Lui parler », ou `/sur dell` dans la bulle. Une pastille « → dell × » en haut rappelle à qui
+  vont les questions (un clic, ou `/ici`, revient au maki d'ici). Le maki de là-bas répond avec
+  ses modèles, ses fichiers et ses outils ; chaque action qu'il veut y faire t'est demandée ici,
+  en « Oui / Non ». Il n'a ni le clavier, ni les fenêtres, ni le presse-papiers, ni la capture
+  d'écran, ni le terminal de là-bas, et une bulle y signale qui lui parle. Réglages → Appareils
+  → « Le maki d'ici leur répond » pour couper. En ligne de commande :
+  `lkatta liaison demander dell [--code] question`.
+- Les huit onglets des réglages tiennent sur une ligne (« Appareils » passait à la ligne en
+  français).
 - **Historique des échanges sans secrets** : jetons, clés, mots de passe donnés après « mot de
   passe : » et numéros de carte y sont masqués ; ceux déjà gardés le sont au démarrage.
 

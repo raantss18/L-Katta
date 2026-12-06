@@ -333,6 +333,8 @@ pub fn preview_appareils(out: &str) -> Result<(), String> {
             l.offre_apercu(None);
             l.etat_apercu(crate::liaison::Etat::Rien);
             if let Some(a) = l.appareils().first() {
+                // Questions envoyées à son maki : pastille « → appareil » en haut.
+                chat.distant = Some(a.nom.clone());
                 chat.copie = Some((a.nom.clone(), vec![(el("cle", "openrouter", "OpenRouter"), true), (el("cle", "groq", "Groq"), true), (el("mail", "moi@exemple.org", "compte mail moi@exemple.org"), false)]));
             }
         }

@@ -753,6 +753,14 @@ pub fn repondre(l: &Liaison, mut c: Canal) {
                 }
                 continue;
             }
+            Some("demande") => {
+                let de = l.connu(&c.distante).map(|a| a.nom).unwrap_or_else(|| t!("appareil").into());
+                let permis = crate::config::Config::load().liaison.demandes;
+                if l.accueillir_demande(&de, &m, &mut c, permis, &repondre_ici).is_err() {
+                    break;
+                }
+                continue;
+            }
             Some("notifs") => {
                 let de = l.connu(&c.distante).map(|a| a.nom).unwrap_or_else(|| t!("appareil").into());
                 let liste: Vec<Notif> = serde_json::from_value(m["liste"].clone()).unwrap_or_default();
@@ -826,10 +834,10 @@ pub fn cli(args: &[String]) -> Result<(), String> {
         "ecouter" => {
             // Sans le maki (serveur, machine sans écran) : reste joignable par les appareils liés.
             sur_notif(|_, m| println!("{}\n  {}", m.title, m.text.replace('\n', "\n  ")));
-            sur_avis(|a| {
-                if let Avis::Copie(de, noms) = a {
-                    println!("{}", t!("Rangé au trousseau (de « {} ») : {}.", de, noms.join(", ")));
-                }
+            sur_avis(|a| match a {
+                Avis::Copie(de, noms) => println!("{}", t!("Rangé au trousseau (de « {} ») : {}.", de, noms.join(", "))),
+                Avis::Demande(de, q) => println!("{}\n  {q}", t!("« {} » parle au maki d'ici", de)),
+                Avis::Offre(..) => {}
             });
             let a = demarrer()?;
             let l = locale()?;
@@ -891,6 +899,35 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             println!("{}", l.copier(&a, &choix)?);
             Ok(())
         }
+        "demander" => {
+            // lkatta liaison demander <appareil> question… : le maki de là-bas répond ici.
+            let code = args.iter().any(|a| a == "--code");
+            let args: Vec<&String> = args.iter().filter(|a| *a != "--code").collect();
+            let nom = args.get(1).ok_or_else(|| t!("usage : lkatta liaison demander <appareil> [--code] <question>").to_string())?;
+            let question = args[2..].iter().map(|a| a.as_str()).collect::<Vec<_>>().join(" ");
+            if question.trim().is_empty() {
+                return Err(t!("usage : lkatta liaison demander <appareil> [--code] <question>").into());
+            }
+            struct Term;
+            impl crate::brain::Host for Term {
+                fn confirm(&mut self, q: &str) -> bool {
+                    eprint!("{q}\n[o/N] ");
+                    let mut s = String::new();
+                    let _ = std::io::stdin().read_line(&mut s);
+                    matches!(s.trim(), "o" | "O" | "oui" | "y" | "yes")
+                }
+                fn event(&mut self, e: crate::brain::Event) {
+                    match e {
+                        crate::brain::Event::Engine(t) | crate::brain::Event::Tool(_, t) => eprintln!("· {t}"),
+                        _ => {}
+                    }
+                }
+            }
+            let cote = if code { crate::fils::Cote::Code } else { crate::fils::Cote::Discussion };
+            let q = demande(&[json!({"role": "user", "content": question})], cote, crate::brain::Mode::Discussion);
+            println!("{}", demander_a(nom, &q, &mut Term)?);
+            Ok(())
+        }
         "retirer" => {
             println!("{}", locale()?.retirer(args.get(1).map(String::as_str).unwrap_or(""))?);
             Ok(())
@@ -901,7 +938,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             println!("{}", t!("Identité et appareils liés oubliés sur cet appareil."));
             Ok(())
         }
-        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | notifier [texte] | copier <nom> [quoi] | retirer <nom> | oublier]").into()),
+        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | notifier [texte] | copier <nom> [quoi] | demander <nom> <question> | retirer <nom> | oublier]").into()),
     }
 }
 
@@ -1233,6 +1270,8 @@ pub enum Avis {
     Offre(String, Vec<String>),
     /// Clés et comptes rangés ici : appareil, éléments.
     Copie(String, Vec<String>),
+    /// Un appareil lié pose une question au maki d'ici : appareil, début de la question.
+    Demande(String, String),
 }
 
 type Avertir = Box<dyn Fn(Avis) + Send + Sync>;
@@ -1361,6 +1400,182 @@ impl Liaison {
         }
         c.envoyer(&json!({"type": "rangees", "ranges": ranges, "erreurs": erreurs}))
     }
+}
+
+// --- Parler au maki d'un autre appareil (étape 4) ---------------------------------------------
+
+/// Temps laissé pour répondre « Oui / Non » à une action demandée par le maki d'en face.
+pub const ACCORD_DISTANT: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 5 * 60 });
+/// Silence le plus long accepté pendant une réponse (un modèle local lent, une recherche).
+const SILENCE: Duration = Duration::from_secs(if cfg!(test) { 10 } else { 10 * 60 });
+/// Une seule question venue d'ailleurs à la fois sur cet appareil.
+static DEMANDE_EN_COURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Ce qui part avec la question : les derniers échanges (texte seulement), le côté et le mode.
+pub fn demande(historique: &[Value], cote: crate::fils::Cote, mode: crate::brain::Mode) -> Value {
+    let mut h: Vec<Value> = historique
+        .iter()
+        .filter(|m| (m["role"] == "user" || m["role"] == "assistant") && m["content"].as_str().is_some_and(|c| !c.trim().is_empty()))
+        .map(|m| json!({"role": m["role"], "content": m["content"]}))
+        .collect();
+    if h.len() > 16 {
+        h.drain(..h.len() - 16);
+    }
+    let cote = if cote == crate::fils::Cote::Code { "code" } else { "discussion" };
+    let mode = match mode {
+        crate::brain::Mode::Recherche => "recherche",
+        crate::brain::Mode::Agent => "agent",
+        crate::brain::Mode::Discussion => "discussion",
+    };
+    json!({"type": "demande", "historique": h, "cote": cote, "mode": mode})
+}
+
+/// Historique reçu, vérifié : rôles connus, textes bornés, la dernière entrée est une question.
+fn historique_recu(m: &Value) -> Option<Vec<Value>> {
+    let l = m["historique"].as_array()?;
+    let mut h = vec![];
+    for x in l.iter().rev().take(16).rev() {
+        let role = x["role"].as_str()?;
+        if role != "user" && role != "assistant" {
+            return None;
+        }
+        let c: String = x["content"].as_str()?.chars().take(20_000).collect();
+        h.push(json!({"role": role, "content": c}));
+    }
+    (h.last()?["role"] == "user").then_some(h)
+}
+
+/// Côté de l'appareil qui répond : les étapes et les demandes d'accord partent vers le demandeur.
+struct Demandeur<'a> {
+    c: &'a mut Canal,
+    /// Le demandeur est parti (arrêt, réseau) : plus rien n'est accordé.
+    parti: bool,
+}
+
+impl crate::brain::Host for Demandeur<'_> {
+    fn confirm(&mut self, q: &str) -> bool {
+        if self.parti {
+            return false;
+        }
+        if self.c.envoyer(&json!({"type": "accord?", "question": crate::souvenirs::masquer(q)})).is_err() {
+            self.parti = true;
+            return false;
+        }
+        self.c.delai(Some(ACCORD_DISTANT));
+        let r = self.c.recevoir();
+        self.c.delai(Some(SILENCE));
+        match r {
+            Ok(r) => r["type"] == "accord" && r["oui"] == true,
+            Err(_) => {
+                self.parti = true;
+                false
+            }
+        }
+    }
+
+    fn event(&mut self, e: crate::brain::Event) {
+        use crate::brain::Event;
+        let m = match e {
+            Event::Engine(n) => json!({"type": "etape", "genre": "moteur", "texte": n}),
+            Event::Tool(_, quoi) => json!({"type": "etape", "genre": "outil", "texte": couper(&quoi, 200)}),
+            // Le texte en cours n'est pas envoyé : seule la réponse finie part, secrets masqués.
+            _ => return,
+        };
+        if !self.parti && self.c.envoyer(&m).is_err() {
+            self.parti = true;
+        }
+    }
+}
+
+/// Le vrai travail d'une question venue d'ailleurs : le cerveau d'ici, outils d'écran retirés.
+fn repondre_ici(de: &str, m: &Value, hist: &mut Vec<Value>, host: &mut dyn crate::brain::Host) -> Result<String, String> {
+    let n = crate::controle::nouvelle_demande();
+    crate::controle::adopter(n);
+    let mode = match m["mode"].as_str() {
+        Some("recherche") => crate::brain::Mode::Recherche,
+        Some("agent") => crate::brain::Mode::Agent,
+        _ => crate::brain::Mode::Discussion,
+    };
+    let cote = if m["cote"] == "code" { crate::fils::Cote::Code } else { crate::fils::Cote::Discussion };
+    let mode = if cote == crate::fils::Cote::Code && mode == crate::brain::Mode::Discussion { crate::brain::Mode::Agent } else { mode };
+    crate::brain::Brain::new(crate::config::Config::load()).with_mode(mode).with_cote(cote, None).with_distant(de).reply(hist, host)
+}
+
+type Repondeur = dyn Fn(&str, &Value, &mut Vec<Value>, &mut dyn crate::brain::Host) -> Result<String, String>;
+
+impl Liaison {
+    /// Pose une question au maki de l'appareil `a` : ses étapes et ses demandes d'accord
+    /// arrivent ici (`host`), sa réponse finie est rendue.
+    pub fn demander(&self, a: &Appareil, demande: &Value, host: &mut dyn crate::brain::Host) -> Result<String, String> {
+        use crate::brain::Event;
+        let mut c = self.connecter(a)?;
+        c.delai(Some(SILENCE + Duration::from_secs(30)));
+        c.envoyer(demande)?;
+        self.noter(&format!("question au maki de {}", a.nom));
+        loop {
+            let m = c.recevoir().map_err(|_| t!("« {} » ne répond plus.", a.nom).to_string())?;
+            if crate::controle::arrete() {
+                return Err(crate::controle::ARRETE.into());
+            }
+            match m["type"].as_str() {
+                Some("etape") if m["genre"] == "moteur" => host.event(Event::Engine(format!("{} · {}", a.nom, couper(m["texte"].as_str().unwrap_or(""), 80)))),
+                Some("etape") => host.event(Event::Tool("distant".into(), format!("{} : {}", a.nom, couper(m["texte"].as_str().unwrap_or(""), 200)))),
+                Some("accord?") => {
+                    let q = couper(m["question"].as_str().unwrap_or(""), 600);
+                    let oui = host.confirm(&t!("Le maki de « {} » demande : {}", a.nom, q));
+                    c.envoyer(&json!({"type": "accord", "oui": oui}))?;
+                }
+                Some("reponse") => return Ok(m["texte"].as_str().unwrap_or("").to_string()),
+                Some("erreur") => return Err(t!("« {} » : {}", a.nom, m["texte"].as_str().unwrap_or("")).to_string()),
+                Some("refus") => return Err(t!("Le maki de « {} » ne répond pas aux appareils liés (Réglages → Appareils, là-bas).", a.nom).into()),
+                Some("occupe") => return Err(t!("Le maki de « {} » répond déjà à une autre question d'un appareil lié ; réessaie dans un moment.", a.nom).into()),
+                _ => return Err(t!("« {} » ne connaît pas encore cette demande (mets L Katta à jour là-bas).", a.nom).into()),
+            }
+        }
+    }
+
+    /// Question venue de l'appareil `de` : répondue ici, accords demandés là-bas.
+    fn accueillir_demande(&self, de: &str, m: &Value, c: &mut Canal, permis: bool, travail: &Repondeur) -> Result<(), String> {
+        if !permis {
+            return c.envoyer(&json!({"type": "refus"}));
+        }
+        let Some(mut hist) = historique_recu(m) else {
+            return c.envoyer(&json!({"type": "erreur", "texte": t!("question illisible")}));
+        };
+        if DEMANDE_EN_COURS.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            return c.envoyer(&json!({"type": "occupe"}));
+        }
+        struct Fin;
+        impl Drop for Fin {
+            fn drop(&mut self) {
+                DEMANDE_EN_COURS.store(false, std::sync::atomic::Ordering::SeqCst);
+            }
+        }
+        let _fin = Fin;
+        self.noter(&format!("question de {de}"));
+        if let Some(f) = AVIS.get() {
+            let q = hist.last().and_then(|x| x["content"].as_str()).unwrap_or("");
+            f(Avis::Demande(de.into(), couper(q, 90)));
+        }
+        c.delai(Some(SILENCE));
+        let mut host = Demandeur { c, parti: false };
+        let r = travail(de, m, &mut hist, &mut host);
+        if host.parti {
+            return Ok(());
+        }
+        let r = match r {
+            Ok(t) => json!({"type": "reponse", "texte": crate::souvenirs::masquer(&t)}),
+            Err(e) => json!({"type": "erreur", "texte": crate::souvenirs::masquer(&e)}),
+        };
+        host.c.envoyer(&r)
+    }
+}
+
+/// Pose une question au maki de l'appareil lié `nom`.
+pub fn demander_a(nom: &str, demande: &Value, host: &mut dyn crate::brain::Host) -> Result<String, String> {
+    let l = locale()?;
+    let a = l.appareils().into_iter().find(|a| a.nom == nom).ok_or_else(|| t!("aucun appareil lié ne s'appelle « {} »", nom).to_string())?;
+    l.demander(&a, demande, host)
 }
 
 /// Une liaison d'essai entre deux instances du même processus.
@@ -1574,6 +1789,109 @@ mod tests {
             }
             None
         })
+    }
+
+    /// Parler au maki d'un autre appareil : étapes et demandes d'accord reviennent au
+    /// demandeur ; secrets masqués ; refus si l'appareil ne répond pas aux appareils liés,
+    /// question illisible ou déjà une en cours. Le cerveau est simulé (aucun modèle appelé).
+    #[test]
+    fn question_au_maki_d_un_autre_appareil() {
+        use crate::brain::{Event, Host};
+        static PERMIS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+        // Une demande à soi (comme le fil de la bulle) : un « arrêter » d'un autre essai ne la touche pas.
+        crate::controle::adopter(u64::MAX);
+        let d = std::env::temp_dir().join(format!("lkatta-liaison-demande-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let a = essai_paire(&d.join("a"), "pc-a");
+        let b = essai_paire(&d.join("b"), "pc-b");
+        let loc = SocketAddr::from(([127, 0, 0, 1], 0));
+        let moi = a.clone();
+        let cle = concat!("sk-", "or-v1-", "essaiessaiessai");
+        a.ecouter(
+            &[loc],
+            Arc::new(move |mut c: Canal| {
+                while let Ok(m) = c.recevoir() {
+                    let permis = PERMIS.load(std::sync::atomic::Ordering::SeqCst);
+                    let travail = |de: &str, _m: &Value, h: &mut Vec<Value>, host: &mut dyn Host| -> Result<String, String> {
+                        assert_eq!(de, "pc-b");
+                        host.event(Event::Engine("essai".into()));
+                        host.event(Event::Tool("commande".into(), "$ ls".into()));
+                        host.event(Event::Delta("texte en cours".into()));
+                        let q = h.last().unwrap()["content"].as_str().unwrap().to_string();
+                        let oui = host.confirm(&format!("Lancer « {q} » ? clé {}", concat!("sk-", "or-v1-", "essaiessaiessai")));
+                        Ok(if oui { format!("fait, {}", concat!("sk-", "or-v1-", "essaiessaiessai")) } else { "pas fait".into() })
+                    };
+                    if moi.accueillir_demande("pc-b", &m, &mut c, permis, &travail).is_err() {
+                        break;
+                    }
+                }
+            }),
+        )
+        .unwrap();
+        b.ecouter(&[loc], Arc::new(gerer_essai)).unwrap();
+        lier_paire(&a, &b);
+        let vers_a = b.appareils().pop().unwrap();
+
+        struct H {
+            oui: bool,
+            vu: Vec<String>,
+            questions: Vec<String>,
+        }
+        impl Host for H {
+            fn confirm(&mut self, q: &str) -> bool {
+                self.questions.push(q.to_string());
+                self.oui
+            }
+            fn event(&mut self, e: Event) {
+                match e {
+                    Event::Engine(t) | Event::Tool(_, t) | Event::Delta(t) => self.vu.push(t),
+                    _ => {}
+                }
+            }
+        }
+        let hist = vec![json!({"role": "user", "content": "bonjour"}), json!({"role": "assistant", "content": "salut"}), json!({"role": "tool", "content": "sortie"}), json!({"role": "user", "content": "nettoie /tmp"})];
+        let q = demande(&hist, crate::fils::Cote::Code, crate::brain::Mode::Discussion);
+        assert_eq!(q["historique"].as_array().unwrap().len(), 3, "les sorties d'outils ne partent pas");
+        assert_eq!(q["cote"], "code");
+
+        // Accepté ici : la réponse revient, la clé masquée partout.
+        let mut h = H { oui: true, vu: vec![], questions: vec![] };
+        let r = b.demander(&vers_a, &q, &mut h).unwrap();
+        assert!(r.starts_with("fait"), "{r}");
+        assert!(!r.contains(cle) && r.contains(crate::souvenirs::MASQUE), "{r}");
+        assert_eq!(h.vu, vec!["pc-a · essai".to_string(), "pc-a : $ ls".to_string()], "étapes sans le texte en cours");
+        assert_eq!(h.questions.len(), 1);
+        assert!(h.questions[0].contains("pc-a") && h.questions[0].contains("nettoie /tmp"), "{:?}", h.questions);
+        assert!(!h.questions[0].contains(cle));
+
+        // Refusé ici : l'action ne se fait pas là-bas.
+        let mut h = H { oui: false, vu: vec![], questions: vec![] };
+        assert_eq!(b.demander(&vers_a, &q, &mut h).unwrap(), "pas fait");
+
+        // Question mal formée (pas de question à la fin) : erreur, rien d'exécuté.
+        let mut h = H { oui: true, vu: vec![], questions: vec![] };
+        let mauvaise = json!({"type": "demande", "historique": [{"role": "assistant", "content": "x"}]});
+        assert!(b.demander(&vers_a, &mauvaise, &mut h).is_err());
+        assert!(h.questions.is_empty());
+
+        // Déjà une question d'ailleurs en cours là-bas.
+        DEMANDE_EN_COURS.store(true, std::sync::atomic::Ordering::SeqCst);
+        assert!(b.demander(&vers_a, &q, &mut h).is_err());
+        DEMANDE_EN_COURS.store(false, std::sync::atomic::Ordering::SeqCst);
+
+        // L'appareil ne répond pas aux appareils liés (réglage coupé là-bas).
+        PERMIS.store(false, std::sync::atomic::Ordering::SeqCst);
+        assert!(b.demander(&vers_a, &q, &mut h).is_err());
+        assert!(h.questions.is_empty());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn outils_hors_distance_existent() {
+        let noms: Vec<String> = crate::tools::schemas().as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect();
+        for n in crate::brain::HORS_DISTANCE {
+            assert!(noms.iter().any(|x| x == n), "outil inconnu : {n}");
+        }
     }
 
     /// Copie des clés : rien ne part sans l'accord de la cible ; seul ce qui a été montré et

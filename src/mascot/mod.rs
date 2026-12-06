@@ -1552,6 +1552,9 @@ impl App {
                 } else if let Some((_, a)) = lay.histo.iter().rev().find(|(r, _)| hit(*r, local)) {
                     self.chat.histo_act(a.clone());
                     self.set_interactivity(KeyboardInteractivity::OnDemand);
+                } else if lay.distant.is_some_and(|r| hit(r, local)) {
+                    let e = self.chat.parler_ici();
+                    self.chat.entries.push(e);
                 } else if let Some((_, c)) = lay.cotes.iter().find(|(r, _)| hit(*r, local)) {
                     self.chat.basculer_cote(*c);
                 } else if hit(lay.histo_btn, local) || (lay.fil.2 > 0.0 && hit(lay.fil, local)) {

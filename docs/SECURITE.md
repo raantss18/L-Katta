@@ -196,5 +196,14 @@ le modèle :
   jamais sur disque ni au journal. La cible doit se déclarer ordinateur, sinon rien ne part (l'app
   Android ne le fera jamais). La source note les noms copiés vers chaque appareil, pour dire quoi
   changer s'il est retiré.
-- Les étapes suivantes (outils) ne passent QUE par ce canal ; la tablette ne recevra jamais
-  de clé ni de mot de passe.
+- Questions au maki d'un autre appareil (étape 4) : l'appareil qui répond fait tourner son propre
+  cerveau, avec ses règles strictes (src/regles.rs) ; chaque `Host::confirm` part au demandeur
+  (5 minutes pour répondre, sinon non ; demandeur parti : plus rien n'est accordé). Outils retirés à
+  distance (`brain::HORS_DISTANCE`) : clavier, fenêtres, bureaux, presse-papiers, capture et lecture
+  d'écran, terminal de la bulle et mise à jour du système (sudo) ; un appel quand même est refusé à
+  l'exécution. Étapes, questions d'accord et réponse sont masquées (`souvenirs::masquer`) ; le texte
+  en cours ne part pas. L'historique reçu est vérifié (rôles `user`/`assistant`, 16 au plus, textes
+  bornés). Une question d'ailleurs à la fois ; une bulle la signale sur l'écran qui répond ;
+  `[liaison] demandes = false` les refuse toutes. Le journal ne note que « question de X ».
+- Les étapes suivantes (terminal partagé, tablette) ne passent QUE par ce canal ; la tablette ne
+  recevra jamais de clé ni de mot de passe.

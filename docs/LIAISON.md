@@ -11,7 +11,7 @@ Choix d'Antsa :
 - **Tablette** : une app Android légère (Rust egui, comme Fanoratana), qui ne fait pas tourner de
   modèle elle-même.
 
-Étapes 1 (2026-12-01), 2 (2026-12-02) et 3 (2026-12-04) faites, src/liaison.rs ; les suivantes restent à faire. Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
+Étapes 1 (2026-12-01), 2 (2026-12-02), 3 (2026-12-04) et le début de la 4 (2026-12-06 : parler au maki d'un autre appareil) faites, src/liaison.rs ; le terminal partagé et l'app Android restent à faire. Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
 
 ## Principes de sécurité
 
@@ -55,8 +55,10 @@ Messages courts (JSON dans les trames Noise), dans les deux sens :
   empreintes des sources, heure) ; réponse `ok`. Rappels et rendez-vous, nouveaux mails, fin de
   mise à jour du système, alertes de santé et de sauvegarde. Chaque appareil choisit ce qu'il
   affiche (réglages `[liaison]`) ; les réponses du maki viendront avec l'étape 4.
-- `demande` / `reponse` / `etape` / `accord?` : une question au maki d'un autre appareil, avec ses
-  étapes et ses demandes d'accord renvoyées au demandeur.
+- `demande` (16 derniers échanges en texte, côté, mode) → `etape` (moteur, outil) et `accord?`
+  (question ; réponse `accord` avec `oui`) autant qu'il faut → `reponse` ou `erreur` ; ou tout de
+  suite `refus` (réglage `[liaison] demandes` coupé) / `occupe` (une question d'ailleurs à la
+  fois). Le texte en cours n'est pas envoyé : seule la réponse finie part, secrets masqués.
 - `terminal` : sortie d'une commande du terminal de la bulle, et touches en retour (pour suivre ou
   répondre à une mise à jour depuis la tablette).
 - `copie?` (noms seulement) → `accord` (`ordinateur: true`) ou `refus` / `occupe` → `copie`

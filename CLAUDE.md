@@ -135,4 +135,9 @@
   (affiche ce qui arrive), `lkatta liaison notifier texte` de l'autre. Copie des clés (étape 3) :
   `copier_avec` / `accueillir_copie` (rangement injectable). Ne jamais essayer l'acceptation entre
   deux profils de la même machine (le trousseau est commun : les vraies clés seraient réécrites) ;
-  le test `copie_avec_accord_des_deux_cotes` simule le rangement.
+  le test `copie_avec_accord_des_deux_cotes` simule le rangement. Questions à distance (étape 4) :
+  `demande` / `Liaison::demander` côté demandeur, `accueillir_demande` (travail injectable) côté
+  qui répond, `brain::HORS_DISTANCE` et `Brain::with_distant` ; bulle : `Chat::distant`, `/sur`,
+  `/ici`. Essai réel : profils avec un seul `[[moteur]]` Ollama local (jamais de crédits payants),
+  `lkatta liaison ecouter` d'un côté, `lkatta liaison demander <nom> [--code] question` de l'autre ;
+  ne pas forcer `LANG` (le trousseau refuse alors les libellés accentués).
