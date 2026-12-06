@@ -2277,6 +2277,33 @@ impl App {
     }
 }
 
+/// Le pointeur est-il sur un bouton ou un lien de la bulle de discussion ? (forme « main »)
+fn sur_bouton(l: &draw::ChatLayout, p: (f32, f32)) -> bool {
+    let un = |r: R| r.2 > 0.0 && hit(r, p);
+    let opt = |r: Option<R>| r.is_some_and(un);
+    // Sélecteur de modèles ou historique ouverts : ils couvrent la saisie, eux seuls comptent.
+    un(l.close)
+        || opt(l.yes)
+        || opt(l.no)
+        || opt(l.stop)
+        || opt(l.joindre)
+        || opt(l.distant)
+        || un(l.chip)
+        || un(l.gear)
+        || un(l.mode)
+        || un(l.histo_btn)
+        || un(l.fil)
+        || l.links.iter().any(|(r, _)| un(*r))
+        || l.copy.iter().any(|(r, _)| un(*r))
+        || l.cotes.iter().any(|(r, _)| un(*r))
+        || l.pieces.iter().any(|(r, _)| un(*r))
+        || l.histo.iter().any(|(r, _)| un(*r))
+        || l.presse.iter().any(|(r, _)| un(*r))
+        || l.picks.iter().any(|(r, _)| un(*r))
+        || l.picks_panel.iter().any(|(r, _)| un(*r))
+        || l.console.iter().any(|(r, a)| *a != crate::console::Act::Focus && un(*r))
+}
+
 impl App {
     /// Un événement du pointeur sur la surface du maki (position locale, en px logiques), quel
     /// que soit l'affichage (Wayland ou X11). Renvoie vrai s'il faut redessiner.
@@ -2318,13 +2345,18 @@ impl App {
                     CursorIcon::Grabbing
                 } else if on_maki {
                     CursorIcon::Grab
-                } else if self.chat_layout.as_ref().is_some_and(|l| l.links.iter().any(|(r, _)| hit(*r, dl))) {
+                } else if self.chat_layout.as_ref().is_some_and(|l| sur_bouton(l, dl)) || self.bubble_layout.as_ref().is_some_and(|l| hit(l.close, dl) || l.actions.iter().any(|r| hit(*r, dl))) {
                     CursorIcon::Pointer
-                } else if self.chat_layout.as_ref().is_some_and(|l| hit(l.input, dl)) {
+                } else if self.chat_layout.as_ref().is_some_and(|l| hit(l.input, dl) || l.histo_champ.is_some_and(|r| hit(r, dl))) {
                     CursorIcon::Text
                 } else {
                     CursorIcon::Default
                 };
+                // À l'entrée, le pointeur garde la forme laissée par la fenêtre d'avant (souvent
+                // la barre de saisie d'un champ de texte) : il faut la redonner, même inchangée.
+                if matches!(kind, PointerEventKind::Enter { .. }) {
+                    self.cursor = if c == CursorIcon::Default { CursorIcon::Text } else { CursorIcon::Default };
+                }
                 self.set_cursor(c);
             }
             PointerEventKind::Leave { .. } => {
@@ -2410,6 +2442,20 @@ pub(crate) fn facteur_scene(largeur_maki: f32, largeur_gnome: f32) -> Option<f32
 
 #[cfg(test)]
 mod tests_scene {
+    #[test]
+    fn main_sur_les_boutons_de_la_bulle() {
+        let mut l = super::draw::ChatLayout::default();
+        l.input = (0.0, 100.0, 300.0, 30.0);
+        l.joindre = Some((270.0, 100.0, 30.0, 30.0));
+        l.gear = (0.0, 0.0, 20.0, 20.0);
+        // Le trombone est dans la zone de saisie : c'est un bouton, pas du texte.
+        assert!(super::sur_bouton(&l, (280.0, 110.0)));
+        assert!(super::sur_bouton(&l, (10.0, 10.0)));
+        assert!(!super::sur_bouton(&l, (50.0, 110.0)));
+        // Une zone absente (taille nulle) ne compte pas.
+        assert!(!super::sur_bouton(&l, (0.0, 50.0)));
+    }
+
     #[test]
     fn menu_du_clic_droit() {
         use super::App;
