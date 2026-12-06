@@ -154,3 +154,5 @@
 - Liaison post-quantique : `kem_initiateur` / `kem_repondeur` (ML-KEM-768, crate `ml-kem`) avant
   chaque poignée de main, secret en `psk0`, prologue v2 + condensé. Jamais de repli vers un échange
   sans ML-KEM, jamais d'algorithme maison : seulement des primitives normalisées.
+  Secret de paire (`secret_de_paire`, `etiquette`, `cle_de_session`, `Appareil::secret` masqué par
+  `Liaison::masque`) : identité qui résiste au quantique ; un appareil sans secret est à relier.

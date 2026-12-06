@@ -53,6 +53,11 @@ pub struct Appareil {
     /// Clés et comptes copiés vers cet appareil (noms seulement) : à changer s'il est retiré.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub recus: Vec<String>,
+    /// Secret de cette paire d'appareils, créé à l'appairage et mêlé à chaque connexion
+    /// (authentification qui résiste aux ordinateurs quantiques). Écrit ici masqué par la clé
+    /// privée de cet appareil, qui reste au trousseau : le fichier seul ne donne rien.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub secret: String,
 }
 
 impl Appareil {
@@ -159,6 +164,38 @@ fn kem_repondeur(s: &mut TcpStream) -> Result<Kem, String> {
     let (ct, secret) = ek.encapsulate();
     ecrire_trame(s, ct.as_slice()).map_err(err)?;
     lier_kem(secret.as_slice(), &cle, ct.as_slice())
+}
+
+// --- Secret de paire (authentification post-quantique) ---------------------------------------
+
+fn condense(parties: &[&[u8]]) -> [u8; 32] {
+    let mut h = Blake2s256::new();
+    for p in parties {
+        // Longueur d'abord : deux découpages différents ne donnent jamais le même condensé.
+        h.update((p.len() as u32).to_be_bytes());
+        h.update(p);
+    }
+    h.finalize().into()
+}
+
+/// Secret de paire : les deux aléas échangés dans le canal d'appairage, liés à sa poignée de main.
+fn secret_de_paire(alea_initiateur: &[u8], alea_repondeur: &[u8], poignee: &[u8]) -> [u8; 32] {
+    condense(&[b"lkatta-paire", alea_initiateur, alea_repondeur, poignee])
+}
+
+/// Étiquette qui dit au répondeur quelle paire appelle, sans rien révéler : elle change à chaque
+/// connexion (elle dépend de l'échange ML-KEM) et ne se calcule qu'avec le secret de paire.
+fn etiquette(secret: &[u8; 32], k: &Kem) -> [u8; 32] {
+    condense(&[b"lkatta-etiquette", secret, &k.prologue])
+}
+
+/// Clé pré-partagée de Noise : secret de ML-KEM et secret de paire ensemble.
+fn cle_de_session(secret: &[u8; 32], k: &Kem) -> [u8; 32] {
+    condense(&[b"lkatta-session", &k.secret, secret])
+}
+
+fn egaux(a: &[u8], b: &[u8]) -> bool {
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |x, (p, q)| x | (p ^ q)) == 0
 }
 
 /// Poignée de main Noise (trois messages XX), des deux côtés.
@@ -310,7 +347,7 @@ impl Liaison {
         Ok(m)
     }
 
-    fn ajouter(&self, nom: &str, cle: &[u8], adresse: SocketAddr) -> Result<(), String> {
+    fn ajouter(&self, nom: &str, cle: &[u8], adresse: SocketAddr, secret: &[u8; 32]) -> Result<(), String> {
         let mut l = self.appareils();
         let cle = B64.encode(cle);
         l.retain(|a| a.cle != cle);
@@ -325,8 +362,30 @@ impl Liaison {
             n = format!("{base} ({k})");
             k += 1;
         }
-        l.push(Appareil { nom: n, cle, adresse: adresse.to_string(), ajoute: chrono::Local::now().to_rfc3339(), vu: chrono::Local::now().to_rfc3339(), recus: vec![] });
+        l.push(Appareil { nom: n, cle: cle.clone(), adresse: adresse.to_string(), ajoute: chrono::Local::now().to_rfc3339(), vu: chrono::Local::now().to_rfc3339(), recus: vec![], secret: self.masquer_secret(&cle, secret) });
         self.sauver(&l)
+    }
+
+    /// Masque du secret d'une paire dans `appareils.json` : il dépend de la clé privée (au
+    /// trousseau) et de la clé de l'autre appareil.
+    fn masque(&self, cle_b64: &str) -> [u8; 32] {
+        condense(&[b"lkatta-masque", &self.prive, cle_b64.as_bytes()])
+    }
+
+    fn masquer_secret(&self, cle_b64: &str, secret: &[u8; 32]) -> String {
+        let m = self.masque(cle_b64);
+        B64.encode(secret.iter().zip(m).map(|(a, b)| a ^ b).collect::<Vec<u8>>())
+    }
+
+    /// Secret de la paire formée avec cet appareil ; absent s'il a été lié par une version sans ce secret.
+    fn secret_de(&self, a: &Appareil) -> Option<[u8; 32]> {
+        let b: [u8; 32] = B64.decode(&a.secret).ok()?.try_into().ok()?;
+        let m = self.masque(&a.cle);
+        let mut s = [0u8; 32];
+        for i in 0..32 {
+            s[i] = b[i] ^ m[i];
+        }
+        Some(s)
     }
 
     fn connu(&self, cle: &[u8]) -> Option<Appareil> {
@@ -459,10 +518,13 @@ impl Liaison {
 
     fn repondre_canal(&self, mut flux: TcpStream, pair: SocketAddr) -> Result<Canal, String> {
         let k = kem_repondeur(&mut flux)?;
-        let h = snow::Builder::new(params(NOISE)).local_private_key(&self.prive).map_err(err)?.prologue(&k.prologue).map_err(err)?.psk(0, &k.secret).map_err(err)?.build_responder().map_err(err)?;
+        // Qui appelle ? Celui dont le secret de paire donne cette étiquette ; personne d'autre ne passe.
+        let recue = lire_trame(&mut flux).map_err(err)?;
+        let (a, secret) = self.appareils().into_iter().filter_map(|a| self.secret_de(&a).map(|s| (a, s))).find(|(_, s)| egaux(&etiquette(s, &k), &recue)).ok_or("aucun appareil lié ne correspond (secret de paire inconnu)")?;
+        let h = snow::Builder::new(params(NOISE)).local_private_key(&self.prive).map_err(err)?.prologue(&k.prologue).map_err(err)?.psk(0, &cle_de_session(&secret, &k)).map_err(err)?.build_responder().map_err(err)?;
         let (h, distante) = poignee(&mut flux, h, false)?;
-        if self.connu(&distante).is_none() {
-            return Err(format!("clé inconnue {}", empreinte(&distante)));
+        if B64.encode(&distante) != a.cle {
+            return Err(format!("clé {} différente de celle de {}", empreinte(&distante), a.nom));
         }
         self.vu(&distante, pair);
         let _ = flux.set_read_timeout(None);
@@ -476,8 +538,10 @@ impl Liaison {
         let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
         flux.write_all(&[MODE_CANAL]).map_err(err)?;
         let attendue = B64.decode(&a.cle).map_err(err)?;
+        let secret = self.secret_de(a).ok_or_else(|| t!("« {} » a été lié avec une version plus ancienne : retire-le puis relie-le, sur les deux appareils", a.nom))?;
         let k = kem_initiateur(&mut flux).map_err(|e| t!("{} : {}", a.nom, e))?;
-        let h = snow::Builder::new(params(NOISE)).local_private_key(&self.prive).map_err(err)?.prologue(&k.prologue).map_err(err)?.psk(0, &k.secret).map_err(err)?.build_initiator().map_err(err)?;
+        ecrire_trame(&mut flux, &etiquette(&secret, &k)).map_err(err)?;
+        let h = snow::Builder::new(params(NOISE)).local_private_key(&self.prive).map_err(err)?.prologue(&k.prologue).map_err(err)?.psk(0, &cle_de_session(&secret, &k)).map_err(err)?.build_initiator().map_err(err)?;
         let (h, distante) = poignee(&mut flux, h, true).map_err(|e| t!("{} refuse la connexion (retiré de ses appareils liés ?) : {}", a.nom, e))?;
         if distante != attendue {
             self.noter(&format!("{adr} : clé différente de celle de {}", a.nom));
@@ -534,13 +598,19 @@ impl Liaison {
         {
             return Err(t!("la clé de l'autre appareil ne correspond pas au code QR : appairage refusé").into());
         }
-        let code = verification(h.get_handshake_hash());
+        let empreinte_poignee = h.get_handshake_hash().to_vec();
+        let code = verification(&empreinte_poignee);
         let mut c = Canal { flux, noise: h.into_transport_mode().map_err(err)?, distante: distante.clone(), pair };
         c.delai(Some(CONFIRMATION + Duration::from_secs(10)));
         // Chacun donne son nom et son port d'écoute.
         let port = self.ecoute.lock().unwrap_or_else(|e| e.into_inner()).first().map(|a| a.port()).unwrap_or(PORT);
-        c.envoyer(&json!({"nom": self.nom, "port": port, "version": env!("CARGO_PKG_VERSION")}))?;
+        // Et la moitié du secret de paire, tirée au hasard (le canal est déjà chiffré, hybride).
+        let mut alea = [0u8; 32];
+        getrandom::fill(&mut alea).map_err(err)?;
+        c.envoyer(&json!({"nom": self.nom, "port": port, "version": env!("CARGO_PKG_VERSION"), "alea": B64.encode(alea)}))?;
         let lui = c.recevoir()?;
+        let son_alea: [u8; 32] = lui["alea"].as_str().and_then(|x| B64.decode(x).ok()).and_then(|x| x.try_into().ok()).ok_or_else(|| t!("l'autre appareil a une version trop ancienne de L Katta (échange post-quantique absent)").to_string())?;
+        let secret = if initiateur { secret_de_paire(&alea, &son_alea, &empreinte_poignee) } else { secret_de_paire(&son_alea, &alea, &empreinte_poignee) };
         let nom = lui["nom"].as_str().unwrap_or("?").chars().take(60).collect::<String>();
         let son_port = lui["port"].as_u64().and_then(|p| u16::try_from(p).ok()).unwrap_or(PORT);
         // Comparer à l'œil, puis confirmer ici ; l'autre fait de même.
@@ -561,7 +631,7 @@ impl Liaison {
         if adresse_connue.is_none() {
             adresse.set_port(son_port);
         }
-        self.ajouter(&nom, &distante, adresse)?;
+        self.ajouter(&nom, &distante, adresse, &secret)?;
         Ok(nom)
     }
 }
@@ -1974,6 +2044,22 @@ mod tests {
         let mut ch = a.connecter(&vers_b).unwrap();
         ch.envoyer(&json!({"type": "ping"})).unwrap();
         assert!(ch.recevoir().is_ok());
+        // Les deux gardent le même secret de paire, masqué différemment dans chaque fichier.
+        assert_eq!(a.secret_de(&vers_b), b.secret_de(&vers_a));
+        assert!(a.secret_de(&vers_b).is_some() && vers_a.secret != vers_b.secret);
+        assert!(!std::fs::read_to_string(a.fichier()).unwrap().contains(&B64.encode(a.secret_de(&vers_b).unwrap())));
+        // La bonne clé X25519 mais un mauvais secret de paire (identité contrefaite) : refusé.
+        let mut faux = vers_a.clone();
+        faux.secret = b.masquer_secret(&faux.cle, &[9u8; 32]);
+        let refuse = match b.connecter(&faux) {
+            Err(_) => true,
+            Ok(mut c) => c.envoyer(&json!({"type": "ping"})).is_err() || c.recevoir().is_err(),
+        };
+        assert!(refuse, "sans le secret de paire, la clé seule ne suffit pas");
+        // Lié par une version sans secret de paire : à relier, dit clairement.
+        crate::lang::regler("fr");
+        faux.secret.clear();
+        assert!(b.connecter(&faux).err().is_some_and(|e| e.contains("relie-le")));
         // Retiré : refusé aussitôt.
         a.retirer("tablette-b").unwrap();
         let mut ch = b.connecter(&vers_a);
@@ -2480,7 +2566,7 @@ mod tests {
         assert!(a.appareils().is_empty() && b.appareils().is_empty());
         // Un inconnu (clé jamais appairée) est refusé sur le canal.
         let intrus = essai_paire(&d.join("c"), "intrus");
-        let faux_a = Appareil { nom: "pc-a".into(), cle: B64.encode(&a.public), adresse: adr.clone(), ajoute: String::new(), vu: String::new(), recus: vec![] };
+        let faux_a = Appareil { nom: "pc-a".into(), cle: B64.encode(&a.public), adresse: adr.clone(), ajoute: String::new(), vu: String::new(), recus: vec![], secret: intrus.masquer_secret(&B64.encode(&a.public), &[7u8; 32]) };
         let r = intrus.connecter(&faux_a);
         let refuse = match r {
             Err(_) => true,

@@ -184,8 +184,9 @@ le modèle :
 - Identité X25519 propre à chaque appareil, clé privée au trousseau (attributs propres au dossier de
   données) ; seule la clé publique est écrite à côté (`liaison/identite.pub`).
 - Échange hybride post-quantique (docs/LIAISON.md) : ML-KEM-768 mêlé à Noise en `psk0`, lié par le
-  prologue, sans repli. Limites : identité des appareils encore en X25519 seul ; crate `ml-kem`
-  sans audit publié.
+  prologue, sans repli. Identité : secret par paire d'appareils créé à l'appairage, mêlé à `psk0`, masqué
+  dans `appareils.json` par la clé privée du trousseau. Limites : crate `ml-kem` sans audit
+  publié ; assemblage sans revue indépendante ; qui a la clé privée et le fichier a tout.
 - Canal Noise `XXpsk0_25519_ChaChaPoly_BLAKE2s` : authentification mutuelle, secret persistant. Seuls les
   appareils de `liaison/appareils.json` passent ; un inconnu est refusé et noté dans `liaison/journal.txt`
   (heure, adresse, empreinte ; jamais de clé).

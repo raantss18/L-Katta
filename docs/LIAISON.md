@@ -62,11 +62,26 @@ où un ordinateur quantique casse X25519. Réponse : l'échange de clés combine
    toute modification en route fait échouer la poignée de main, avant tout message.
 4. Pas de repli : un appareil qui n'envoie pas cet échange est refusé.
 
-Le chiffrement des messages (ChaCha20-Poly1305, clé de 256 bits) résiste déjà. Ce qui ne l'est
-pas encore : l'**identité** des appareils reste une clé X25519. Un attaquant qui aurait un
-ordinateur quantique *au moment de la connexion* pourrait se faire passer pour un appareil lié ;
-il ne peut rien contre les échanges passés. Aucun algorithme n'est écrit ici : seulement
-l'assemblage de deux échanges normalisés.
+Le chiffrement des messages (ChaCha20-Poly1305, clé de 256 bits) résiste déjà.
+
+**Identité : le secret de paire.** Une clé X25519 seule pourrait être imitée par qui aurait un
+ordinateur quantique au moment de la connexion. Chaque paire d'appareils partage donc un secret
+de 32 octets :
+
+1. À l'appairage, dans le canal déjà chiffré (hybride, protégé par le code d'invitation et le code
+   de vérification), chacun envoie 32 octets tirés au hasard. Le secret est le condensé BLAKE2s
+   des deux aléas et de l'empreinte de la poignée de main.
+2. À chaque connexion, après l'échange ML-KEM, celui qui appelle envoie une étiquette : le
+   condensé du secret de paire et de l'échange en cours. Elle change à chaque fois et ne dit
+   rien à qui écoute ; celui qui répond retrouve ainsi la paire, ou refuse.
+3. La clé pré-partagée de Noise (`psk0`) est le condensé du secret ML-KEM et du secret de paire.
+   Sans lui, la poignée de main échoue, même avec la bonne clé X25519. La clé X25519 est
+   toujours vérifiée ensuite.
+4. Dans `appareils.json`, le secret est écrit masqué par un condensé de la clé privée de
+   l'appareil (au trousseau) : le fichier seul ne donne rien.
+
+Un appareil lié avant ce secret est à retirer puis à relier. Aucun algorithme n'est écrit ici :
+seulement l'assemblage de primitives normalisées (X25519, ML-KEM, BLAKE2s, ChaCha20-Poly1305).
 
 ## Ce qui passe sur le canal
 

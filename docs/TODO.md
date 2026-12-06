@@ -250,9 +250,12 @@ Tailscale reste le transport hors de la maison (pas de relais ni de serveur).
   mêlé à Noise en `psk0`, clé et chiffré liés par le prologue ; appairage `XXpsk0+psk3`
 - [x] Pas de repli vers l'ancien échange (prologue v2) ; tests : secret commun, chiffré modifié
   refusé, ancienne version refusée
-- [ ] Authentification post-quantique : aujourd'hui l'identité d'un appareil reste une clé
-  X25519 (un attaquant quantique actif, le jour venu, pourrait se faire passer pour lui). Piste :
-  un secret par paire d'appareils, gardé au trousseau à l'appairage et mêlé à chaque connexion
+- [x] Authentification post-quantique : secret par paire d'appareils (deux aléas échangés dans
+  le canal d'appairage, liés à sa poignée de main), mêlé à la clé pré-partagée de chaque
+  connexion ; étiquette changeante pour que le répondeur sache qui appelle ; dans
+  `appareils.json` il est masqué par la clé privée (trousseau). Tests : mauvais secret refusé,
+  appareil lié avant refusé avec un message clair
+- [ ] Dans Réglages → Appareils, marquer « à relier » un appareil lié avant le secret de paire
 - [ ] Revue de sécurité indépendante avant publication (`ml-kem` n'a pas d'audit publié)
 - [ ] Essai réel avec le Dell (avec 4d)
 
