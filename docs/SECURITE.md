@@ -152,6 +152,14 @@ le modèle :
   suivi ne lit que des fichiers de L Katta et /var/log/pacman.log.
 - **Échéances** (src/echeances.rs) : notifications et mails lus sur place, rien n'est envoyé à
   un modèle ; un rappel n'est créé que sur un clic.
+- **Notifications gérées par le maki** (src/tri.rs, src/silence.rs ; coupé par défaut) : le
+  classement (urgent ou non, panne reconnue) est fait par des règles locales. Seul le point
+  régulier peut passer par le modèle choisi (réglage « Résumé écrit par le modèle ») : titres et
+  textes y sont masqués (`souvenirs::masquer`, plus les codes de connexion) et coupés, 30 au
+  plus. Une notification ne lance jamais d'action : la solution d'une panne est un texte, et
+  « Qu'en faire ? » ouvre une discussion où chaque action reste demandée. Seul le réglage « ne
+  pas déranger » du service de notification est touché, jamais son historique ; l'état d'avant
+  est noté (`silence.json`) et remis à l'arrêt ou au lancement suivant.
 - **Vivaldi Mail** (src/vivaldi.rs) : `~/.config/vivaldi` reste interdit aux outils de fichiers
   du modèle (cookies, mots de passe). Seul ce module lit les `.eml` de `<profil>/Mail/`, en
   lecture seule ; le modèle ne reçoit que des numéros (jamais de chemins) et le contenu marqué

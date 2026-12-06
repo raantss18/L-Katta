@@ -60,6 +60,8 @@ mod local;
 mod ecran;
 mod controle;
 mod notifs;
+mod silence;
+mod tri;
 mod terminal;
 mod tools;
 mod toplevels;
@@ -364,6 +366,24 @@ fn main() {
         "apercu-film" => film::rendre(args.get(1).map(String::as_str).unwrap_or("lkatta.mp4"), args.get(2).and_then(|x| x.parse().ok())),
         "apercu-fils" => install::preview_fils(args.get(1).map(String::as_str).unwrap_or("lkatta-fils.png")),
         "liaison" => liaison::cli(&args[1..]),
+        // lkatta notifs : ce que le maki fait des notifications ; « rendre » remet les popups du
+        // bureau (utile si un plantage les a laissés coupés et que L Katta ne tourne plus).
+        "notifs" | "notifications" => match args.get(1).map(String::as_str) {
+            Some("rendre") | Some("restore") => {
+                silence::rendre();
+                println!("{}", t!("Les popups du bureau sont remis comme avant."));
+                Ok(())
+            }
+            _ => {
+                let c = config::Config::load();
+                println!("{}", silence::etat_texte(c.notifs.gerer));
+                if c.notifs.gerer {
+                    println!("{}", t!("Urgent (rendez-vous, mails, pannes) : dit tout de suite. Le reste : un point toutes les {} min.", c.notifs.minutes));
+                }
+                println!("{}", notifs::compte(&notifs::load()));
+                Ok(())
+            }
+        },
         "apercu-appareils" => install::preview_appareils(args.get(1).map(String::as_str).unwrap_or("lkatta-appareils.png")),
         "apercu-terminal" => install::preview_console(args.get(1).map(String::as_str).unwrap_or("lkatta-terminal.png")),
         "apercu-discussion" => install::preview_chat(args.get(1).map(String::as_str).unwrap_or("lkatta-discussion.png")),

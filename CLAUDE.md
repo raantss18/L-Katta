@@ -145,3 +145,9 @@
   `recopier` ; miroir = dossier `console/distant-…` (fichiers `distant`, `vu`, `mdp`), reconnu par
   `console::distant` dans `vivante` et `echo_coupe`. Essai réel : vraie commande sous `script` dans
   la racine du profil A (comme `console::lancer`), `lkatta liaison terminal <nom>` depuis B.
+- Notifications gérées par le maki (`[notifs] gerer`, coupé par défaut) : src/notifs.rs écoute le bus
+  (zbus, moniteur), src/tri.rs classe (urgent tout de suite, le reste en un point régulier ; pannes
+  et solutions dans `pannes()`), src/silence.rs coupe et rend les popups du bureau (un moteur par
+  service de notification, `choisir`). Tant que `silence::actif()`, `bureau::ne_pas_deranger` ne
+  doit pas prendre notre coupure pour celle de la personne. Essais réels (popups coupés deux
+  secondes) : `XDG_DATA_HOME=<scratch> cargo test silence_reel -- --ignored` et `ecoute_reelle`.

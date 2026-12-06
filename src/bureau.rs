@@ -297,6 +297,10 @@ if (best) workspace.activeWindow = best;
 
 /// « Ne pas déranger » activé (Plasma et tout service qui suit la norme ; GNOME à part) ?
 pub fn ne_pas_deranger() -> bool {
+    // Les popups coupés par L Katta lui-même ne veulent pas dire que la personne est occupée.
+    if let Some(m) = crate::silence::actif() {
+        return crate::silence::voulu_par_la_personne(m);
+    }
     if crate::gnome::bureau_gnome() {
         return crate::gnome::ne_pas_deranger();
     }

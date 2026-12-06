@@ -1,7 +1,8 @@
-//! Notifications reçues par le bureau, écoutées localement (`dbus-monitor`, appels
-//! `org.freedesktop.Notifications.Notify`) et gardées 24 h dans un fichier privé, pour les
-//! résumer sur demande (`/notifs`, outil `notifications_recentes`). Rien ne sort de la
-//! machine tant qu'on ne demande pas de résumé.
+//! Notifications reçues par le bureau, écoutées localement sur le bus de session (appels
+//! `org.freedesktop.Notifications.Notify` de tous les bureaux, et `org.gtk.Notifications` des
+//! applications GNOME) et gardées 24 h dans un fichier privé, pour les résumer (`/notifs`,
+//! outil `notifications_recentes`, tri de `tri.rs`). L'écoute passe par zbus ; à défaut, par
+//! `dbus-monitor`.
 
 use std::io::{BufRead, BufReader};
 use std::process::Stdio;
@@ -20,6 +21,28 @@ pub struct Notif {
     pub texte: String,
     /// Horodatage RFC 3339.
     pub quand: String,
+    /// Urgence annoncée par l'application : 0 basse, 1 normale, 2 critique.
+    #[serde(default = "normale")]
+    pub urgence: u8,
+    /// Identifiant de l'application (fichier .desktop), quand elle le donne.
+    #[serde(default)]
+    pub id: String,
+}
+
+fn normale() -> u8 {
+    1
+}
+
+impl Notif {
+    pub fn new(app: &str, titre: &str, texte: &str) -> Self {
+        Self { app: app.trim().into(), titre: titre.trim().into(), texte: nettoyer(texte), quand: chrono::Local::now().to_rfc3339(), urgence: 1, id: String::new() }
+    }
+
+    /// Les nôtres et les vides n'ont pas à être gardées.
+    fn a_garder(&self) -> bool {
+        let a = self.app.to_lowercase();
+        !(a == "l katta" || a == "lkatta" || self.id.eq_ignore_ascii_case("lkatta") || (self.titre.is_empty() && self.texte.is_empty()))
+    }
 }
 
 fn fichier() -> std::path::PathBuf {
@@ -45,8 +68,82 @@ fn ajouter(n: Notif) {
 }
 
 /// Écoute les notifications (bloquant : à lancer dans un fil du démon). `nouvelle` est
-/// appelée pour chacune (échéances repérées).
+/// appelée pour chacune (échéances repérées, tri).
 pub fn ecouter(mut nouvelle: impl FnMut(&Notif)) {
+    // Une même notification vue deux fois de suite (portail puis service) ne compte qu'une fois.
+    let mut derniere: Option<(String, String, std::time::Instant)> = None;
+    let mut recue = move |n: Notif| {
+        if !n.a_garder() {
+            return;
+        }
+        if derniere.as_ref().is_some_and(|(t, x, q)| *t == n.titre && *x == n.texte && q.elapsed() < std::time::Duration::from_secs(2)) {
+            return;
+        }
+        derniere = Some((n.titre.clone(), n.texte.clone(), std::time::Instant::now()));
+        nouvelle(&n);
+        ajouter(n);
+    };
+    if ecouter_bus(&mut recue).is_ok() {
+        return;
+    }
+    ecouter_moniteur(&mut recue);
+}
+
+type Indices = std::collections::HashMap<String, zbus::OwnedVariant>;
+
+fn chaine(h: &Indices, cle: &str) -> String {
+    h.get(cle).and_then(|v| v.downcast_ref::<&str>().ok()).unwrap_or("").to_string()
+}
+
+/// Écoute par zbus (connexion « moniteur » du bus de session). Ne rend la main qu'en cas d'échec.
+fn ecouter_bus(recue: &mut dyn FnMut(Notif)) -> Result<(), String> {
+    use futures_lite::StreamExt;
+    zbus::block_on(async {
+        let c = zbus::Connection::session().await.map_err(|e| e.to_string())?;
+        let regle = |interface: &'static str, membre: &'static str| -> Result<zbus::MatchRule<'static>, String> {
+            zbus::MatchRule::builder().msg_type(zbus::message::Type::MethodCall).interface(interface).member(membre).build().map_err(|e| e.to_string())
+        };
+        let regles = [regle("org.freedesktop.Notifications", "Notify")?, regle("org.gtk.Notifications", "AddNotification")?];
+        let p = zbus::fdo::MonitoringProxy::new(&c).await.map_err(|e| e.to_string())?;
+        p.become_monitor(&regles, 0).await.map_err(|e| e.to_string())?;
+        let mut flux = zbus::MessageStream::from(c);
+        let mut vu = false;
+        while let Some(m) = flux.next().await {
+            let Ok(m) = m else { break };
+            vu = true;
+            let h = m.header();
+            match (h.interface().map(|i| i.as_str()), h.member().map(|i| i.as_str())) {
+                (Some("org.freedesktop.Notifications"), Some("Notify")) => {
+                    let Ok((app, _, _, titre, texte, _, ind, _)) = m.body().deserialize::<(String, u32, String, String, String, Vec<String>, Indices, i32)>() else { continue };
+                    let mut n = Notif::new(&app, &titre, &texte);
+                    n.urgence = ind.get("urgency").and_then(|v| v.downcast_ref::<u8>().ok()).unwrap_or(1);
+                    n.id = chaine(&ind, "desktop-entry");
+                    if n.app.is_empty() {
+                        n.app = n.id.clone();
+                    }
+                    recue(n);
+                }
+                (Some("org.gtk.Notifications"), Some("AddNotification")) => {
+                    let Ok((id, _, ind)) = m.body().deserialize::<(String, String, Indices)>() else { continue };
+                    let mut n = Notif::new(id.rsplit('.').next().unwrap_or(&id), &chaine(&ind, "title"), &chaine(&ind, "body"));
+                    n.urgence = match chaine(&ind, "priority").as_str() {
+                        "urgent" => 2,
+                        "low" => 0,
+                        _ => 1,
+                    };
+                    n.id = id;
+                    recue(n);
+                }
+                _ => {}
+            }
+        }
+        // Coupée après avoir marché : le bus s'est arrêté (fin de session), rien à reprendre.
+        if vu { Ok(()) } else { Err("bus".into()) }
+    })
+}
+
+/// Repli : `dbus-monitor` (urgence et identifiant non lus).
+fn ecouter_moniteur(recue: &mut dyn FnMut(Notif)) {
     if !crate::config::which("dbus-monitor") {
         return;
     }
@@ -63,8 +160,7 @@ pub fn ecouter(mut nouvelle: impl FnMut(&Notif)) {
     for line in BufReader::new(out).lines() {
         let Ok(line) = line else { break };
         if let Some(n) = p.ligne(&line) {
-            nouvelle(&n);
-            ajouter(n);
+            recue(n);
         }
     }
 }
@@ -118,12 +214,8 @@ impl Analyseur {
         }
         self.dans = false;
         let c = std::mem::take(&mut self.chaines);
-        let app = c[0].trim().to_string();
-        // Les nôtres n'ont pas à être résumées.
-        if app.eq_ignore_ascii_case("l katta") || app.eq_ignore_ascii_case("lkatta") || (c[2].trim().is_empty() && c[3].trim().is_empty()) {
-            return None;
-        }
-        Some(Notif { app, titre: c[2].trim().to_string(), texte: nettoyer(&c[3]), quand: chrono::Local::now().to_rfc3339() })
+        let n = Notif::new(&c[0], &c[2], &c[3]);
+        n.a_garder().then_some(n)
     }
 }
 
@@ -184,9 +276,9 @@ mod tests {
     fn ecoute_reelle() {
         std::thread::spawn(|| ecouter(|_| {}));
         std::thread::sleep(std::time::Duration::from_millis(800));
-        let _ = crate::hote::commande("notify-send").args(["-a", "Essai L Katta", "Titre d'essai", "Corps d'essai"]).status();
+        let _ = crate::hote::commande("notify-send").args(["-a", "Essai L Katta", "-u", "low", "-t", "1500", "Titre d'essai", "Corps d'essai"]).status();
         std::thread::sleep(std::time::Duration::from_millis(1200));
-        assert!(load().iter().any(|n| n.app == "Essai L Katta" && n.titre == "Titre d'essai" && n.texte == "Corps d'essai"), "{:?}", load());
+        assert!(load().iter().any(|n| n.app == "Essai L Katta" && n.titre == "Titre d'essai" && n.texte == "Corps d'essai" && n.urgence == 0), "{:?}", load());
     }
 
     #[test]
@@ -223,7 +315,7 @@ method call time=2.0 sender=:1.50 -> destination=:1.20 serial=3 path=/org/freede
         assert_eq!(n.len(), 1, "{n:?}");
         assert_eq!((n[0].app.as_str(), n[0].titre.as_str()), ("Thunderbird", "Réunion demain"));
         assert_eq!(n[0].texte, "Bonjour,\nla réunion est déplacée à 10 h.");
-        let l = vec![n[0].clone(), Notif { app: "Signal".into(), titre: "Hery".into(), texte: String::new(), quand: n[0].quand.clone() }, Notif { app: "Signal".into(), titre: "Mamy".into(), texte: String::new(), quand: n[0].quand.clone() }];
+        let l = vec![n[0].clone(), Notif::new("Signal", "Hery", ""), Notif::new("Signal", "Mamy", "")];
         assert_eq!(compte(&l), "Signal ×2, Thunderbird");
         assert!(texte(&l, 5).contains("Thunderbird : Réunion demain — Bonjour, la réunion"));
     }

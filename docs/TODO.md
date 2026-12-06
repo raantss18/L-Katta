@@ -243,6 +243,20 @@ notifications en direct, outils à distance ; app Android légère (Rust egui).
   lancée depuis l'autre ordinateur et suivie ici
 - [ ] 5. App Android légère (cœur `lkatta-core` d'abord, docs/ANDROID.md)
 
+## Le maki s'occupe des notifications (demandé par Antsa le 2026-12-06) — src/tri.rs, src/silence.rs
+- [x] Capture par zbus (urgence, identifiant de l'application, applications GNOME), repli `dbus-monitor`
+- [x] Popups du bureau coupés puis rendus : Plasma (inhibition tenue par la connexion), GNOME,
+  Cinnamon, MATE, Xfce, dunst, swaync, mako, fnott ; réglage d'avant remis à l'arrêt ou au
+  lancement suivant ; essai réel sous Plasma
+- [x] Tri : rendez-vous, mail, panne et urgence « critique » tout de suite ; le reste en un
+  point toutes les 10 min (réglable), résumé par le modèle ou décompte
+- [x] Une solution proposée pour chaque panne reconnue, « Qu'en faire ? » pour aller plus loin
+- [x] Réglages, `lkatta notifs`, anglais, site
+- [ ] Essai du démon entier sur la machine (bulles urgentes et point des 10 min) après installation
+- [ ] Essai réel hors Plasma (GNOME, Xfce, dunst) : seules les commandes sont vérifiées par lecture
+- [ ] LXQt, Budgie, Deepin : pas de moyen sûr de couper leurs popups, lecture seule pour l'instant
+- [ ] Laisser choisir ce qui est urgent (applications, mots) dans les réglages
+
 ## Secrets hors de l'historique des échanges (demandé par Antsa le 2026-11-29) ✔ (pas encore publié)
 - [x] `souvenirs::masquer` : jetons longs, préfixes connus, valeur après « mot de passe : »,
   cartes (clé de Luhn) ; pas de faux positif sur l'historique réel (commandes, fichiers, IPv6)

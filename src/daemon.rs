@@ -342,25 +342,82 @@ pub fn run() -> Result<(), String> {
         });
     }
 
-    // Notifications reçues (gardées localement pour /notifs).
+    // Notifications reçues (gardées localement pour /notifs). Quand le maki s'en occupe à la
+    // place du bureau, elles sont aussi triées : l'urgent tout de suite, le reste en un point
+    // régulier (src/tri.rs), et les popups du bureau sont coupés (src/silence.rs).
+    // Un réglage laissé coupé par un plantage est d'abord remis.
+    crate::silence::rendre();
     if cfg.notifications {
-        // Une échéance dans une notification (« travail à rendre demain ») : rappel proposé.
+        let file = std::sync::Arc::new(std::sync::Mutex::new(crate::tri::File::default()));
+        let gerer = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        {
+            // Une échéance dans une notification (« travail à rendre demain ») : rappel proposé.
+            let (tx, file, gerer) = (tx.clone(), file.clone(), gerer.clone());
+            std::thread::spawn(move || {
+                crate::notifs::ecouter(move |n| {
+                    let maintenant = chrono::Local::now();
+                    if let Some(e) = crate::echeances::detecter(&n.titre, &n.texte, maintenant) {
+                        if !crate::echeances::deja_proposee(&e) {
+                            let m = crate::conseils::Message::new(
+                                crate::conseils::Kind::News,
+                                t!("Une échéance : {}", e.quoi),
+                                t!("Je t'en fais un rappel ? ({})", crate::echeances::quand_rappeler(&e, maintenant).format("%d/%m %H:%M")),
+                            )
+                            .with_link(crate::echeances::lien(&e, maintenant));
+                            let _ = tx.send(Msg::Bubble(m, true));
+                        }
+                    }
+                    if gerer.load(std::sync::atomic::Ordering::Relaxed) {
+                        if let Ok(mut f) = file.lock() {
+                            f.recevoir(n);
+                        }
+                    }
+                })
+            });
+        }
         let tx = tx.clone();
         std::thread::spawn(move || {
-            crate::notifs::ecouter(move |n| {
-                let maintenant = chrono::Local::now();
-                if let Some(e) = crate::echeances::detecter(&n.titre, &n.texte, maintenant) {
-                    if !crate::echeances::deja_proposee(&e) {
-                        let m = crate::conseils::Message::new(
-                            crate::conseils::Kind::News,
-                            t!("Une échéance : {}", e.quoi),
-                            t!("Je t'en fais un rappel ? ({})", crate::echeances::quand_rappeler(&e, maintenant).format("%d/%m %H:%M")),
-                        )
-                        .with_link(crate::echeances::lien(&e, maintenant));
-                        let _ = tx.send(Msg::Bubble(m, true));
+            let mut dernier = std::time::Instant::now();
+            let mut voulu = false;
+            let mut essai: Option<std::time::Instant> = None;
+            loop {
+                let c = Config::load();
+                if c.notifs.gerer != voulu {
+                    voulu = c.notifs.gerer;
+                    gerer.store(voulu, std::sync::atomic::Ordering::Relaxed);
+                    dernier = std::time::Instant::now();
+                    essai = None;
+                    if !voulu {
+                        crate::silence::rendre();
+                        if let Ok(mut f) = file.lock() {
+                            *f = crate::tri::File::default();
+                        }
                     }
                 }
-            })
+                // Le service de notification n'est pas toujours là dès l'ouverture de session :
+                // on réessaie de temps en temps tant que les popups ne sont pas coupés.
+                if voulu && crate::silence::actif().is_none() && essai.is_none_or(|e| e.elapsed() > Duration::from_secs(60)) {
+                    essai = Some(std::time::Instant::now());
+                    if let Err(e) = crate::silence::couper() {
+                        eprintln!("notifications : {e}");
+                    }
+                }
+                if voulu {
+                    // L'urgent : quelques secondes d'attente pour regrouper ce qui arrive ensemble.
+                    let urgentes = file.lock().ok().filter(|f| f.depuis.is_some_and(|d| d.elapsed() >= Duration::from_secs(5))).map(|mut f| f.urgentes(!c.mail.is_empty())).unwrap_or_default();
+                    for m in urgentes {
+                        let _ = tx.send(Msg::Bubble(m, true));
+                    }
+                    if dernier.elapsed() >= Duration::from_secs(c.notifs.minutes as u64 * 60) {
+                        dernier = std::time::Instant::now();
+                        let l = file.lock().map(|mut f| std::mem::take(&mut f.autres)).unwrap_or_default();
+                        if let Some(m) = crate::tri::bilan(&l, c.notifs.minutes, c.notifs.resume) {
+                            let _ = tx.send(Msg::Bubble(m, true));
+                        }
+                    }
+                }
+                std::thread::sleep(Duration::from_secs(3));
+            }
         });
     }
 
@@ -412,6 +469,7 @@ pub fn run() -> Result<(), String> {
 
     let _ = std::fs::write(paths::runtime_dir().join("demon.pid"), std::process::id().to_string());
     let r = mascot::run(cfg, rx);
+    crate::silence::rendre();
     crate::bureau::retirer_script();
     let _ = std::fs::remove_file(paths::socket_file());
     r

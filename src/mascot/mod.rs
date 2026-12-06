@@ -624,6 +624,7 @@ impl App {
             _ if m.link.as_deref() == Some("majsys:lancer") => vec!["Lancer la mise à jour", "Plus tard"],
             _ if m.link.as_deref() == Some("majsys:relancer") => vec!["Relancer", "Plus tard"],
             _ if m.link.as_deref() == Some("majsys:expliquer") => vec!["Qu'en faire ?", "OK"],
+            _ if m.link.as_deref() == Some(crate::tri::LIEN) => vec!["Tout voir", "OK"],
             Kind::News if m.link.is_some() => vec!["Lire", "OK"],
             Kind::Answer => vec!["Lire en entier", "OK"],
             Kind::Mail => vec!["Résumer", "Plus tard"],
@@ -663,6 +664,13 @@ impl App {
                         Err(e) => self.maki.say(t!("Je n'ai pas pu l'ajouter : {}", e), 5.0),
                     }
                 }
+            }
+            "Tout voir" => {
+                if !self.chat.open {
+                    self.toggle_chat();
+                }
+                self.chat.input.set("/notifs".to_string());
+                self.chat.submit();
             }
             "Voir et décider" => {
                 if !self.chat.open {

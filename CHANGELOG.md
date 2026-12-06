@@ -4,6 +4,20 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Prochaine version (pas encore publiée)
 
+- **Le maki s'occupe des notifications de l'ordinateur** (Réglages → onglet du maki →
+  « Notifications de l'ordinateur », coupé par défaut) : les popups du bureau sont coupés et c'est
+  lui qui parle. Un rendez-vous, un mail ou une panne sont dits tout de suite ; pour une panne
+  (disque plein ou fragile, batterie, mémoire, surchauffe, mise à jour échouée, périphérique,
+  réseau, programme planté) il propose quoi faire, et « Qu'en faire ? » lui fait chercher la
+  cause. Le reste est résumé d'un bloc toutes les dix minutes (durée réglable), par son modèle ou
+  par un simple décompte ; publicités et rappels sans intérêt sont seulement comptés. Marche avec
+  Plasma, GNOME, Cinnamon, MATE, Xfce, dunst, swaync, mako et fnott ; ailleurs il lit les
+  notifications sans couper les popups. Rien n'est effacé : tout reste dans le centre de
+  notifications du bureau, et les popups reviennent dès que L Katta s'arrête (`lkatta notifs
+  rendre` au besoin). Les codes de connexion sont masqués avant tout résumé.
+- Notifications : l'urgence annoncée par l'application est lue, et celles des applications GNOME
+  (`org.gtk.Notifications`) sont captées aussi.
+
 - **Terminal dans la bulle** : les commandes du maki (mise à jour du système, commande acceptée)
   s'affichent et se pilotent dans la bulle, plus dans une fenêtre à part. Couleurs accordées au
   thème avec un contraste lisible, texte agrandissable (A− A+, Ctrl + / Ctrl −), boutons Oui/Non

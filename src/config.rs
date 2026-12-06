@@ -17,6 +17,8 @@ pub struct Config {
     pub payants_en_premier: bool,
     /// Garder (localement, 24 h) les notifications reçues pour pouvoir les résumer.
     pub notifications: bool,
+    /// L Katta s'occupe des notifications à la place du bureau (src/tri.rs, src/silence.rs).
+    pub notifs: NotifsCfg,
     /// Noter des souvenirs durables au fil des discussions (et s'en servir).
     pub souvenirs: bool,
     /// Un bilan de la machine une fois par semaine (place, cache, mises à jour, problèmes).
@@ -52,6 +54,24 @@ pub struct Config {
     pub documents: Documents,
     /// Notifications partagées avec les appareils liés (src/liaison.rs).
     pub liaison: LiaisonCfg,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct NotifsCfg {
+    /// Le maki s'occupe des notifications : les popups du bureau sont coupés, l'urgent est dit
+    /// tout de suite, le reste est résumé à intervalle régulier.
+    pub gerer: bool,
+    /// Minutes entre deux points sur les notifications non urgentes.
+    pub minutes: u32,
+    /// Résumer avec le modèle du maki (sinon un simple décompte par application).
+    pub resume: bool,
+}
+
+impl Default for NotifsCfg {
+    fn default() -> Self {
+        Self { gerer: false, minutes: 10, resume: true }
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -267,6 +287,7 @@ impl Default for Config {
             accueil: false,
             payants_en_premier: false,
             notifications: true,
+            notifs: NotifsCfg::default(),
             souvenirs: true,
             bilan_hebdo: true,
             index: true,
@@ -542,6 +563,7 @@ impl Config {
         self.maki.taille = self.maki.taille.clamp(0.5, 3.0);
         self.maki.texte = self.maki.texte.clamp(0.8, 2.2);
         self.maki.sommeil = [self.maki.sommeil[0] % 24, self.maki.sommeil[1] % 24];
+        self.notifs.minutes = self.notifs.minutes.clamp(1, 120);
         self.briefing.matin_h = self.briefing.matin_h.min(23);
         self.briefing.soir_h = self.briefing.soir_h.min(23);
         self.sauvegarde.garder = self.sauvegarde.garder.clamp(1, 100);

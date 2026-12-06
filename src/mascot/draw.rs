@@ -2376,6 +2376,16 @@ fn onglet(ui: &mut Ui, chat: &crate::chat::Chat, n: usize) {
             ui.toggle(t!("Numéros (arbre, escalade, téléportation)"), m.acrobaties, Act::Bascule("maki.acrobaties"));
             ui.stepper(t!("Un numéro au plus toutes les"), &format!("{} min", m.numeros_min), Act::Pas("maki.numeros_min", -5.0, 5.0, 240.0), Act::Pas("maki.numeros_min", 5.0, 5.0, 240.0));
             ui.note(t!("Les rappels s'affichent toujours, quels que soient ces réglages. Clic droit sur le maki : mode discret."));
+            let g = &cfg.notifs;
+            ui.section(t!("Notifications de l'ordinateur"));
+            ui.toggle(t!("Le maki s'en occupe à la place du bureau"), g.gerer, Act::Bascule("notifs.gerer"));
+            if g.gerer {
+                ui.stepper(t!("Un point toutes les"), &format!("{} min", g.minutes), Act::Pas("notifs.minutes", -5.0, 5.0, 120.0), Act::Pas("notifs.minutes", 5.0, 5.0, 120.0));
+                ui.toggle(t!("Résumé écrit par le modèle"), g.resume, Act::Bascule("notifs.resume"));
+                ui.note(t!("Les popups du bureau sont coupés tant que L Katta tourne, et reviennent dès qu'il s'arrête. Rendez-vous, mails et pannes sont dits tout de suite, avec une solution pour une panne ; le reste est résumé d'un bloc. Tout reste dans le centre de notifications du bureau. Les codes de connexion sont masqués avant tout résumé."));
+            } else {
+                ui.note(t!("Il coupe les popups du bureau, dit tout de suite ce qui est urgent (rendez-vous, mails, pannes) et résume le reste toutes les dix minutes."));
+            }
         }
         2 => {
             let m = &cfg.maki;
