@@ -182,7 +182,8 @@ le modèle :
 ## Liaison entre appareils (src/liaison.rs, docs/LIAISON.md)
 
 - Identité X25519 propre à chaque appareil, clé privée au trousseau (attributs propres au dossier de
-  données) ; seule la clé publique est écrite à côté (`liaison/identite.pub`).
+  données) ; seule la clé publique est écrite à côté (`liaison/identite.pub`), pour l'œil : elle est
+  toujours recalculée d'après la clé privée, et le fichier refait s'il manque ou a été changé.
 - Échange hybride post-quantique (docs/LIAISON.md) : ML-KEM-768 mêlé à Noise en `psk0`, lié par le
   prologue, sans repli. Identité : secret par paire d'appareils créé à l'appairage, mêlé à `psk0`, masqué
   dans `appareils.json` par une clé aléatoire du trousseau (le coffre), avec un aléa et un sceau
@@ -190,11 +191,13 @@ le modèle :
   vérification orientable, masque dérivé de la clé privée, canal resté ouvert après un retrait).
   Limites : crate `ml-kem` sans audit publié ; pas d'audit par un cryptographe ; crate `spake2`
   sans audit publié non plus ; SPAKE2 n'est pas post-quantique, mais le code d'invitation ne sert
-  qu'une fois et ne protège aucun secret durable ; secrets non effacés de la mémoire.
+  qu'une fois et ne protège aucun secret durable ; les secrets sont effacés de la mémoire après
+  usage (`zeroize`), sauf les copies que font `snow` et la lecture du trousseau.
 - Canal Noise `XXpsk0_25519_ChaChaPoly_BLAKE2s` : authentification mutuelle, secret persistant. Seuls les
   appareils de `liaison/appareils.json` passent ; un inconnu est refusé et noté dans `liaison/journal.txt`
-  (heure, adresse ; jamais de clé). Retirer un appareil coupe aussi ses canaux déjà ouverts. Seize
-  connexions au plus attendent en même temps d'être authentifiées.
+  (heure, adresse ; jamais de clé ; 256 Kio au plus, un seul ancien journal gardé). Retirer un
+  appareil coupe aussi ses canaux déjà ouverts. Seize connexions au plus attendent en même temps
+  d'être authentifiées, et toute la poignée de main doit finir en 20 secondes.
 - Appairage `XXpsk0+psk3` : code à usage unique (40 bits, 5 minutes), consommé par toute tentative, même
   ratée, et passé par SPAKE2 (pas de recherche hors ligne du code) ; code de vérification à 6 chiffres tiré de la poignée de main et de deux aléas engagés avant
   d'être révélés, confirmé des deux côtés (un intermédiaire, même avec le code d'invitation, donne

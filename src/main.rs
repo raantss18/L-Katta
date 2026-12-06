@@ -118,7 +118,7 @@ Utilisation : lkatta [commande]
   version
 
 Souris : clic = bulle de discussion, glisser = l'attraper et le lancer (près d'un
-bord, il s'y agrippe ; en haut, il s'y suspend), clic droit = discret,
+bord, il s'y agrippe ; en haut, il s'y suspend), clic droit = notifications et discret,
 clic molette = un numéro au hasard, clic sur une bulle = la fermer.
 ")
 }

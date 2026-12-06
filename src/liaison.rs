@@ -24,6 +24,7 @@ use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL
 use blake2::{Blake2s256, Digest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::paths;
 
@@ -40,6 +41,11 @@ const MODE_APPAIRAGE: u8 = b'P';
 pub const INVITATION: Duration = Duration::from_secs(5 * 60);
 /// Temps laissé pour comparer et confirmer le code de vérification.
 const CONFIRMATION: Duration = Duration::from_secs(120);
+/// Temps laissé à toute la poignée de main (ML-KEM, SPAKE2, Noise), du premier octet au dernier :
+/// envoyer un octet de temps en temps ne tient pas une connexion ouverte plus longtemps.
+const POIGNEE: Duration = Duration::from_secs(if cfg!(test) { 2 } else { 20 });
+/// Taille de `journal.txt` au-delà de laquelle il passe en `journal.1.txt` (un seul ancien gardé).
+const JOURNAL_MAX: u64 = 256 * 1024;
 
 /// Un appareil lié.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -63,6 +69,11 @@ pub struct Appareil {
 }
 
 impl Appareil {
+    /// Lié par une version sans secret de paire : il faut le retirer puis le relier.
+    pub fn a_relier(&self) -> bool {
+        self.secret.is_empty()
+    }
+
     /// Empreinte courte de la clé (à comparer à l'œil si besoin).
     pub fn empreinte(&self) -> String {
         B64.decode(&self.cle).map(|k| empreinte(&k)).unwrap_or_default()
@@ -106,11 +117,51 @@ fn ecrire_trame(s: &mut TcpStream, b: &[u8]) -> std::io::Result<()> {
     s.write_all(b)
 }
 
+thread_local! {
+    /// Heure limite de la poignée de main en cours sur ce fil (aucune une fois le canal ouvert).
+    static ECHEANCE: std::cell::Cell<Option<Instant>> = const { std::cell::Cell::new(None) };
+}
+
+/// Tant qu'elle vit, toutes les lectures de ce fil doivent finir avant l'heure limite.
+struct Echeance;
+
+impl Echeance {
+    fn dans(d: Duration) -> Echeance {
+        ECHEANCE.set(Some(Instant::now() + d));
+        Echeance
+    }
+}
+
+impl Drop for Echeance {
+    fn drop(&mut self) {
+        ECHEANCE.set(None);
+    }
+}
+
+/// `read_exact`, mais borné par l'échéance du fil : le délai de chaque lecture est le temps qui reste.
+fn lire_tout(s: &mut TcpStream, b: &mut [u8]) -> std::io::Result<()> {
+    let Some(fin) = ECHEANCE.get() else { return s.read_exact(b) };
+    let trop_long = || std::io::Error::new(std::io::ErrorKind::TimedOut, "poignée de main trop longue");
+    let mut lu = 0;
+    while lu < b.len() {
+        let reste = fin.checked_duration_since(Instant::now()).filter(|d| !d.is_zero()).ok_or_else(trop_long)?;
+        s.set_read_timeout(Some(reste))?;
+        match s.read(&mut b[lu..]) {
+            Ok(0) => return Err(std::io::ErrorKind::UnexpectedEof.into()),
+            Ok(n) => lu += n,
+            Err(e) if e.kind() == std::io::ErrorKind::Interrupted => {}
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => return Err(trop_long()),
+            Err(e) => return Err(e),
+        }
+    }
+    Ok(())
+}
+
 fn lire_trame(s: &mut TcpStream) -> std::io::Result<Vec<u8>> {
     let mut n = [0u8; 2];
-    s.read_exact(&mut n)?;
+    lire_tout(s, &mut n)?;
     let mut b = vec![0u8; u16::from_be_bytes(n) as usize];
-    s.read_exact(&mut b)?;
+    lire_tout(s, &mut b)?;
     Ok(b)
 }
 
@@ -129,6 +180,12 @@ const TAILLE_CHIFFRE_KEM: usize = 1088;
 struct Kem {
     secret: [u8; 32],
     prologue: Vec<u8>,
+}
+
+impl Drop for Kem {
+    fn drop(&mut self) {
+        self.secret.zeroize();
+    }
 }
 
 fn lier_kem(secret: &[u8], cle: &[u8], chiffre: &[u8]) -> Result<Kem, String> {
@@ -175,7 +232,7 @@ fn kem_repondeur(s: &mut TcpStream) -> Result<Kem, String> {
 /// SPAKE2 (RFC 9382, crate `spake2`) entre celui qui rejoint (A) et celui qui invite (B). Rend
 /// la clé pré-partagée `psk3` de Noise et allonge le prologue des deux messages : un code faux
 /// donne une autre clé, et la poignée de main échoue sans rien apprendre sur le code.
-fn pake(s: &mut TcpStream, mot_de_passe: &[u8; 32], initiateur: bool, k: &mut Kem) -> Result<[u8; 32], String> {
+fn pake(s: &mut TcpStream, mot_de_passe: &[u8; 32], initiateur: bool, k: &mut Kem) -> Result<Zeroizing<[u8; 32]>, String> {
     use spake2::{Ed25519Group, Identity, Password, Spake2};
     let (mdp, a, b) = (Password::new(mot_de_passe), Identity::new(b"lkatta-rejoint"), Identity::new(b"lkatta-invite"));
     let (etat, mien) = if initiateur { Spake2::<Ed25519Group>::start_a(&mdp, &a, &b) } else { Spake2::<Ed25519Group>::start_b(&mdp, &a, &b) };
@@ -187,10 +244,10 @@ fn pake(s: &mut TcpStream, mot_de_passe: &[u8; 32], initiateur: bool, k: &mut Ke
         ecrire_trame(s, &mien).map_err(err)?;
         m
     };
-    let cle = etat.finish(&sien).map_err(|_| t!("l'autre appareil a une version trop ancienne de L Katta (échange post-quantique absent)").to_string())?;
+    let cle = Zeroizing::new(etat.finish(&sien).map_err(|_| t!("l'autre appareil a une version trop ancienne de L Katta (échange post-quantique absent)").to_string())?);
     let (de_a, de_b) = if initiateur { (&mien, &sien) } else { (&sien, &mien) };
     k.prologue.extend_from_slice(&condense(&[b"lkatta-pake-messages", de_a, de_b]));
-    Ok(condense(&[b"lkatta-pake", &cle, &k.prologue]))
+    Ok(Zeroizing::new(condense(&[b"lkatta-pake", &cle, &k.prologue])))
 }
 
 // --- Secret de paire (authentification post-quantique) ---------------------------------------
@@ -206,8 +263,8 @@ fn condense(parties: &[&[u8]]) -> [u8; 32] {
 }
 
 /// Secret de paire : les deux aléas échangés dans le canal d'appairage, liés à sa poignée de main.
-fn secret_de_paire(alea_initiateur: &[u8], alea_repondeur: &[u8], poignee: &[u8]) -> [u8; 32] {
-    condense(&[b"lkatta-paire", alea_initiateur, alea_repondeur, poignee])
+fn secret_de_paire(alea_initiateur: &[u8], alea_repondeur: &[u8], poignee: &[u8]) -> Zeroizing<[u8; 32]> {
+    Zeroizing::new(condense(&[b"lkatta-paire", alea_initiateur, alea_repondeur, poignee]))
 }
 
 /// Étiquette qui dit au répondeur quelle paire appelle, sans rien révéler : elle change à chaque
@@ -217,8 +274,8 @@ fn etiquette(secret: &[u8; 32], k: &Kem) -> [u8; 32] {
 }
 
 /// Clé pré-partagée de Noise : secret de ML-KEM et secret de paire ensemble.
-fn cle_de_session(secret: &[u8; 32], k: &Kem) -> [u8; 32] {
-    condense(&[b"lkatta-session", &k.secret, secret])
+fn cle_de_session(secret: &[u8; 32], k: &Kem) -> Zeroizing<[u8; 32]> {
+    Zeroizing::new(condense(&[b"lkatta-session", &k.secret, secret]))
 }
 
 /// Engagement sur un aléa de l'appairage (révélé ensuite).
@@ -337,6 +394,12 @@ struct Invitation {
     expire: Instant,
 }
 
+impl Drop for Invitation {
+    fn drop(&mut self) {
+        self.psk.zeroize();
+    }
+}
+
 /// La liaison d'un appareil : identité, dossier des appareils liés, appairage en cours.
 pub struct Liaison {
     dossier: PathBuf,
@@ -357,6 +420,13 @@ pub struct Liaison {
     canaux: Mutex<Vec<(Vec<u8>, std::sync::Weak<std::sync::atomic::AtomicBool>)>>,
 }
 
+impl Drop for Liaison {
+    fn drop(&mut self) {
+        self.prive.zeroize();
+        self.coffre.zeroize();
+    }
+}
+
 fn params(p: &str) -> snow::params::NoiseParams {
     p.parse().expect("paramètres Noise")
 }
@@ -366,6 +436,12 @@ fn nouveau_coffre() -> [u8; 32] {
     let mut c = [0u8; 32];
     getrandom::fill(&mut c).expect("aléa du système");
     c
+}
+
+/// Clé publique X25519 d'une clé privée : celle que Noise présente à l'autre appareil.
+fn publique_de(prive: &[u8]) -> Option<Vec<u8>> {
+    let p = Zeroizing::new(<[u8; 32]>::try_from(prive).ok()?);
+    Some(curve25519_dalek::MontgomeryPoint::mul_base_clamped(*p).to_bytes().to_vec())
 }
 
 /// Nouvelle paire de clés X25519.
@@ -447,12 +523,10 @@ impl Liaison {
         self.sauver(&l)
     }
 
-    /// Masque du secret d'une paire dans `appareils.json` : il dépend de la clé privée (au
-    /// trousseau) et de la clé de l'autre appareil.
     /// Masque du secret d'une paire dans `appareils.json` : il dépend du coffre (clé aléatoire
     /// au trousseau, sans lien avec X25519), d'un aléa propre à l'entrée et de l'autre appareil.
-    fn masque(&self, alea: &[u8], cle_b64: &str) -> [u8; 32] {
-        condense(&[b"lkatta-masque", &self.coffre, alea, cle_b64.as_bytes()])
+    fn masque(&self, alea: &[u8], cle_b64: &str) -> Zeroizing<[u8; 32]> {
+        Zeroizing::new(condense(&[b"lkatta-masque", &self.coffre, alea, cle_b64.as_bytes()]))
     }
 
     fn sceau(&self, alea: &[u8], cle_b64: &str, secret: &[u8; 32]) -> [u8; 32] {
@@ -466,20 +540,20 @@ impl Liaison {
         getrandom::fill(&mut alea).expect("aléa du système");
         let m = self.masque(&alea, cle_b64);
         let mut v = alea.to_vec();
-        v.extend(secret.iter().zip(m).map(|(a, b)| a ^ b));
+        v.extend(secret.iter().zip(m.iter()).map(|(a, b)| a ^ b));
         v.extend_from_slice(&self.sceau(&alea, cle_b64, secret)[..16]);
         B64.encode(v)
     }
 
     /// Secret de la paire formée avec cet appareil ; absent s'il a été lié par une version sans ce secret.
-    fn secret_de(&self, a: &Appareil) -> Option<[u8; 32]> {
+    fn secret_de(&self, a: &Appareil) -> Option<Zeroizing<[u8; 32]>> {
         let b = B64.decode(&a.secret).ok()?;
         if b.len() != 64 {
             return None;
         }
         let (alea, reste) = b.split_at(16);
         let m = self.masque(alea, &a.cle);
-        let mut s = [0u8; 32];
+        let mut s = Zeroizing::new([0u8; 32]);
         for i in 0..32 {
             s[i] = reste[i] ^ m[i];
         }
@@ -510,6 +584,10 @@ impl Liaison {
         let f = self.dossier.join("journal.txt");
         let ligne = format!("{} {quoi}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));
         let _ = std::fs::create_dir_all(&self.dossier);
+        // Un inconnu qui frappe sans cesse ne remplit pas le disque : un seul ancien journal gardé.
+        if std::fs::metadata(&f).is_ok_and(|m| m.len() > JOURNAL_MAX) {
+            let _ = std::fs::rename(&f, self.dossier.join("journal.1.txt"));
+        }
         use std::os::unix::fs::OpenOptionsExt;
         if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).mode(0o600).open(f) {
             let _ = f.write_all(ligne.as_bytes());
@@ -634,6 +712,7 @@ impl Liaison {
     }
 
     fn repondre_canal(&self, mut flux: TcpStream, pair: SocketAddr) -> Result<Canal, String> {
+        let _limite = Echeance::dans(POIGNEE);
         let k = kem_repondeur(&mut flux)?;
         // Qui appelle ? Celui dont le secret de paire donne cette étiquette ; personne d'autre ne passe.
         let recue = lire_trame(&mut flux).map_err(err)?;
@@ -656,6 +735,7 @@ impl Liaison {
         let mut flux = TcpStream::connect_timeout(&adr, Duration::from_secs(5)).map_err(|e| t!("{} injoignable ({})", a.nom, e))?;
         let _ = flux.set_read_timeout(Some(Duration::from_secs(10)));
         flux.write_all(&[MODE_CANAL]).map_err(err)?;
+        let _limite = Echeance::dans(POIGNEE);
         let attendue = B64.decode(&a.cle).map_err(err)?;
         let secret = self.secret_de(a).ok_or_else(|| t!("« {} » a été lié avec une version plus ancienne : retire-le puis relie-le, sur les deux appareils", a.nom))?;
         let k = kem_initiateur(&mut flux).map_err(|e| t!("{} : {}", a.nom, e))?;
@@ -709,11 +789,14 @@ impl Liaison {
 
     /// Poignée de main avec la clé pré-partagée, code de vérification, accord des deux côtés.
     fn appairer(&self, mut flux: TcpStream, pair: SocketAddr, psk: &[u8; 32], initiateur: bool, empreinte_attendue: Option<&str>, adresse_connue: Option<SocketAddr>) -> Result<String, String> {
+        let limite = Echeance::dans(POIGNEE);
         let mut k = if initiateur { kem_initiateur(&mut flux) } else { kem_repondeur(&mut flux) }?;
         let psk3 = pake(&mut flux, psk, initiateur, &mut k)?;
         let b = snow::Builder::new(params(NOISE_APPAIRAGE)).local_private_key(&self.prive).map_err(err)?.prologue(&k.prologue).map_err(err)?.psk(0, &k.secret).map_err(err)?.psk(3, &psk3).map_err(err)?;
         let h = if initiateur { b.build_initiator() } else { b.build_responder() }.map_err(err)?;
         let (h, distante) = poignee(&mut flux, h, initiateur)?;
+        // Le code était bon : la suite attend la personne (comparer, confirmer), avec ses propres délais.
+        drop(limite);
         if let Some(k) = empreinte_attendue
             && empreinte(&distante) != k
         {
@@ -725,8 +808,8 @@ impl Liaison {
         // Chacun donne son nom et son port d'écoute.
         let port = self.ecoute.lock().unwrap_or_else(|e| e.into_inner()).first().map(|a| a.port()).unwrap_or(PORT);
         // Et la moitié du secret de paire, tirée au hasard (le canal est déjà chiffré, hybride).
-        let mut alea = [0u8; 32];
-        getrandom::fill(&mut alea).map_err(err)?;
+        let mut alea = Zeroizing::new([0u8; 32]);
+        getrandom::fill(&mut *alea).map_err(err)?;
         // Chacun s'engage d'abord sur son aléa (son condensé), et ne le révèle qu'après avoir reçu
         // l'engagement de l'autre : le code de vérification en dépend, donc personne ne peut
         // l'orienter en essayant des clés jusqu'à tomber sur le même code des deux côtés.
@@ -736,14 +819,14 @@ impl Liaison {
         c.envoyer(&json!({"nom": self.nom, "port": port, "version": env!("CARGO_PKG_VERSION"), "engagement": B64.encode(engagement(&alea))}))?;
         let lui = c.recevoir()?;
         let son_engagement = trente_deux(&lui, "engagement")?;
-        c.envoyer(&json!({"alea": B64.encode(alea)}))?;
-        let son_alea = trente_deux(&c.recevoir()?, "alea")?;
-        if !egaux(&engagement(&son_alea), &son_engagement) || egaux(&son_alea, &alea) {
+        c.envoyer(&json!({"alea": B64.encode(*alea)}))?;
+        let son_alea = Zeroizing::new(trente_deux(&c.recevoir()?, "alea")?);
+        if !egaux(&engagement(&son_alea), &son_engagement) || egaux(&son_alea[..], &alea[..]) {
             return Err(t!("l'autre appareil n'a pas tenu son engagement : appairage refusé").into());
         }
         let (a_i, a_r) = if initiateur { (&alea, &son_alea) } else { (&son_alea, &alea) };
-        let secret = secret_de_paire(a_i, a_r, &empreinte_poignee);
-        let code = verification(&condense(&[b"lkatta-verification", &empreinte_poignee, a_i, a_r]));
+        let secret = secret_de_paire(&a_i[..], &a_r[..], &empreinte_poignee);
+        let code = verification(&condense(&[b"lkatta-verification", &empreinte_poignee, &a_i[..], &a_r[..]]));
         let nom = nom_propre(lui["nom"].as_str().unwrap_or("?"));
         let son_port = lui["port"].as_u64().and_then(|p| u16::try_from(p).ok()).unwrap_or(PORT);
         // Comparer à l'œil, puis confirmer ici ; l'autre fait de même.
@@ -859,8 +942,13 @@ fn identite() -> Result<(Vec<u8>, Vec<u8>, [u8; 32]), String> {
     if let Some(p) = crate::cles::lookup(&a) {
         let (p, c) = p.trim().split_once(':').unwrap_or((p.trim(), ""));
         if let Ok(prive) = B64.decode(p)
-            && let Some(public) = std::fs::read_to_string(&pubf).ok().and_then(|s| B64.decode(s.trim()).ok())
+            && let Some(public) = publique_de(&prive)
         {
+            // `identite.pub` n'est qu'une copie pour l'œil : la clé publique vient toujours de la
+            // clé privée du trousseau, et le fichier est refait s'il manque ou s'il a été changé.
+            if std::fs::read_to_string(&pubf).ok().and_then(|s| B64.decode(s.trim()).ok()).as_ref() != Some(&public) {
+                let _ = paths::write_private(&pubf, B64.encode(&public).as_bytes());
+            }
             let coffre = match B64.decode(c).ok().and_then(|c| <[u8; 32]>::try_from(c).ok()) {
                 Some(c) => c,
                 // Identité créée avant le coffre : on l'ajoute, la clé privée ne change pas.
@@ -980,9 +1068,11 @@ pub fn adresses_ecoute() -> Vec<SocketAddr> {
     }
     let mut v = vec![];
     if crate::config::which("tailscale")
-        && let Ok(o) = crate::hote::commande("tailscale").args(["ip", "-4"]).output()
+        && let Ok(o) = crate::hote::commande("tailscale").arg("ip").output()
     {
         v.extend(String::from_utf8_lossy(&o.stdout).lines().filter_map(|l| l.trim().parse::<IpAddr>().ok()).filter(tailscale));
+        // IPv4 d'abord : c'est elle qui va dans le code QR ; l'IPv6 sert aux réseaux sans IPv4.
+        v.sort_by_key(IpAddr::is_ipv6);
     }
     if v.is_empty() {
         // Adresse locale principale (sans rien envoyer : `connect` UDP ne fait que choisir la route).
@@ -997,9 +1087,12 @@ pub fn adresses_ecoute() -> Vec<SocketAddr> {
     v.into_iter().map(|ip| SocketAddr::new(ip, port)).collect()
 }
 
-/// Adresse Tailscale (100.64.0.0/10).
+/// Adresse Tailscale (100.64.0.0/10, ou fd7a:115c:a1e0::/48 en IPv6).
 fn tailscale(ip: &IpAddr) -> bool {
-    matches!(ip, IpAddr::V4(v) if v.octets()[0] == 100 && (64..128).contains(&v.octets()[1]))
+    match ip {
+        IpAddr::V4(v) => v.octets()[0] == 100 && (64..128).contains(&v.octets()[1]),
+        IpAddr::V6(v) => v.segments()[..3] == [0xfd7a, 0x115c, 0xa1e0],
+    }
 }
 
 /// Adresse privée (réseau local ou Tailscale), jamais publique.
@@ -1096,6 +1189,9 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             }
             for a in v {
                 println!("  {} · {} · {} · {}", a.nom, a.adresse, a.empreinte(), a.vu);
+                if a.a_relier() {
+                    println!("    {}", t!("À relier : lié avec une version plus ancienne. Retire-le puis relie-le, sur les deux appareils."));
+                }
             }
             Ok(())
         }
@@ -2708,12 +2804,12 @@ mod tests {
         let t = std::thread::spawn(move || {
             let mut k = kem();
             let c = pake(&mut b, &pb, false, &mut k).unwrap();
-            (c, k.prologue)
+            (*c, k.prologue.clone())
         });
         let mut k = kem();
-        let ca = pake(&mut a, &pa, true, &mut k).unwrap();
+        let ca = *pake(&mut a, &pa, true, &mut k).unwrap();
         let (cb, prologue_b) = t.join().unwrap();
-        (ca, cb, k.prologue, prologue_b)
+        (ca, cb, k.prologue.clone(), prologue_b)
     }
 
     #[test]
@@ -2727,6 +2823,94 @@ mod tests {
         assert_ne!(ca, cb);
         // Chaque échange donne une autre clé, même avec le même code.
         assert_ne!(essai_pake("ABCDEFGH", "ABCDEFGH").0, essai_pake("ABCDEFGH", "ABCDEFGH").0);
+    }
+
+    /// Une poignée de main Noise entre deux bouts : un canal s'ouvre-t-il ?
+    fn noise_passe(prologue_i: &[u8], psk_i: &[u8; 32], prologue_r: &[u8], psk_r: &[u8; 32]) -> bool {
+        let (pa, pb) = (nouvelle_paire(), nouvelle_paire());
+        let mut i = snow::Builder::new(params(NOISE)).local_private_key(&pa.0).unwrap().prologue(prologue_i).unwrap().psk(0, psk_i).unwrap().build_initiator().unwrap();
+        let mut r = snow::Builder::new(params(NOISE)).local_private_key(&pb.0).unwrap().prologue(prologue_r).unwrap().psk(0, psk_r).unwrap().build_responder().unwrap();
+        let (mut m, mut x) = (vec![0u8; 65535], vec![0u8; 65535]);
+        let n = i.write_message(&[], &mut m).unwrap();
+        if r.read_message(&m[..n], &mut x).is_err() {
+            return false;
+        }
+        let n = r.write_message(&[], &mut m).unwrap();
+        if i.read_message(&m[..n], &mut x).is_err() {
+            return false;
+        }
+        let n = i.write_message(&[], &mut m).unwrap();
+        r.read_message(&m[..n], &mut x).is_ok()
+    }
+
+    #[test]
+    fn prologue_ou_cle_de_session_differents_pas_de_canal() {
+        let k = Kem { secret: [3u8; 32], prologue: [PROLOGUE, &[9u8; 32]].concat() };
+        let cle = cle_de_session(&[5u8; 32], &k);
+        assert!(noise_passe(&k.prologue, &cle, &k.prologue, &cle), "mêmes valeurs : le canal s'ouvre");
+        // Le prologue seul diffère (clé ML-KEM ou chiffré changés en route, secret intact).
+        let mut autre = k.prologue.clone();
+        *autre.last_mut().unwrap() ^= 1;
+        assert!(!noise_passe(&k.prologue, &cle, &autre, &cle));
+        // La clé de session seule diffère : mauvais secret de paire…
+        assert!(!noise_passe(&k.prologue, &cle, &k.prologue, &cle_de_session(&[6u8; 32], &k)));
+        // … ou mauvais secret ML-KEM.
+        let k2 = Kem { secret: [4u8; 32], prologue: k.prologue.clone() };
+        assert!(!noise_passe(&k.prologue, &cle, &k.prologue, &cle_de_session(&[5u8; 32], &k2)));
+    }
+
+    #[test]
+    fn poignee_de_main_bornee_dans_le_temps() {
+        let (a, _b, d) = deux("lenteur");
+        let adr = a.ecoute.lock().unwrap()[0];
+        let mut s = TcpStream::connect(adr).unwrap();
+        s.write_all(&[MODE_CANAL]).unwrap();
+        // Un octet de temps en temps : chaque lecture arrive bien avant son délai, mais l'ensemble
+        // dépasse l'échéance, et la connexion est fermée.
+        let debut = Instant::now();
+        let mut ferme = false;
+        s.set_read_timeout(Some(Duration::from_millis(100))).unwrap();
+        while debut.elapsed() < POIGNEE * 3 {
+            let _ = s.write_all(&[4]);
+            let mut b = [0u8; 1];
+            if matches!(s.read(&mut b), Ok(0)) {
+                ferme = true;
+                break;
+            }
+        }
+        assert!(ferme, "la connexion lente n'a pas été fermée");
+        assert!(debut.elapsed() >= POIGNEE - Duration::from_millis(300) && debut.elapsed() < POIGNEE * 2, "{:?}", debut.elapsed());
+        // Le refus est noté juste après la fermeture.
+        let lire = || std::fs::read_to_string(d.join("a").join("journal.txt")).unwrap_or_default();
+        for _ in 0..50 {
+            if lire().contains("trop longue") {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(lire().contains("trop longue"), "{}", lire());
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    #[test]
+    fn cle_publique_tiree_de_la_cle_privee() {
+        let (prive, public) = nouvelle_paire();
+        assert_eq!(publique_de(&prive), Some(public));
+        assert_eq!(publique_de(&prive[..31]), None);
+    }
+
+    #[test]
+    fn journal_tourne_au_lieu_de_grossir() {
+        let d = std::env::temp_dir().join(format!("lkatta-liaison-journal-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let l = essai_paire(&d, "pc");
+        l.noter("première ligne");
+        std::fs::write(d.join("journal.txt"), vec![b'x'; JOURNAL_MAX as usize + 1]).unwrap();
+        l.noter("après la rotation");
+        assert_eq!(std::fs::metadata(d.join("journal.1.txt")).unwrap().len(), JOURNAL_MAX + 1);
+        let j = std::fs::read_to_string(d.join("journal.txt")).unwrap();
+        assert!(j.ends_with("après la rotation\n") && j.len() < 100);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     #[test]
@@ -2775,6 +2959,9 @@ mod tests {
         assert!(privee(&"100.81.100.67".parse().unwrap()));
         assert!(privee(&"192.168.1.23".parse().unwrap()));
         assert!(!privee(&"8.8.8.8".parse().unwrap()));
+        assert!(tailscale(&"fd7a:115c:a1e0::3835:1".parse().unwrap()) && privee(&"fd7a:115c:a1e0::3835:1".parse().unwrap()));
+        assert!(!tailscale(&"fd00::1".parse().unwrap()) && !tailscale(&"2001:db8::1".parse().unwrap()) && !tailscale(&"192.168.1.23".parse().unwrap()));
+        assert_eq!(adresse_complete("[fd7a:115c:a1e0::1]:47830").unwrap().port(), PORT);
         assert_eq!(adresse_complete("100.81.100.67").unwrap().port(), PORT);
         assert_eq!(psk("abcd-efgh"), psk("ABCDEFGH"));
         assert_ne!(psk("ABCDEFGH"), psk("ABCDEFGJ"));

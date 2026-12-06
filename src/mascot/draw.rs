@@ -2305,6 +2305,9 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
             Ok(vu) => ui.note(&t!("{} · vu le {} · {}", a.nom, vu, a.adresse)),
             Err(_) => ui.note(&t!("{} · pas encore joint · {}", a.nom, a.adresse)),
         }
+        if a.a_relier() {
+            ui.note(t!("À relier : lié avec une version plus ancienne. Retire-le puis relie-le, sur les deux appareils."));
+        }
         ui.buttons(&[(t!("Lui parler"), Act::ParlerA(a.nom.clone()), true), (t!("Son terminal"), Act::TerminalDe(a.nom.clone()), false), (t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Copier mes clés"), Act::CopierOuvrir(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
         if let Some((cible, v)) = &chat.copie
             && cible == &a.nom
@@ -2375,7 +2378,7 @@ fn onglet(ui: &mut Ui, chat: &crate::chat::Chat, n: usize) {
             ui.stepper(t!("Remarques au plus toutes les"), &format!("{} min", m.parole_min), Act::Pas("maki.parole_min", -5.0, 5.0, 240.0), Act::Pas("maki.parole_min", 5.0, 5.0, 240.0));
             ui.toggle(t!("Numéros (arbre, escalade, téléportation)"), m.acrobaties, Act::Bascule("maki.acrobaties"));
             ui.stepper(t!("Un numéro au plus toutes les"), &format!("{} min", m.numeros_min), Act::Pas("maki.numeros_min", -5.0, 5.0, 240.0), Act::Pas("maki.numeros_min", 5.0, 5.0, 240.0));
-            ui.note(t!("Les rappels s'affichent toujours, quels que soient ces réglages. Clic droit sur le maki : mode discret."));
+            ui.note(t!("Les rappels s'affichent toujours, quels que soient ces réglages. Clic droit sur le maki : notifications et mode discret."));
             let g = &cfg.notifs;
             ui.section(t!("Notifications de l'ordinateur"));
             ui.toggle(t!("Le maki s'en occupe à la place du bureau"), g.gerer, Act::Bascule("notifs.gerer"));
@@ -2560,7 +2563,7 @@ fn etape_accueil(ui: &mut Ui, chat: &crate::chat::Chat, e: usize) {
         }
         3 => {
             let m = &cfg.maki;
-            ui.note(t!("Je me tais pendant tes visios, tes présentations, en plein écran et en « Ne pas déranger ». Clic droit sur moi : mode discret."));
+            ui.note(t!("Je me tais pendant tes visios, tes présentations, en plein écran et en « Ne pas déranger ». Clic droit sur moi : notifications et mode discret."));
             ui.chips(t!("Où il se promène"), &[("bords", t!("Sur les bords")), ("libre", t!("Partout"))], &m.zone, "maki.zone");
             ui.toggle(t!("Numéros (arbre, escalade, téléportation)"), m.acrobaties, Act::Bascule("maki.acrobaties"));
             let c = if m.conseils_h == 0 { t!("jamais").to_string() } else { format!("{} h", m.conseils_h) };

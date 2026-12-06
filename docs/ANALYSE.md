@@ -53,7 +53,7 @@
 4. Pas de numéro (arbre, escalade, téléportation…) les 2 premières minutes, puis au plus
    un toutes les 6 min environ (`numeros_min`).
 5. Il dort la nuit (23 h–7 h par défaut) et se réveille pour un rappel.
-6. Survolé, il s'arrête ; clic droit = discret ; il ne prend jamais le clavier de lui-même.
+6. Survolé, il s'arrête ; clic droit = notifications et mode discret ; il ne prend jamais le clavier de lui-même.
 
 ## 4. Risques et réponses
 

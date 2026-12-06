@@ -406,12 +406,15 @@ pub fn run() -> Result<(), String> {
                     // L'urgent : quelques secondes d'attente pour regrouper ce qui arrive ensemble.
                     let urgentes = file.lock().ok().filter(|f| f.depuis.is_some_and(|d| d.elapsed() >= Duration::from_secs(5))).map(|mut f| f.urgentes(!c.mail.is_empty())).unwrap_or_default();
                     for m in urgentes {
+                        // Gardé pour en reparler (clic droit, /notifs).
+                        crate::notifs::noter_point(&m.title, &m.text);
                         let _ = tx.send(Msg::Bubble(m, true));
                     }
                     if dernier.elapsed() >= Duration::from_secs(c.notifs.minutes as u64 * 60) {
                         dernier = std::time::Instant::now();
                         let l = file.lock().map(|mut f| std::mem::take(&mut f.autres)).unwrap_or_default();
                         if let Some(m) = crate::tri::bilan(&l, c.notifs.minutes, c.notifs.resume) {
+                            crate::notifs::noter_point(&m.title, &m.text);
                             let _ = tx.send(Msg::Bubble(m, true));
                         }
                     }

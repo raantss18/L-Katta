@@ -116,7 +116,7 @@ pub fn schemas() -> Value {
         tool("lecteur", "Commande le lecteur de musique ou de vidéo ouvert : lecture_pause, suivant, precedent.",
              json!({"action": {"type": "string", "enum": ["lecture_pause", "suivant", "precedent"]}}), &["action"]),
         tool("luminosite", "Règle la luminosité de l'écran (0 à 100 %).", json!({"valeur": {"type": "integer"}}), &["valeur"]),
-        tool("notifications_recentes", "Notifications reçues ces dernières 24 heures (application, titre, texte), des plus récentes aux plus anciennes.",
+        tool("notifications_recentes", "Notifications reçues ces dernières 24 heures (application, titre, texte), des plus récentes aux plus anciennes, et ce que le maki en a déjà dit (alertes, points réguliers). À appeler quand il parle de ses notifications, d'une alerte ou d'un résumé que le maki a affiché.",
              json!({"nombre": {"type": "integer"}}), &[]),
         tool("lire_fenetre", "Lit le TEXTE de la fenêtre active (document, page web, terminal, mail…) par l'accessibilité du bureau, sans capture d'image : plus rapide et plus juste que regarder_ecran pour du texte. À essayer d'abord quand il parle de « ce document », « cette page », « ce que je lis ». Demande son accord.",
              json!({}), &[]),
@@ -307,7 +307,7 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
         "fenetres_lister" | "fenetre" | "taper" | "touches" | "son" | "lecteur" | "luminosite" => controler(name, a, cfg, &regles, host),
         "notifications_recentes" => {
             let n = a.get("nombre").and_then(Value::as_u64).unwrap_or(30) as usize;
-            Ok(external(crate::notifs::texte(&crate::notifs::load(), n)))
+            Ok(external(crate::notifs::pour_discuter(n)))
         }
         "lire_fenetre" => {
             let (titre, classe) = crate::atspi::derniere_fenetre();

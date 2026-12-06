@@ -157,3 +157,5 @@
   Secret de paire (`secret_de_paire`, `etiquette`, `cle_de_session`, `Appareil::secret` masqué par
   `Liaison::masque`) : identité qui résiste au quantique ; un appareil sans secret est à relier.
   Appairage : le code d'invitation passe par SPAKE2 (`pake`, crate `spake2`), jamais utilisé comme clé.
+  Poignée de main bornée par `Echeance` (20 s, lue par `lire_tout`) ; secrets en `Zeroizing` ;
+  clé publique par `publique_de`, jamais lue de `identite.pub`.

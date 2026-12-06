@@ -61,7 +61,7 @@ const ASTUCES: &[&str] = &[
     "Clique-moi pour discuter. Je peux chercher un fichier, ouvrir une appli ou faire le point sur ta machine.",
     "Attrape-moi et lance-moi ! Près d'un bord je m'y accroche, en haut je m'y suspends.",
     "Tape /reglages dans ma bulle : tu verras tous mes réglages, et /regle pour en changer un.",
-    "Tu me trouves trop bavard ? Clic droit sur moi : je deviens discret.",
+    "Tu me trouves trop bavard ? Clic droit sur moi, puis « Mode discret ».",
     "Je peux te rappeler quelque chose : « rappelle-moi d'appeler Hery à 18h30 ».",
     "Dans ma bulle, clique sur une de mes réponses : elle part dans le presse-papiers.",
     "/modeles 1 te montre les modèles d'IA que je peux utiliser ; /regle moteur 1 modele … pour en choisir un.",

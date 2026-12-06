@@ -625,6 +625,8 @@ impl App {
             _ if m.link.as_deref() == Some("majsys:relancer") => vec!["Relancer", "Plus tard"],
             _ if m.link.as_deref() == Some("majsys:expliquer") => vec!["Qu'en faire ?", "OK"],
             _ if m.link.as_deref() == Some(crate::tri::LIEN) => vec!["Tout voir", "OK"],
+            _ if m.link.as_deref() == Some("menu:discret") => vec!["En discuter", "Mode discret"],
+            _ if m.link.as_deref() == Some("menu:bavard") => vec!["En discuter", "Fin du mode discret"],
             Kind::News if m.link.is_some() => vec!["Lire", "OK"],
             Kind::Answer => vec!["Lire en entier", "OK"],
             Kind::Mail => vec!["Résumer", "Plus tard"],
@@ -665,7 +667,8 @@ impl App {
                     }
                 }
             }
-            "Tout voir" => {
+            "Mode discret" | "Fin du mode discret" => self.on_msg(Msg::Quiet(None)),
+            "Tout voir" | "En discuter" => {
                 if !self.chat.open {
                     self.toggle_chat();
                 }
@@ -808,6 +811,20 @@ impl App {
         if l.len() >= 2 {
             self.mettre_de_cote(Message::new(Kind::Info, t!("{} notifications ({}) : /notifs pour un résumé", l.len(), crate::notifs::compte(&l)), ""));
         }
+    }
+
+    /// Clic droit : où en sont les notifications, avec « En discuter » et le mode discret.
+    fn menu_notifications(&mut self) {
+        let m = Self::message_menu(&crate::notifs::load(), &crate::notifs::points(), self.quiet);
+        self.show(m);
+    }
+
+    fn message_menu(l: &[crate::notifs::Notif], dits: &[crate::notifs::Point], discret: bool) -> Message {
+        let titre = if l.is_empty() { t!("Aucune notification ces dernières 24 heures.").to_string() } else { t!("{} notifications en 24 h ({})", l.len(), crate::notifs::compte(l)) };
+        // Le dernier point ou la dernière alerte, pour mémoire.
+        let texte = dits.first().map(|_| t!("Dernier point : {}", crate::notifs::texte_points(dits, 1).trim_start_matches("• "))).unwrap_or_default();
+        let texte = if texte.chars().count() > 280 { format!("{}…", texte.chars().take(280).collect::<String>().trim_end()) } else { texte };
+        Message::new(Kind::Info, titre, texte).with_link(if discret { "menu:bavard" } else { "menu:discret" })
     }
 
     fn mettre_de_cote(&mut self, m: Message) {
@@ -1666,7 +1683,9 @@ impl App {
                 2 => self.maki.climb_edge(&ctx),
                 _ => self.maki.flip(),
             },
-            BTN_RIGHT => self.on_msg(Msg::Quiet(None)),
+            // Bulle ouverte : « /notifs » s'y tape déjà, le clic droit garde son rôle d'origine.
+            BTN_RIGHT if self.chat.open => self.on_msg(Msg::Quiet(None)),
+            BTN_RIGHT => self.menu_notifications(),
             _ => {}
         }
     }
@@ -2391,6 +2410,20 @@ pub(crate) fn facteur_scene(largeur_maki: f32, largeur_gnome: f32) -> Option<f32
 
 #[cfg(test)]
 mod tests_scene {
+    #[test]
+    fn menu_du_clic_droit() {
+        use super::App;
+        let n = crate::notifs::Notif::new("Signal", "Hery", "Tu viens ?");
+        let dit = crate::notifs::Point { quand: chrono::Local::now().to_rfc3339(), titre: "2 notifications en 10 min".into(), texte: "Hery t'attend.".into() };
+        let m = App::message_menu(&[n.clone(), n], &[dit], false);
+        assert!(m.title.contains("Signal ×2"), "{}", m.title);
+        assert!(m.text.ends_with("2 notifications en 10 min — Hery t'attend."), "{}", m.text);
+        assert_eq!(App::actions_for(&m), vec!["En discuter", "Mode discret"]);
+        let m = App::message_menu(&[], &[], true);
+        assert!(m.text.is_empty());
+        assert_eq!(App::actions_for(&m), vec!["En discuter", "Fin du mode discret"]);
+    }
+
     #[test]
     fn gnome_scale_factor() {
         assert_eq!(super::facteur_scene(1920.0, 1920.0), None);

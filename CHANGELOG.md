@@ -16,6 +16,11 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   intermédiaire, les secrets de paire sont masqués par une clé aléatoire du trousseau, et retirer
   un appareil coupe aussi ses connexions déjà ouvertes. Le code d'invitation passe par SPAKE2 :
   qui intercepte l'appairage ne peut plus chercher le code hors ligne, il n'a qu'un essai.
+  Toute la poignée de main doit finir en 20 secondes (une connexion qui traîne exprès est
+  fermée), les secrets sont effacés de la mémoire dès qu'ils ne servent plus, la clé publique
+  vient toujours de la clé privée du trousseau, le journal des connexions ne grossit plus sans
+  fin, et l'écoute se fait aussi sur l'adresse IPv6 de Tailscale. Un appareil lié avant cette
+  version est marqué « À relier » dans Réglages → Appareils.
 
 - **Le maki s'occupe des notifications de l'ordinateur** (Réglages → onglet du maki →
   « Notifications de l'ordinateur », coupé par défaut) : les popups du bureau sont coupés et c'est
@@ -28,6 +33,10 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   notifications sans couper les popups. Rien n'est effacé : tout reste dans le centre de
   notifications du bureau, et les popups reviennent dès que L Katta s'arrête (`lkatta notifs
   rendre` au besoin). Les codes de connexion sont masqués avant tout résumé.
+  Pour en reparler : clic droit sur le maki, puis « En discuter » ; ou `/notifs` dans la bulle,
+  côté Discussion comme côté Code (`/notifs ta question` pour une question précise). Le maki
+  garde 24 h ce qu'il a dit (alertes et points) et s'en sert pour répondre. Le mode discret est
+  maintenant le second bouton du clic droit.
 - Notifications : l'urgence annoncée par l'application est lue, et celles des applications GNOME
   (`org.gtk.Notifications`) sont captées aussi.
 

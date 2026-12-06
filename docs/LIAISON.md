@@ -50,7 +50,8 @@ Choix d'Antsa :
    vers la page du fournisseur).
 8. **Écoute minimale.** Le service n'écoute que sur l'adresse Tailscale (100.x / fd7a:…) si elle
    existe, sinon sur le réseau local, jamais sur une adresse publique ; coupé par défaut, allumé
-   par l'appairage. Journal des connexions consultable.
+   par l'appairage. Journal des connexions consultable (256 Kio au plus). Toute la poignée de
+   main doit finir en 20 secondes.
 9. **Traces.** Ce qui passe (notifications, échanges) suit les mêmes règles que le journal local :
    secrets masqués (`souvenirs::masquer`), rien d'autre gardé.
 

@@ -574,15 +574,18 @@ impl Chat {
         if matches!(cmd, "/notifs" | "/notifications") {
             self.entries.push(Entry::User(text.clone()));
             let l = crate::notifs::load();
-            if l.is_empty() {
+            if l.is_empty() && crate::notifs::points().is_empty() {
                 self.entries.push(Entry::Maki(crate::notifs::texte(&l, 0)));
                 return;
             }
-            let q = format!(
-                "{}\n\n{}",
-                t!("Résume mes notifications des dernières 24 heures en quelques lignes : d'abord ce qui demande une action de ma part, puis le reste regroupé par application."),
-                crate::notifs::texte(&l, 40)
-            );
+            // « /notifs » : le résumé ; « /notifs question » : la question, avec les mêmes données.
+            // Elles restent dans le fil : on peut en discuter ensuite, côté Discussion comme côté Code.
+            let demande = if rest.is_empty() {
+                t!("Résume mes notifications des dernières 24 heures en quelques lignes : d'abord ce qui demande une action de ma part, puis le reste regroupé par application.").to_string()
+            } else {
+                t!("À propos de mes notifications des dernières 24 heures : {}", rest)
+            };
+            let q = format!("{demande}\n\n{}", crate::notifs::pour_discuter(40));
             self.envoyer(q, brain::Mode::Discussion);
             return;
         }

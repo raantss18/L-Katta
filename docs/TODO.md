@@ -263,10 +263,15 @@ Tailscale reste le transport hors de la maison (pas de relais ni de serveur).
 - [x] Code d'invitation : SPAKE2 (RFC 9382, crate `spake2`) avant la poignée de main de
   l'appairage ; sa clé devient `psk3`, ses messages entrent dans le prologue. Plus de recherche
   hors ligne : un essai par invitation
-- [ ] Restes de la revue : échéance globale de la poignée
-  de main (aujourd'hui 10 s par lecture) ; effacement des secrets en mémoire (`zeroize`) ; clé
-  publique dérivée de la clé privée au lieu de `identite.pub` ; rotation de `journal.txt` ;
-  écoute sur l'adresse Tailscale IPv6 ; tests du prologue seul et d'une mauvaise `psk0`
+- [x] Restes de la revue (2026-12-07) : échéance globale de la poignée de main (20 s, `Echeance`) ;
+  secrets effacés de la mémoire (`zeroize` : ML-KEM, secret de paire, aléas, coffre, invitation) ;
+  clé publique tirée de la clé privée (`publique_de`), `identite.pub` refait s'il manque ou
+  diffère ; `journal.txt` passe en `journal.1.txt` au-delà de 256 Kio ; écoute aussi sur
+  l'adresse Tailscale IPv6 ; tests du prologue seul et d'une mauvaise `psk0` ; « À relier » dans
+  Réglages → Appareils et `lkatta liaison appareils`
+- [ ] Effacement en mémoire : les copies faites par `snow` et par le trousseau (chaîne lue par
+  `secret-tool`) ne sont pas couvertes
+- [ ] Essai réel : identité relue du trousseau avec `identite.pub` absent ; écoute IPv6 Tailscale
 - [ ] Audit par un cryptographe avant de présenter la liaison comme sûre (`ml-kem` sans audit publié)
 - [ ] Essai réel avec le Dell (avec 4d)
 
@@ -279,6 +284,11 @@ Tailscale reste le transport hors de la maison (pas de relais ni de serveur).
   point toutes les 10 min (réglable), résumé par le modèle ou décompte
 - [x] Une solution proposée pour chaque panne reconnue, « Qu'en faire ? » pour aller plus loin
 - [x] Réglages, `lkatta notifs`, anglais, site
+- [x] En reparler (demandé le 2026-12-07) : ce que le maki a dit est gardé 24 h
+  (`notifications-dites.json`) ; clic droit sur le maki → compte, dernier point, « En discuter » /
+  « Mode discret » ; `/notifs [question]` des deux côtés (Discussion, Code) ; l'outil
+  `notifications_recentes` rend aussi les points
+- [ ] Essai à l'écran du menu du clic droit (bulle, deux boutons) après installation
 - [ ] Essai du démon entier sur la machine (bulles urgentes et point des 10 min) après installation
 - [ ] Essai réel hors Plasma (GNOME, Xfce, dunst) : seules les commandes sont vérifiées par lecture
 - [ ] LXQt, Budgie, Deepin : pas de moyen sûr de couper leurs popups, lecture seule pour l'instant

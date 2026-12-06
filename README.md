@@ -108,7 +108,7 @@ Dans la bulle : `/cherche <question>` (recherche approfondie, sources citées), 
 | clic | ouvre / ferme la bulle de discussion |
 | glisser-lâcher | l'attraper et le lancer |
 | laisser la souris dessus | il est content |
-| clic droit | mode discret |
+| clic droit | notifications (« En discuter ») et mode discret |
 | clic molette | un numéro au hasard |
 
 Dans la bulle, clique dans le champ pour écrire : elle ne prend jamais le clavier d'elle-même.

@@ -131,7 +131,7 @@ pub const T: &[(&str, &str)] = &[
     ("Remarques au plus toutes les", "Remarks at most every"),
     ("Numéros (arbre, escalade, téléportation)", "Tricks (tree, climbing, teleport)"),
     ("Un numéro au plus toutes les", "A trick at most every"),
-    ("Les rappels s'affichent toujours, quels que soient ces réglages. Clic droit sur le maki : mode discret.", "Reminders always show, whatever these settings. Right-click the lemur: quiet mode."),
+    ("Les rappels s'affichent toujours, quels que soient ces réglages. Clic droit sur le maki : notifications et mode discret.", "Reminders always show, whatever these settings. Right-click the lemur: notifications and quiet mode."),
     ("Taille du texte", "Text size"),
     ("Thème des bulles", "Bubble theme"),
     ("Comme KDE", "Like KDE"),
@@ -216,7 +216,7 @@ pub const T: &[(&str, &str)] = &[
     ("Comment t'appelles-tu ?", "What's your name?"),
     ("Je t'appellerai ainsi dans mes bulles.", "That's what I'll call you in my bubbles."),
     ("Quel lémurien veux-tu ?", "Which lemur would you like?"),
-    ("Je me tais pendant tes visios, tes présentations, en plein écran et en « Ne pas déranger ». Clic droit sur moi : mode discret.", "I keep quiet during your video calls, presentations, full screen and \"Do not disturb\". Right-click me: quiet mode."),
+    ("Je me tais pendant tes visios, tes présentations, en plein écran et en « Ne pas déranger ». Clic droit sur moi : notifications et mode discret.", "I keep quiet during your video calls, presentations, full screen and \"Do not disturb\". Right-click me: notifications and quiet mode."),
     ("Facultatif : je peux te prévenir des nouveaux mails et de tes rendez-vous. Tu peux aussi le faire plus tard (/mails, /agenda).", "Optional: I can tell you about new emails and your appointments. You can also do this later (/mail, /calendar)."),
     // Modèle local, fournisseurs payants, modes.
     ("Modèles d'IA", "AI models"),

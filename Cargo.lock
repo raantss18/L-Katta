@@ -683,6 +683,7 @@ dependencies = [
  "rand_core 0.6.4",
  "rustc_version",
  "subtle",
+ "zeroize",
 ]
 
 [[package]]
@@ -1335,6 +1336,7 @@ dependencies = [
  "base64 0.22.1",
  "blake2",
  "chrono",
+ "curve25519-dalek",
  "ed25519-compact",
  "fastrand",
  "futures-lite",
@@ -1361,6 +1363,7 @@ dependencies = [
  "x11rb",
  "xkbcommon",
  "zbus 6.2.1",
+ "zeroize",
 ]
 
 [[package]]

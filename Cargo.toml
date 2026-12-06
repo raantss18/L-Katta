@@ -49,6 +49,8 @@ blake2 = "0.10"
 getrandom = "0.3"
 ml-kem = { version = "0.3", features = ["getrandom"] }
 spake2 = "0.4"
+zeroize = "1"
+curve25519-dalek = "4"
 
 [profile.dev.package."*"]
 opt-level = 2

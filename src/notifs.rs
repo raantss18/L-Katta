@@ -67,6 +67,72 @@ fn ajouter(n: Notif) {
     }
 }
 
+/// Ce que le maki a dit d'une notification ou d'un lot (alerte, point régulier) : gardé 24 h
+/// pour en reparler (clic droit, `/notifs`, outil `notifications_recentes`). Texte déjà masqué.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Point {
+    pub quand: String,
+    pub titre: String,
+    pub texte: String,
+}
+
+const MAX_POINTS: usize = 40;
+
+fn fichier_points() -> std::path::PathBuf {
+    paths::data_dir().join("notifications-dites.json")
+}
+
+fn points_de(f: &std::path::Path) -> Vec<Point> {
+    let l: Vec<Point> = std::fs::read_to_string(f).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default();
+    let limite = chrono::Local::now() - chrono::Duration::hours(DUREE_H);
+    l.into_iter().filter(|p| chrono::DateTime::parse_from_rfc3339(&p.quand).is_ok_and(|d| d > limite)).collect()
+}
+
+fn noter_point_dans(f: &std::path::Path, titre: &str, texte: &str) {
+    let mut l = points_de(f);
+    l.insert(0, Point { quand: chrono::Local::now().to_rfc3339(), titre: titre.trim().into(), texte: texte.trim().into() });
+    l.truncate(MAX_POINTS);
+    if let Ok(s) = serde_json::to_string(&l) {
+        let _ = paths::write_private(f, s.as_bytes());
+    }
+}
+
+/// Ce que le maki a dit ces dernières 24 h, le plus récent d'abord.
+pub fn points() -> Vec<Point> {
+    points_de(&fichier_points())
+}
+
+/// Garde ce que le maki vient de dire (bulle urgente ou point régulier).
+pub fn noter_point(titre: &str, texte: &str) {
+    noter_point_dans(&fichier_points(), titre, texte);
+}
+
+/// Les `n` derniers points, lisibles : « • 14:20 titre — texte ».
+pub fn texte_points(l: &[Point], n: usize) -> String {
+    l.iter()
+        .take(n)
+        .map(|p| {
+            let h = chrono::DateTime::parse_from_rfc3339(&p.quand).map(|d| d.format("%H:%M").to_string()).unwrap_or_default();
+            let corps = p.texte.replace('\n', " ");
+            if p.titre.is_empty() { format!("• {h} {corps}") } else if corps.is_empty() { format!("• {h} {}", p.titre) } else { format!("• {h} {} — {corps}", p.titre) }
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// Notifications et points à donner au modèle pour en discuter (`/notifs`, outil).
+pub fn pour_discuter(n: usize) -> String {
+    let (l, p) = (load(), points());
+    assembler(&texte(&l, n), &texte_points(&p, 12))
+}
+
+fn assembler(liste: &str, dits: &str) -> String {
+    if dits.is_empty() {
+        return liste.to_string();
+    }
+    format!("{}\n{dits}\n\n{}\n{liste}", t!("Ce que je t'ai déjà signalé (alertes et points réguliers) :"), t!("Les notifications reçues :"))
+}
+
 /// Écoute les notifications (bloquant : à lancer dans un fil du démon). `nouvelle` est
 /// appelée pour chacune (échéances repérées, tri).
 pub fn ecouter(mut nouvelle: impl FnMut(&Notif)) {
@@ -269,6 +335,32 @@ pub fn compte(l: &[Notif]) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn points_gardes_puis_relus() {
+        let f = std::env::temp_dir().join(format!("lkatta-points-{}.json", std::process::id()));
+        let _ = std::fs::remove_file(&f);
+        assert!(points_de(&f).is_empty());
+        noter_point_dans(&f, "3 notifications en 10 min", "Deux messages de Signal.\nUn téléchargement fini.");
+        noter_point_dans(&f, "", "Disque presque plein");
+        for i in 0..MAX_POINTS {
+            noter_point_dans(&f, &format!("point {i}"), "");
+        }
+        let l = points_de(&f);
+        assert_eq!(l.len(), MAX_POINTS);
+        assert_eq!(l[0].titre, format!("point {}", MAX_POINTS - 1));
+        // Un point de plus de 24 h n'est plus relu.
+        let vieux = Point { quand: (chrono::Local::now() - chrono::Duration::hours(25)).to_rfc3339(), titre: "vieux".into(), texte: String::new() };
+        std::fs::write(&f, serde_json::to_string(&[vieux, Point { quand: chrono::Local::now().to_rfc3339(), titre: "3 notifications".into(), texte: "a\nb".into() }]).unwrap()).unwrap();
+        let l = points_de(&f);
+        assert_eq!(l.len(), 1);
+        let t = texte_points(&l, 5);
+        assert!(t.starts_with("• ") && t.ends_with("3 notifications — a b"), "{t}");
+        assert_eq!(assembler("liste", ""), "liste");
+        let tout = assembler("liste", &t);
+        assert!(tout.contains("3 notifications — a b") && tout.ends_with("liste"));
+        let _ = std::fs::remove_file(&f);
+    }
 
     /// Essai réel sur le bus de session : `cargo test ecoute_reelle -- --ignored`.
     #[test]
