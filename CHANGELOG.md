@@ -2,7 +2,7 @@
 
 Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
-## Prochaine version (pas encore publiée)
+## 0.3.8 — 2026-12-07
 
 - **Liaison résistante aux ordinateurs quantiques** : l'échange de clés entre appareils liés est
   maintenant hybride, X25519 et ML-KEM-768 (la norme FIPS 203 du NIST). Un échange enregistré
