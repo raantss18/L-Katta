@@ -40,6 +40,8 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 - Notifications : l'urgence annoncée par l'application est lue, et celles des applications GNOME
   (`org.gtk.Notifications`) sont captées aussi.
 
+- Résumé des notifications : un seul paragraphe qui te tutoie, sans phrase d'introduction ni
+  liste, même quand un petit modèle local ne suit pas la consigne (sa réponse est remise en forme).
 - Pointeur de la souris : il reprend sa forme en entrant sur la bulle (il gardait celle de la
   fenêtre d'avant, souvent la barre de saisie), et devient une main sur tous les boutons.
 - **Terminal dans la bulle** : les commandes du maki (mise à jour du système, commande acceptée)

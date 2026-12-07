@@ -142,12 +142,55 @@ pub fn decompte(l: &[Notif]) -> String {
 fn par_le_modele(l: &[&Notif]) -> Result<String, String> {
     use serde_json::{json, Value};
     let liste = l.iter().take(30).map(|n| format!("- {} | {} | {}", n.app, court(&masquer(&n.titre), 120), court(&masquer(&n.texte), 300))).collect::<Vec<_>>().join("\n");
-    let consigne = t!("Tu résumes pour la personne les notifications que son ordinateur vient de recevoir (application | titre | texte). Deux à quatre phrases courtes, dans sa langue : d'abord ce qui demande une action de sa part, puis le reste regroupé. Si l'une signale un problème de l'ordinateur, dis en une phrase quoi faire. Pas de liste, pas de titre, pas d'emoji. N'invente rien.");
-    let messages = vec![json!({"role": "system", "content": consigne}), json!({"role": "user", "content": liste})];
+    let consigne = t!("Tu résumes pour la personne les notifications que son ordinateur vient de recevoir (application | titre | texte). Écris un seul paragraphe de deux à quatre phrases courtes, dans sa langue, en la tutoyant (tu, tes ; jamais « vous ») : d'abord ce qui demande une action de sa part, puis le reste regroupé. Si l'une signale un problème de l'ordinateur, dis en une phrase quoi faire. Commence directement par le contenu, sans phrase d'introduction. Pas de liste, pas de numéros, pas de titre, pas d'emoji. Recopie les noms tels qu'ils sont écrits. N'invente rien.");
     let opts = crate::moteur::Options { max_tokens: 260, ..Default::default() };
-    let (msg, _) = crate::moteur::complete(&messages, &json!([]), "auto", &opts, &mut |_| {})?;
-    let t = crate::brain::clean(msg.get("content").and_then(Value::as_str).unwrap_or("")).trim().to_string();
-    if t.is_empty() || t.chars().count() > 900 { Err("résumé inutilisable".into()) } else { Ok(t) }
+    let mut dernier = None;
+    // Un petit modèle local vouvoie parfois malgré la consigne : un second essai, pas plus.
+    for essai in 0..2 {
+        let rappel = if essai == 0 { String::new() } else { format!("\n{}", t!("Rappel : tutoie la personne, un seul paragraphe, sans liste.")) };
+        let messages = vec![json!({"role": "system", "content": format!("{consigne}{rappel}")}), json!({"role": "user", "content": liste})];
+        let (msg, _) = crate::moteur::complete(&messages, &json!([]), "auto", &opts, &mut |_| {})?;
+        let Some(t) = nettoyer_resume(&crate::brain::clean(msg.get("content").and_then(Value::as_str).unwrap_or(""))) else { continue };
+        if !vouvoie(&t) {
+            return Ok(t);
+        }
+        dernier = Some(t);
+    }
+    dernier.ok_or_else(|| "résumé inutilisable".into())
+}
+
+/// Le résumé vouvoie-t-il la personne ? (en français seulement ; sans effet ailleurs). Le tiret
+/// n'est pas une coupure : « rendez-vous » ne compte pas.
+fn vouvoie(t: &str) -> bool {
+    let b = format!(" {} ", t.to_lowercase().replace(['\'', '’', ',', '.', ':', ';', '!', '?'], " "));
+    [" vous ", " vos ", " votre "].iter().any(|m| b.contains(m))
+}
+
+/// Met en forme la réponse du modèle : sans phrase d'introduction (« Voici le résumé : »), sans
+/// numéros ni puces ni gras, en un seul paragraphe. Rien si elle est vide ou trop longue.
+fn nettoyer_resume(t: &str) -> Option<String> {
+    let mut lignes: Vec<String> = t
+        .lines()
+        .map(|l| {
+            let l = l.trim().replace("**", "").replace("__", "");
+            // « 1. », « 2) », « - », « • », « * » en tête de ligne.
+            let sans_numero = l.trim_start_matches(|c: char| c.is_ascii_digit());
+            let l = if sans_numero.len() < l.len() && (sans_numero.starts_with(". ") || sans_numero.starts_with(") ")) { sans_numero[2..].to_string() } else { l.clone() };
+            let l = l.trim_start_matches(['-', '•', '*', '–', '#']).trim().to_string();
+            l
+        })
+        .filter(|l| !l.is_empty())
+        .collect();
+    // Première ligne qui annonce la suite et finit par deux-points : retirée s'il reste autre chose.
+    if lignes.len() > 1 && lignes[0].trim_end().ends_with(':') {
+        lignes.remove(0);
+    }
+    let texte = lignes
+        .iter()
+        .map(|l| if l.ends_with(['.', '!', '?', '…', ':', ';']) { l.clone() } else { format!("{l}.") })
+        .collect::<Vec<_>>()
+        .join(" ");
+    (!texte.is_empty() && texte.chars().count() <= 700).then_some(texte)
 }
 
 /// La bulle du point régulier, ou rien s'il n'y a que du bruit.
@@ -272,6 +315,23 @@ mod tests {
         assert!(!m.contains(code) && m.contains("•••"), "{m}");
         // Sans mot qui parle de code, les nombres restent.
         assert_eq!(masquer("Rendez-vous à 1430 salle 2026"), "Rendez-vous à 1430 salle 2026");
+    }
+
+    #[test]
+    fn resume_du_modele_remis_en_forme() {
+        // Ce qu'un petit modèle local a vraiment rendu le 2026-12-07 (liste, introduction).
+        let brut = "Voici le résumé de vos notifications :\n\n1. Le téléchargement de **rapport.pdf** est terminé.\n2. Hery propose un rendez-vous demain à 9 h\n- Claude attend une réponse.\n\nPour l'action immédiate, réponds à Hery.";
+        let t = nettoyer_resume(brut).unwrap();
+        assert_eq!(t, "Le téléchargement de rapport.pdf est terminé. Hery propose un rendez-vous demain à 9 h. Claude attend une réponse. Pour l'action immédiate, réponds à Hery.");
+        // Déjà propre : inchangé ; une date en tête de phrase n'est pas un numéro de liste.
+        assert_eq!(nettoyer_resume("Hery t'attend à 9 h. Rien d'autre.").unwrap(), "Hery t'attend à 9 h. Rien d'autre.");
+        assert_eq!(nettoyer_resume("2026 commence bien.").unwrap(), "2026 commence bien.");
+        // Une seule ligne qui finit par deux-points reste (rien d'autre à montrer).
+        assert_eq!(nettoyer_resume("Trois messages de Signal :").unwrap(), "Trois messages de Signal :");
+        assert!(nettoyer_resume("  \n ").is_none());
+        assert!(nettoyer_resume(&"mot ".repeat(300)).is_none());
+        assert!(vouvoie("Voici vos notifications.") && vouvoie("Vous devez répondre.") && vouvoie("C'est votre tour"));
+        assert!(!vouvoie("Tu dois répondre à Hery, rendez-vous demain.") && !vouvoie("Vosges : neige annoncée."));
     }
 
     #[test]
