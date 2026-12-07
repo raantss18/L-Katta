@@ -1809,7 +1809,6 @@ pub enum Act {
     /// Liaison : montrer un code ici, rejoindre un autre appareil, confirmer le code de
     /// vérification, annuler ; tester ou retirer un appareil lié ; remplir l'adresse.
     LierInviter,
-    LierRejoindre,
     LierDecider(bool),
     LierAnnuler,
     TesterAppareil(String),
@@ -2080,7 +2079,7 @@ impl Chat {
                 self.apply(path, &v);
             }
             Act::Choix(path, v) => self.apply(path, &v),
-            Act::Enregistrer(Champ::LierAdresse | Champ::LierCode) | Act::LierRejoindre => {
+            Act::Enregistrer(Champ::LierAdresse | Champ::LierCode) => {
                 let adr = field(&self.panneau, &Champ::LierAdresse);
                 let code = field(&self.panneau, &Champ::LierCode);
                 if adr.trim().is_empty() || (code.trim().is_empty() && crate::liaison::lire_qr(&adr).is_none()) {
