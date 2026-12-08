@@ -144,6 +144,17 @@ pub fn schemas() -> Value {
         tool("presse_papiers", "Historique récent du presse-papiers (texte).", json!({"nombre": {"type": "integer"}}), &[]),
         tool("copier", "Place un texte dans le presse-papiers.", json!({"texte": s("texte")}), &["texte"]),
         tool("sante_machine", "Bilan de santé : disques, mémoire, services en échec, mises à jour, erreurs du journal ; avec conseils et commandes.", json!({}), &[]),
+        tool("etat_machine", "État CHIFFRÉ de cet ordinateur, court et sûr : nom, système, durée d'allumage, charge, processeur, mémoire, disques, températures, batterie, mises à jour en attente, redémarrage conseillé. À préférer pour « comment va l'ordinateur ? ».", json!({}), &[]),
+        tool("services", "Services de cet ordinateur : systemd (système et session ; en panne d'abord, puis en marche) et services web déclarés, sondés en HTTP. filtre : retrouve aussi un service arrêté par un bout de son nom.",
+             json!({"portee": {"type": "string", "enum": ["tout", "systeme", "utilisateur"]}, "filtre": s("bout du nom (optionnel)")}), &[]),
+        tool("journal", "Dernières ERREURS du journal du système depuis le démarrage (regroupées, secrets masqués) : à lire puis à expliquer simplement, avec quoi faire.", json!({"lignes": {"type": "integer"}}), &[]),
+        tool("processus", "Programmes les plus gourmands en processeur et en mémoire (numéro, nom, utilisateur). Lecture seule.", json!({"nombre": {"type": "integer"}}), &[]),
+        tool("service_agir", "Démarre, arrête ou relance un service systemd. L'utilisateur confirme. Service de la session (portee=utilisateur) : direct. Service du système : la commande sudo part dans le terminal, où il tape lui-même son mot de passe.",
+             json!({"nom": s("nom de l'unité, ex. « nginx » ou « nginx.service »"), "verbe": {"type": "string", "enum": ["demarrer", "arreter", "relancer"]}, "portee": {"type": "string", "enum": ["systeme", "utilisateur"]}}), &["nom", "verbe", "portee"]),
+        tool("alimentation", "Verrouille la session, met l'ordinateur en veille, le redémarre ou l'éteint. L'utilisateur confirme toujours.",
+             json!({"action": {"type": "string", "enum": ["verrouiller", "veille", "redemarrer", "eteindre"]}}), &["action"]),
+        tool("arreter_processus", "Demande à un programme de s'arrêter (signal de fin poli), par son numéro donné par l'outil processus. L'utilisateur confirme. Refusé pour le système, la session, L Katta et les programmes des autres utilisateurs.",
+             json!({"pid": {"type": "integer"}}), &["pid"]),
         tool("lancer_application", "Ouvre une application installée par son nom, même approximatif (« navigateur », « dolphin », « gestionnaire de fichiers »).", json!({"nom": s("nom ou description")}), &["nom"]),
         tool("applications", "Liste les applications installées.", json!({}), &[]),
         tool("memoriser", "Retient durablement une préférence ou un fait sur l'utilisateur.", json!({"fait": s("phrase courte")}), &["fait"]),
@@ -229,7 +240,13 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
         "commande" => format!("$ {}", arg(a, "commande")),
         "recherche_web" => t!("je cherche sur le web « {} »", arg(a, "requete")),
         "lire_page_web" => t!("je lis {}", arg(a, "url")),
-        "etat_systeme" => t!("j'examine la machine").into(),
+        "etat_systeme" | "etat_machine" => t!("j'examine la machine").into(),
+        "services" => t!("je regarde les services").into(),
+        "journal" => t!("je lis le journal du système").into(),
+        "processus" => t!("je regarde les programmes en marche").into(),
+        "service_agir" => t!("service {} : {}", arg(a, "nom"), arg(a, "verbe")),
+        "alimentation" => t!("alimentation : {}", arg(a, "action")),
+        "arreter_processus" => t!("arrêt du processus n° {}", a.get("pid").and_then(Value::as_u64).unwrap_or(0)),
         "menage" if arg(a, "action") == "nettoyer" => t!("je fais le ménage").into(),
         "menage" => t!("je cherche ce qui encombre").into(),
         "sauvegarde" if arg(a, "action") == "lancer" => t!("je lance une sauvegarde").into(),
@@ -260,13 +277,19 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
     if let Some(e) = ["commande", "texte"].iter().filter(|k| matches!(name, "commande" | "terminal_executer" | "terminal_ecrire") && !arg(a, k).is_empty()).find_map(|k| regles.command_refusal(arg(a, k))) {
         return format!("REFUSÉ : {e}");
     }
-    let side_effects = matches!(name, "menage" | "sauvegarde" | "mise_a_jour_systeme" | "creer_fichier" | "commande" | "terminal_executer" | "terminal_ecrire" | "mail_envoyer" | "mail_repondre" | "mail_pieces_jointes" | "agenda_retirer" | "fenetre" | "taper" | "touches" | "son" | "lecteur" | "luminosite");
+    let side_effects = matches!(name, "menage" | "sauvegarde" | "mise_a_jour_systeme" | "service_agir" | "alimentation" | "arreter_processus" | "creer_fichier" | "commande" | "terminal_executer" | "terminal_ecrire" | "mail_envoyer" | "mail_repondre" | "mail_pieces_jointes" | "agenda_retirer" | "fenetre" | "taper" | "touches" | "son" | "lecteur" | "luminosite");
     if regles.confirmer_tout && !side_effects && !host.confirm(&t!("Autoriser : {} ?", summary)) {
         return "Refusé par l'utilisateur.".into();
     }
     host.event(Event::Tool(name.to_string(), summary));
     let r = match name {
         "etat_systeme" => Ok(system_status()),
+        "etat_machine" => Ok(crate::admin::texte(&crate::admin::voir_avec(&json!({"quoi": "etat", "maj": true}), &cfg.admin))),
+        // Noms d'unités, descriptions et messages du journal viennent d'ailleurs : des données.
+        "services" => Ok(external(crate::admin::texte(&crate::admin::voir_avec(&json!({"quoi": "services", "portee": arg(a, "portee"), "filtre": arg(a, "filtre")}), &cfg.admin)))),
+        "journal" => Ok(external(crate::admin::texte(&crate::admin::voir_avec(&json!({"quoi": "journal", "lignes": a.get("lignes").and_then(Value::as_u64).unwrap_or(15)}), &cfg.admin)))),
+        "processus" => Ok(external(crate::admin::texte(&crate::admin::voir_avec(&json!({"quoi": "processus", "max": a.get("nombre").and_then(Value::as_u64).unwrap_or(6)}), &cfg.admin)))),
+        "service_agir" | "alimentation" | "arreter_processus" => administrer(name, a, &regles, host),
         "menage" if arg(a, "action") == "nettoyer" => crate::menage::nettoyer(arg(a, "postes"), host),
         "menage" => Ok(crate::menage::rapport()),
         "sauvegarde" if arg(a, "action") == "lancer" => {
@@ -1116,10 +1139,54 @@ mod tests {
     }
 
     #[test]
+    fn administration_demande_toujours_et_refuse_avant_de_demander() {
+        /// Répond toujours non : rien n'est jamais lancé par ce test.
+        struct Non(Vec<String>);
+        impl Host for Non {
+            fn confirm(&mut self, q: &str) -> bool {
+                self.0.push(q.to_string());
+                false
+            }
+            fn event(&mut self, _: Event) {}
+        }
+        let regles = crate::regles::Regles::default();
+        let mut h = Non(vec![]);
+        // La question montre la phrase et la commande exacte ; le refus n'exécute rien.
+        assert_eq!(administrer("alimentation", &json!({"action": "eteindre"}), &regles, &mut h).unwrap(), "Refusé par l'utilisateur.");
+        assert!(h.0[0].contains("Éteindre") && h.0[0].ends_with("$ systemctl poweroff"), "{}", h.0[0]);
+        // Le nom d'unité est complété, le service système passe par sudo (dans le terminal).
+        administrer("service_agir", &json!({"nom": "essai-lkatta", "verbe": "relancer", "portee": "systeme"}), &regles, &mut h).unwrap();
+        assert!(h.0[1].ends_with("$ sudo systemctl restart essai-lkatta.service"), "{}", h.0[1]);
+        // Ce qui est invalide ou protégé est refusé sans même poser la question.
+        for (outil, a) in [
+            ("service_agir", json!({"nom": "essai; reboot", "verbe": "relancer", "portee": "systeme"})),
+            ("service_agir", json!({"nom": "essai", "verbe": "enable", "portee": "systeme"})),
+            ("service_agir", json!({"nom": "dbus", "verbe": "arreter", "portee": "utilisateur"})),
+            ("alimentation", json!({"action": "hiberner"})),
+            ("arreter_processus", json!({"pid": 1})),
+            ("arreter_processus", json!({"pid": std::process::id()})),
+            ("arreter_processus", json!({})),
+        ] {
+            assert!(administrer(outil, &a, &regles, &mut h).is_err(), "{outil} {a}");
+        }
+        assert_eq!(h.0.len(), 2);
+        // Règles strictes : commande interdite, ou terminal interdit pour un service du système.
+        let sans_systemctl = crate::regles::Regles { commandes_interdites: vec!["systemctl".into()], ..Default::default() };
+        assert!(administrer("alimentation", &json!({"action": "veille"}), &sans_systemctl, &mut h).unwrap_err().starts_with("REFUSÉ"));
+        let sans_terminal = crate::regles::Regles { terminal: false, ..Default::default() };
+        assert!(administrer("service_agir", &json!({"nom": "essai-lkatta", "verbe": "demarrer", "portee": "systeme"}), &sans_terminal, &mut h).unwrap_err().starts_with("REFUSÉ"));
+        assert_eq!(h.0.len(), 2);
+    }
+
+    #[test]
     fn schemas_are_valid() {
         let s = schemas();
         let arr = s.as_array().unwrap();
-        assert!(arr.len() >= 28);
+        assert!(arr.len() >= 35);
+        let noms: Vec<&str> = arr.iter().filter_map(|t| t["function"]["name"].as_str()).collect();
+        for n in ["etat_machine", "services", "journal", "processus", "service_agir", "alimentation", "arreter_processus"] {
+            assert!(noms.contains(&n), "{n}");
+        }
         for t in arr {
             assert_eq!(t["type"], "function");
             assert!(t["function"]["name"].is_string());
@@ -1127,6 +1194,42 @@ mod tests {
     }
 }
 
+
+/// Actions d'administration (src/admin.rs) : validées, puis acceptées par l'utilisateur, puis
+/// lancées. Une action système part en `sudo` dans le terminal : le mot de passe s'y tape.
+fn administrer(name: &str, a: &Value, regles: &crate::regles::Regles, host: &mut dyn Host) -> Result<String, String> {
+    use crate::admin::{self, Action, Suite};
+    let demande = match name {
+        "service_agir" => {
+            let nom = arg(a, "nom").trim();
+            let nom = if nom.contains('.') { nom.to_string() } else { format!("{nom}.service") };
+            json!({"action": "service", "nom": nom, "portee": arg(a, "portee"), "verbe": arg(a, "verbe")})
+        }
+        "alimentation" => json!({"action": "alimentation", "verbe": arg(a, "action")}),
+        _ => {
+            let pid = a.get("pid").and_then(Value::as_u64).and_then(|p| u32::try_from(p).ok()).ok_or("numéro de processus attendu")?;
+            json!({"action": "arreter", "pid": pid, "nom": admin::nom_processus(pid).unwrap_or_default()})
+        }
+    };
+    let action = Action::depuis(&demande).map_err(|e| format!("REFUSÉ : {e}"))?;
+    let commande = action.commande();
+    let ligne = commande.ligne();
+    if let Some(e) = regles.command_refusal(&ligne) {
+        return Err(format!("REFUSÉ : {e}"));
+    }
+    if commande.racine {
+        regles.tool_allowed("terminal_executer").map_err(|e| format!("REFUSÉ : il faut le terminal pour un service du système, et {e}"))?;
+    }
+    if !host.confirm(&format!("{}\n$ {ligne}", action.decrire())) {
+        return Ok("Refusé par l'utilisateur.".into());
+    }
+    match admin::executer(&action)? {
+        Suite::Fait(t) => Ok(t),
+        // Il voit tout et tape son mot de passe dans la bulle ; j'attends la fin pour lire le résultat.
+        Suite::Terminal(d) => Ok(external(crate::console::attendre(&d, Duration::from_secs(10 * 60)))),
+        Suite::Fenetre(t) => Ok(t),
+    }
+}
 
 /// Manipulation de l'ordinateur, avec ses garde-fous (src/controle.rs).
 fn controler(name: &str, a: &Value, cfg: &Config, regles: &crate::regles::Regles, host: &mut dyn Host) -> Result<String, String> {

@@ -40,6 +40,7 @@ mod mail;
 mod maj;
 mod markdown;
 mod mascot;
+mod admin;
 mod afaire;
 mod agenda;
 mod apps;

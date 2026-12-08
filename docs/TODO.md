@@ -42,16 +42,21 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
    - [x] La bulle du clic droit montre les trois derniers résumés et alertes (bulle plus large)
    - [ ] Essai à l'écran
 3. **Administration d'un ordinateur** (ici d'abord, puis à distance) — src/admin.rs
-   - [ ] 3a. État : processeur, mémoire, disques, température, batterie, durée d'allumage,
+   - [x] 3a. État : processeur, mémoire, disques, température, batterie, durée d'allumage,
      mises à jour en attente (reprend src/sante.rs)
-   - [ ] 3b. Services : systemd (utilisateur et système, en panne d'abord) ; services web
+   - [x] 3b. Services : systemd (utilisateur et système, en panne d'abord) ; services web
      déclarés avec sonde HTTP locale, comme Sampana (lus aussi de Sampana s'il est installé)
-   - [ ] 3c. Démarrer, arrêter, relancer un service (accord ; service système : terminal + sudo)
-   - [ ] 3d. Alimentation : verrouiller, veille, redémarrer, éteindre (accord)
-   - [ ] 3e. Journal : dernières erreurs, expliquées par le maki
-   - [ ] 3f. Processus : les plus gourmands ; en arrêter un (accord, jamais le maki ni la session)
-   - [ ] 3g. Outils du modèle (`etat_machine`, `services`, `journal`, `processus`, `alimentation`)
-     et commandes `/etat`, `/services`, `/journal`
+   - [x] 3c. Démarrer, arrêter, relancer un service (accord ; service système : terminal + sudo)
+   - [x] 3d. Alimentation : verrouiller, veille, redémarrer, éteindre (accord)
+   - [x] 3e. Journal : dernières erreurs, expliquées par le maki
+   - [x] 3f. Processus : les plus gourmands ; en arrêter un (accord, jamais le maki ni la session)
+   - [x] 3g. Outils du modèle (`etat_machine`, `services`, `journal`, `processus`, `alimentation`)
+     et commandes `/etat`, `/services`, `/journal` (plus `service_agir`, `arreter_processus`,
+     `/processus`)
+   - [ ] 3h. Essai réel des actions sur une vraie session (relancer un service, veille, éteindre,
+     arrêter un programme) : seuls leurs contrôles ont été essayés
+   - [ ] 3i. `sante::check_disk` se tait quand `df` rend le code 1 (un montage d'AppImage mort
+     suffit) : reprendre la lecture tolérante de `admin::sortie_df`
 4. **Étape 5a** (en parallèle, branche `liaison-crate`) : crate `lkatta-liaison`
    - [x] Fusionné dans main le 2026-12-08 ; appairage et canal essayés contre l'AppImage 0.3.8
      publiée, dans les deux sens, entre deux profils de ce PC

@@ -166,3 +166,9 @@
   Appairage : le code d'invitation passe par SPAKE2 (`pake`, crate `spake2`), jamais utilisé comme clé.
   Poignée de main bornée par `Echeance` (20 s, lue par `lire_tout`) ; secrets en `Zeroizing` ;
   clé publique par `publique_de`, jamais lue de `identite.pub`.
+- Administration de la machine : src/admin.rs (docs/ADMIN.md). `voir(json)` = lecture seule, JSON
+  simple, rendu par `texte` ; `Action` (`valide`, `decrire`, `commande`, puis `executer` après
+  l'accord) ; droits d'administrateur seulement par une ligne `sudo` passée au terminal de la bulle,
+  jamais de mot de passe dans le code. Essais : sorties d'exemple inventées, jamais de vrai service
+  relancé, d'extinction ni de programme étranger arrêté. Refusé depuis un appareil lié
+  (`brain::OUTILS_ADMIN`) tant que l'étape à distance n'est pas faite.
