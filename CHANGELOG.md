@@ -31,6 +31,13 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   panne. **Ronde du maki** : il te prévient si un ordinateur lié ne répond plus depuis longtemps,
   si un service y tombe, si son disque se remplit ou s'il chauffe. **Réveil par le réseau** :
   `/reveille dell` (même réseau local, Wake-on-LAN activé sur l'appareil).
+- **Tableaux** : un tableau Markdown dans une réponse s'affiche en colonnes alignées (en-tête en
+  gras, cellules repliées dans leur colonne) au lieu de lignes de « | » ; les filets « --- » ne
+  s'affichent plus.
+- **Moins de questions** : créer un fichier ou un dossier neuf dans tes dossiers (`creer_fichier`,
+  `mkdir`, `touch`) ne demande plus ton accord, comme lire ou lister. Toujours demandé : remplacer
+  ou supprimer, écrire dans un dossier caché (`.config`, `.local`…) ou hors de ton dossier
+  personnel, et toute modification du système.
 
 ## 0.3.8 — 2026-12-07
 

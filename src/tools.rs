@@ -803,7 +803,10 @@ fn create_file(chemin: &str, contenu: &str, ecraser: bool, host: &mut dyn Host) 
     let q = format!("{q}\n\n{}", montrer(contenu, 2500));
     // Dans le projet, avec l'accord donné une fois : pas de question, ancienne version gardée.
     let regles = crate::regles::load();
-    let libre = crate::autonomie::accord(&regles, host).is_some_and(|d| crate::autonomie::fichier_couvert(&d, &p));
+    // Un fichier NEUF dans les dossiers de la personne : sans question (choix d'Antsa, 2026-12-08).
+    // Remplacer un fichier, écrire ailleurs ou dans un dossier caché : toujours demandé.
+    let neuf = !exists && !regles.confirmer_tout && creation_libre(&p, &regles);
+    let libre = neuf || crate::autonomie::accord(&regles, host).is_some_and(|d| crate::autonomie::fichier_couvert(&d, &p));
     if !libre && !host.confirm(&q) {
         return Ok("Refusé par l'utilisateur.".into());
     }
@@ -816,6 +819,56 @@ fn create_file(chemin: &str, contenu: &str, ecraser: bool, host: &mut dyn Host) 
         Some(g) => format!("Fichier écrit : {} (ancienne version gardée : {})", p.display(), g.display()),
         None => format!("Fichier écrit : {}", p.display()),
     })
+}
+
+/// Un fichier ou dossier neuf peut-il être créé là sans question ? Seulement dans le dossier
+/// personnel, hors de tout dossier caché (`.config`, `.local`, `.ssh`… : réglages, démarrage
+/// automatique, programmes), hors des emplacements interdits et des dossiers du PATH, et jamais un
+/// lanceur `.desktop`. Rien n'y est remplacé : l'appelant vérifie que le chemin n'existe pas.
+fn creation_libre(p: &Path, regles: &crate::regles::Regles) -> bool {
+    let p = crate::regles::normaliser(p);
+    let home = crate::regles::normaliser(&paths::home_dir());
+    let Ok(rel) = p.strip_prefix(&home) else { return false };
+    if rel.as_os_str().is_empty() || regles.path_forbidden(&p) {
+        return false;
+    }
+    if rel.components().any(|c| !matches!(c, std::path::Component::Normal(n) if !n.to_string_lossy().starts_with('.'))) {
+        return false;
+    }
+    if p.extension().is_some_and(|e| e.eq_ignore_ascii_case("desktop")) {
+        return false;
+    }
+    // Pas dans un dossier où un fichier deviendrait une commande.
+    let chemins = std::env::var_os("PATH").unwrap_or_default();
+    !std::env::split_paths(&chemins).any(|d| p.starts_with(crate::regles::normaliser(&d)))
+}
+
+/// `mkdir [-p] chemin…` ou `touch chemin…` qui ne créent que du neuf à un endroit libre
+/// (`creation_libre`) : lancés sans question. Tout autre forme (options, jokers, enchaînement,
+/// chemin relatif) passe par l'accord habituel.
+fn creation_simple(cmd: &str, regles: &crate::regles::Regles) -> bool {
+    if regles.confirmer_tout || cmd.chars().any(|c| !(c.is_alphanumeric() || matches!(c, ' ' | '/' | '.' | '-' | '_' | '~'))) {
+        return false;
+    }
+    let mut mots = cmd.split(' ').filter(|m| !m.is_empty());
+    let prog = mots.next().unwrap_or("");
+    if prog != "mkdir" && prog != "touch" {
+        return false;
+    }
+    let mut chemins = 0;
+    for m in mots {
+        if m == "-p" && prog == "mkdir" {
+            continue;
+        }
+        let ok = (m.starts_with("~/") || m.starts_with('/')) && !m.starts_with('-');
+        let p = paths::expand(m);
+        // Rien d'existant n'est touché (ni la date d'un fichier, ni un dossier déjà là).
+        if !ok || p.exists() || !creation_libre(&p, regles) {
+            return false;
+        }
+        chemins += 1;
+    }
+    chemins > 0
 }
 
 /// Programmes qui ne font que lire. Aucun ne peut lancer un autre programme ni écrire un
@@ -966,7 +1019,9 @@ fn shell(cmd: &str, host: &mut dyn Host, confirm_all: bool, hors_bac: bool) -> R
     }
     // Avec l'accord sur le projet : sans question, dans le bac à sable (src/autonomie.rs).
     let mut bac = None;
-    if !is_read_only(cmd) && !confirm_all && !hors_bac && !crate::autonomie::gardee(cmd) && crate::autonomie::bac_disponible() {
+    // Lire, ou créer un fichier ou un dossier neuf chez la personne : sans question.
+    let sans_question = is_read_only(cmd) || creation_simple(cmd, &regles);
+    if !sans_question && !confirm_all && !hors_bac && !crate::autonomie::gardee(cmd) && crate::autonomie::bac_disponible() {
         bac = crate::autonomie::accord(&regles, host);
     }
     if let Some(d) = &bac {
@@ -980,7 +1035,7 @@ fn shell(cmd: &str, host: &mut dyn Host, confirm_all: bool, hors_bac: bool) -> R
         }
         return Ok(res);
     }
-    if !is_read_only(cmd) || confirm_all {
+    if !sans_question || confirm_all {
         let q = if crate::sante::irreversible(cmd) { t!("Exécuter cette commande ? ⚠ irréversible\n$ {}", cmd) } else { t!("Exécuter cette commande ?\n$ {}", cmd) };
         if !host.confirm(&q) {
             return Ok("Refusé par l'utilisateur.".into());
@@ -1109,6 +1164,32 @@ mod tests {
         }
         paths::set_travail(None);
         let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn creation_sans_question() {
+        let r = crate::regles::Regles::default();
+        let h = paths::home_dir();
+        let libre = |p: &str| creation_libre(&paths::expand(p), &r);
+        assert!(libre("~/Documents/essai-lkatta/notes.md"));
+        assert!(libre("~/essai-lkatta-neuf.txt"));
+        // Dossiers cachés, hors du dossier personnel, lanceurs, emplacements interdits, le dossier lui-même.
+        for p in ["~/.bashrc", "~/.config/autostart/x.desktop", "~/.local/bin/outil", "~/Documents/.cache/x", "/etc/essai", "/tmp/essai.txt", "~/Bureau/jeu.desktop", "~/Documents/../.ssh/x", "~", "~/.ssh/config"] {
+            assert!(!libre(p), "{p}");
+        }
+        let _ = h;
+        let simple = |c: &str| creation_simple(c, &r);
+        assert!(simple("mkdir -p ~/Documents/essai-lkatta-neuf/sous"));
+        assert!(simple("touch ~/essai-lkatta-neuf.txt"));
+        for c in [
+            "mkdir -p ~/.config/essai", "touch /etc/essai", "mkdir essai", "touch ~/a.txt; rm -rf ~", "mkdir -m 777 ~/essai", "touch ~/a.txt > ~/b",
+            "mkdir ~/essai-$(id)", "touch ~/essai-*", "rm ~/essai-lkatta-neuf.txt", "mkdir", "touch ~/", "mkdir -p ~/Documents",
+        ] {
+            assert!(!simple(c), "{c}");
+        }
+        let mut strict = crate::regles::Regles::default();
+        strict.confirmer_tout = true;
+        assert!(!creation_simple("touch ~/essai-lkatta-neuf.txt", &strict));
     }
 
     #[test]

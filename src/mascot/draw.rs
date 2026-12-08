@@ -915,6 +915,8 @@ pub struct Seg {
     pub t: String,
     pub st: St,
     pub lien: Option<String>,
+    /// Début d'une cellule de tableau : abscisse depuis le début de la ligne.
+    x: Option<f32>,
 }
 
 /// Une ligne de l'historique de la bulle, déjà coupée à la largeur.
@@ -959,13 +961,119 @@ fn wrap_spans(text: &Text, sz: f32, spans: &[crate::markdown::Span], max_w: f32,
             }
             match cur.last_mut() {
                 Some(g) if g.st == st && g.lien == sp.lien => g.t.push_str(tok),
-                _ => cur.push(Seg { t: tok.to_string(), st, lien: sp.lien.clone() }),
+                _ => cur.push(Seg { t: tok.to_string(), st, lien: sp.lien.clone(), x: None }),
             }
             x += w;
         }
     }
     lines.push((cur, ind));
     lines
+}
+
+/// Largeurs des colonnes d'un tableau dans `dispo` : chacune à sa largeur naturelle si tout
+/// tient ; sinon les plus larges se partagent ce que les étroites laissent.
+fn colonnes(naturelles: &[f32], dispo: f32) -> Vec<f32> {
+    let mut l = naturelles.to_vec();
+    if l.iter().sum::<f32>() <= dispo {
+        return l;
+    }
+    let mut fixes = vec![false; l.len()];
+    loop {
+        let reste = dispo - l.iter().zip(&fixes).filter(|(_, f)| **f).map(|(w, _)| *w).sum::<f32>();
+        let libres = fixes.iter().filter(|f| !**f).count();
+        if libres == 0 {
+            break;
+        }
+        let part = (reste / libres as f32).max(1.0);
+        // Une colonne plus étroite que sa part garde sa largeur ; les autres se repartagent le reste.
+        match (0..l.len()).find(|i| !fixes[*i] && l[*i] <= part) {
+            Some(i) => fixes[i] = true,
+            None => {
+                for i in 0..l.len() {
+                    if !fixes[i] {
+                        l[i] = part;
+                    }
+                }
+                break;
+            }
+        }
+    }
+    l
+}
+
+/// Lignes d'un tableau : colonnes alignées, cellules repliées dans leur colonne, en-tête en gras.
+/// Trop de colonnes pour la bulle : chaque ligne devient « a · b · c ». Renvoie (morceaux, hauteur).
+fn tableau_lignes(text: &Text, sz: f32, lignes: &[Vec<Vec<crate::markdown::Span>>], w: f32) -> Vec<(Vec<Seg>, f32)> {
+    let n = lignes.iter().map(Vec::len).max().unwrap_or(0);
+    let mut out = vec![];
+    if n == 0 {
+        return out;
+    }
+    let ecart = sz * 1.1;
+    let dispo = w - ecart * (n - 1) as f32;
+    let en_tete = |i: usize, c: &[crate::markdown::Span]| -> Vec<crate::markdown::Span> {
+        c.iter()
+            .cloned()
+            .map(|mut s| {
+                s.gras |= i == 0 && lignes.len() > 1;
+                s
+            })
+            .collect()
+    };
+    if dispo / (n as f32) < sz * 3.2 {
+        for (i, l) in lignes.iter().enumerate() {
+            let mut v: Vec<crate::markdown::Span> = vec![];
+            for (j, c) in l.iter().enumerate() {
+                if j > 0 {
+                    v.extend(plain(" · "));
+                }
+                v.extend(en_tete(i, c));
+            }
+            out.extend(wrap_spans(text, sz, &v, w, vec![], 0.0).into_iter().map(|(s, _)| (s, 1.0)));
+            out.push((vec![], 0.3));
+        }
+        return out;
+    }
+    let largeur = |c: &[crate::markdown::Span], gras: bool| -> f32 {
+        c.iter().map(|s| police(text, if s.code { St::Code } else if s.gras || gras { St::Gras } else { St::N }).width(sz, &s.t)).sum::<f32>() + 1.0
+    };
+    let mut nat = vec![sz * 1.5; n];
+    for (i, l) in lignes.iter().enumerate() {
+        for (j, c) in l.iter().enumerate() {
+            nat[j] = nat[j].max(largeur(c, i == 0 && lignes.len() > 1));
+        }
+    }
+    let cols = colonnes(&nat, dispo);
+    for (i, l) in lignes.iter().enumerate() {
+        // Chaque cellule repliée dans sa colonne ; la ligne du tableau a la hauteur de la plus haute.
+        let cellules: Vec<Vec<Vec<Seg>>> = (0..n)
+            .map(|j| match l.get(j) {
+                Some(c) => wrap_spans(text, sz, &en_tete(i, c), cols[j], vec![], 0.0).into_iter().map(|(s, _)| s).collect(),
+                None => vec![],
+            })
+            .collect();
+        let haut = cellules.iter().map(Vec::len).max().unwrap_or(1).max(1);
+        for k in 0..haut {
+            let mut segs = vec![];
+            let mut cx = 0.0;
+            for (j, c) in cellules.iter().enumerate() {
+                if let Some(ligne) = c.get(k) {
+                    for (m, g) in ligne.iter().enumerate() {
+                        let mut g = g.clone();
+                        if m == 0 {
+                            g.x = Some(cx);
+                        }
+                        segs.push(g);
+                    }
+                }
+                cx += cols[j] + ecart;
+            }
+            out.push((segs, 1.0));
+        }
+        // Un peu d'air entre les lignes du tableau, davantage sous l'en-tête.
+        out.push((vec![], if i == 0 && lignes.len() > 1 { 0.35 } else { 0.22 }));
+    }
+    out
 }
 
 fn plain(t: &str) -> Vec<crate::markdown::Span> {
@@ -990,13 +1098,18 @@ fn chat_lines(text: &Text, chat: &crate::chat::Chat, size: f32, w: f32) -> Vec<L
                     out.extend(wrap_spans(text, size, &v, w, vec![], 0.0).into_iter().map(|(l, i)| mk(l, i, false)));
                 }
                 Bloc::Puce(p, v) => {
-                    let puce = Seg { t: format!("{p} "), st: St::N, lien: None };
+                    let puce = Seg { t: format!("{p} "), st: St::N, lien: None, x: None };
                     let ind = text.width(size, &puce.t) + 6.0;
                     out.extend(wrap_spans(text, size, &v, w - 6.0, vec![puce], ind).into_iter().map(|(l, i)| {
                         let mut x = mk(l, i, false);
                         x.indent += 6.0;
                         x
                     }));
+                }
+                Bloc::Tableau(lignes) => {
+                    for (segs, k) in tableau_lignes(text, size, &lignes, w) {
+                        out.push(LigneChat { k, ..mk(segs, 0.0, false) });
+                    }
                 }
                 Bloc::Code(lines) => {
                     let f = police(text, St::Code);
@@ -1006,11 +1119,11 @@ fn chat_lines(text: &Text, chat: &crate::chat::Chat, size: f32, w: f32) -> Vec<L
                         let mut cur = String::new();
                         for ch in l.chars() {
                             if f.width(size * k, &format!("{cur}{ch}")) > w - 16.0 && !cur.is_empty() {
-                                out.push(LigneChat { k, ..mk(vec![Seg { t: std::mem::take(&mut cur), st: St::Code, lien: None }], 8.0, true) });
+                                out.push(LigneChat { k, ..mk(vec![Seg { t: std::mem::take(&mut cur), st: St::Code, lien: None, x: None }], 8.0, true) });
                             }
                             cur.push(ch);
                         }
-                        out.push(LigneChat { k, ..mk(vec![Seg { t: cur, st: St::Code, lien: None }], 8.0, true) });
+                        out.push(LigneChat { k, ..mk(vec![Seg { t: cur, st: St::Code, lien: None, x: None }], 8.0, true) });
                     }
                 }
             }
@@ -1234,8 +1347,13 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
         if l.code {
             rrect(pm, (x + pad, cy, inner, lh * k), 3.0 * s, &paint(th().field), None);
         }
-        let mut lx = if l.right { x + w - pad - l.largeur(text, sz) } else { x + pad } + l.indent;
+        let debut = if l.right { x + w - pad - l.largeur(text, sz) } else { x + pad } + l.indent;
+        let mut lx = debut;
         for g in &l.segs {
+            // Cellule de tableau : elle commence à sa colonne.
+            if let Some(cx) = g.x {
+                lx = debut + cx;
+            }
             let f = police(text, g.st);
             let gw = f.width(sz, &g.t);
             let c = if g.lien.is_some() { th().user } else { l.c };

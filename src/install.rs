@@ -247,6 +247,7 @@ pub fn preview_chat(out: &str) -> Result<(), String> {
             Entry::User("Pourquoi mon disque est plein ?".into()),
             Entry::Info("› $ du -h -d1 ~ | sort -hr | head".into()),
             Entry::Maki("## Bilan\nTon dossier **~/.cache** prend *47 Go*. Les plus gros :\n- `~/.cache/yay` : 18 Go\n- `~/.cache/pip` : 6 Go\n```bash\nyay -Sc && rm -rf ~/.cache/pip\n```\nDétails : [wiki Arch](https://wiki.archlinux.org/title/Pacman) ou https://archlinux.org/news/.".into()),
+            Entry::Maki("| Élément | Contenu |\n|---|---|\n| **Données** | n est un nombre impair, donc il existe un entier k tel que n = 2k + 1 |\n| **Règle (calcul)** | n² = (2k + 1)² = 4k² + 4k + 1 |\n| **Conclusion** | n² est impair |".into()),
             Entry::User("Et les journaux ?".into()),
         ];
         chat.flux = "Les journaux prennent **2,1 Go** : `journalctl --vacuum".into();

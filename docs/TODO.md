@@ -82,6 +82,11 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
    - [ ] Essai sur la durée avec le Dell
 8. **Envoyer un fichier** à un appareil lié (glisser sur la bulle, accord à l'arrivée)
 9. **Presse-papiers à la demande** (« envoie ce que j'ai copié au Dell » ; jamais de secrets)
+11. **Tableaux Markdown** ✔ (2026-12-08) : colonnes alignées dans la bulle, filets ignorés
+12. **Accords** ✔ (2026-12-08, demande d'Antsa) : lire, lister, ouvrir et créer du neuf sans
+    question ; supprimer, remplacer, modifier le système : toujours demandé
+    - [ ] Les jokers (`ls *.pdf`) demandent encore l'accord (garde contre le contournement des
+      chemins interdits) : à assouplir pour `ls` seulement si ça gêne
 10. **App Android** : étapes 5b à 5g plus bas ; elle reprendra le tableau de bord
 
 ## ✅ 0.0.1 — le maki est là

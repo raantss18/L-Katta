@@ -1,4 +1,4 @@
-//! Markdown simple pour la bulle : titres, listes, blocs de code, **gras**, `code`,
+//! Markdown simple pour la bulle : titres, listes, tableaux, blocs de code, **gras**, `code`,
 //! [liens](https://…) et adresses nues. Le reste passe tel quel.
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -16,14 +16,19 @@ pub enum Bloc {
     Puce(String, Vec<Span>),
     Titre(Vec<Span>),
     Code(Vec<String>),
+    /// Tableau : lignes de cellules, l'en-tête d'abord (la ligne « |---|---| » n'y est pas).
+    Tableau(Vec<Vec<Vec<Span>>>),
 }
 
 pub fn blocs(texte: &str) -> Vec<Bloc> {
     let mut out = vec![];
     let mut code: Option<Vec<String>> = None;
+    // La ligne d'avant faisait partie d'un tableau.
+    let mut suite_tableau = false;
     for l in texte.lines() {
         let t = l.trim_start();
         if t.starts_with("```") {
+            suite_tableau = false;
             match code.take() {
                 Some(c) => out.push(Bloc::Code(c)),
                 None => code = Some(vec![]),
@@ -35,8 +40,34 @@ pub fn blocs(texte: &str) -> Vec<Bloc> {
             continue;
         }
         if t.is_empty() {
+            suite_tableau = false;
             continue;
         }
+        // Filet « --- » : une séparation, pas du texte.
+        if t.len() >= 3 && (t.chars().all(|c| c == '-') || t.chars().all(|c| c == '*') || t.chars().all(|c| c == '_')) {
+            suite_tableau = false;
+            continue;
+        }
+        // Tableau : des lignes qui commencent par « | », l'une après l'autre.
+        if t.starts_with('|') {
+            let cellules = cellules(t);
+            let regle = !cellules.is_empty() && cellules.iter().all(|c| !c.is_empty() && c.chars().all(|x| matches!(x, '-' | ':' | ' ')) && c.contains('-'));
+            let suite = suite_tableau;
+            suite_tableau = true;
+            if regle {
+                if !suite {
+                    out.push(Bloc::Tableau(vec![]));
+                }
+                continue;
+            }
+            let ligne: Vec<Vec<Span>> = cellules.iter().map(|c| spans(c)).collect();
+            match out.last_mut() {
+                Some(Bloc::Tableau(l)) if suite => l.push(ligne),
+                _ => out.push(Bloc::Tableau(vec![ligne])),
+            }
+            continue;
+        }
+        suite_tableau = false;
         if let Some(r) = t.strip_prefix("- ").or_else(|| t.strip_prefix("* ")).or_else(|| t.strip_prefix("• ")) {
             out.push(Bloc::Puce("•".into(), spans(r)));
         } else if let Some((n, r)) = t.split_once(". ").filter(|(n, _)| !n.is_empty() && n.len() <= 3 && n.chars().all(|c| c.is_ascii_digit())) {
@@ -51,6 +82,36 @@ pub fn blocs(texte: &str) -> Vec<Bloc> {
         out.push(Bloc::Code(c));
     }
     out
+}
+
+/// Cellules d'une ligne de tableau « | a | b | » (« \| » et un « | » dans du `code` restent du texte).
+fn cellules(ligne: &str) -> Vec<String> {
+    let mut v = vec![];
+    let mut cur = String::new();
+    let mut code = false;
+    let mut it = ligne.trim().chars().peekable();
+    while let Some(c) = it.next() {
+        match c {
+            '\\' if it.peek() == Some(&'|') => {
+                cur.push('|');
+                it.next();
+            }
+            '`' => {
+                code = !code;
+                cur.push(c);
+            }
+            '|' if !code => v.push(std::mem::take(&mut cur).trim().to_string()),
+            _ => cur.push(c),
+        }
+    }
+    if !cur.trim().is_empty() {
+        v.push(cur.trim().to_string());
+    }
+    // Le « | » du début ouvre une cellule vide : elle ne compte pas.
+    if v.first().is_some_and(String::is_empty) {
+        v.remove(0);
+    }
+    v
 }
 
 fn fin_url(s: &str) -> usize {
@@ -144,6 +205,7 @@ pub fn brut(texte: &str) -> String {
                 Bloc::Para(v) | Bloc::Titre(v) => j(v),
                 Bloc::Puce(p, v) => format!("{p} {}", j(v)),
                 Bloc::Code(l) => l.join("\n"),
+                Bloc::Tableau(l) => l.into_iter().map(|r| r.into_iter().map(&j).collect::<Vec<_>>().join(" | ")).collect::<Vec<_>>().join("\n"),
             }
         })
         .collect::<Vec<_>>()
@@ -168,6 +230,24 @@ mod tests {
         let Bloc::Para(l) = &b[5] else { panic!() };
         assert_eq!(l[1].lien.as_deref(), Some("https://wiki.archlinux.org/title/Pacman"));
         assert_eq!(l[1].t, "la doc");
+    }
+
+    #[test]
+    fn tableaux() {
+        let b = blocs("Voici :\n| Élément | Contenu |\n|---|---|\n| **Données** | n = 2k + 1 |\n| Règle | `a | b` et x \\| y |\n\nSuite.\n| seul | sans règle |");
+        assert_eq!(b.len(), 4, "{b:?}");
+        let Bloc::Tableau(l) = &b[1] else { panic!("{:?}", b[1]) };
+        assert_eq!(l.len(), 3);
+        assert_eq!(l[0].len(), 2);
+        assert_eq!(l[0][0][0].t, "Élément");
+        assert!(l[1][0][0].gras && l[1][0][0].t == "Données");
+        assert_eq!(l[2][1].iter().map(|s| s.t.as_str()).collect::<String>(), "a | b et x | y");
+        assert!(matches!(&b[2], Bloc::Para(_)));
+        assert!(matches!(&b[3], Bloc::Tableau(l) if l.len() == 1 && l[0].len() == 2));
+        assert_eq!(brut("| a | b |\n|:--|--:|\n| 1 | 2 |"), "a | b\n1 | 2");
+        assert_eq!(brut("avant\n---\naprès\n***"), "avant\naprès");
+        // Une règle seule en tête, puis des lignes : un seul tableau.
+        assert!(matches!(&blocs("|---|\n| x |")[0], Bloc::Tableau(l) if l.len() == 1));
     }
 
     #[test]
