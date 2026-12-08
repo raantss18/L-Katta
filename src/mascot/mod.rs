@@ -623,7 +623,7 @@ impl App {
             self.chat.entries.push(crate::chat::Entry::Maki(t));
             self.maki.react(m.kind);
         } else {
-            let secs = self.bubble_secs(&m.text);
+            let secs = crate::envoi::duree_bulle(&m).unwrap_or_else(|| self.bubble_secs(&m.text));
             self.maki.show(m, secs);
         }
     }
@@ -652,6 +652,7 @@ impl App {
             Kind::News if m.link.as_deref().is_some_and(|l| l.starts_with("maj:")) => vec!["Mettre à jour", "Plus tard"],
             _ if m.link.as_deref().is_some_and(|l| l.starts_with("echeance:")) => vec!["Ajouter aux rappels", "Non merci"],
             _ if m.link.as_deref() == Some("liaison:copie") => vec!["Voir et décider", "Refuser"],
+            _ if m.link.as_deref().is_some_and(|l| l.starts_with("envoi:")) => crate::envoi::boutons(m.link.as_deref().unwrap_or("")),
             _ if m.link.as_deref() == Some("majsys:lancer") => vec!["Lancer la mise à jour", "Plus tard"],
             _ if m.link.as_deref() == Some("majsys:relancer") => vec!["Relancer", "Plus tard"],
             _ if m.link.as_deref() == Some("majsys:expliquer") => vec!["Qu'en faire ?", "OK"],
@@ -668,6 +669,12 @@ impl App {
     fn bubble_action(&mut self, label: &str) {
         let Some(b) = self.maki.bubble.take() else { return };
         match label {
+            // Fichier ou texte reçus d'un appareil lié : accepter, refuser, ouvrir le dossier, copier.
+            _ if b.msg.link.as_deref().is_some_and(|l| l.starts_with("envoi:")) => {
+                if let Some(m) = crate::envoi::action_bulle(b.msg.link.as_deref().unwrap_or(""), label) {
+                    self.maki.say(m, 4.0);
+                }
+            }
             "Discuter" | "Lire en entier" => {
                 if !self.chat.open {
                     self.toggle_chat();

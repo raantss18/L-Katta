@@ -92,11 +92,19 @@ pub struct LiaisonCfg {
     /// Les appareils liés peuvent suivre le terminal de la bulle et y taper (mot de passe compris,
     /// tapé chez eux) ; le maki d'ici peut alors y lancer une commande à leur demande.
     pub terminal: bool,
+    /// Recevoir des fichiers des appareils liés (accord demandé ici pour chacun ; rangés dans le
+    /// dossier de téléchargement, sous « L Katta », jamais ouverts) : src/envoi.rs.
+    pub fichiers: bool,
+    /// Taille la plus grande d'un fichier reçu, en Mo.
+    pub fichier_max_mo: u64,
+    /// Recevoir le texte copié qu'un appareil lié envoie à la demande (historique et bulle ;
+    /// le presse-papiers d'ici n'est pas remplacé).
+    pub presse_papiers: bool,
 }
 
 impl Default for LiaisonCfg {
     fn default() -> Self {
-        Self { envoyer: true, recevoir: true, rappels: true, mails: true, systeme: true, demandes: true, terminal: true }
+        Self { envoyer: true, recevoir: true, rappels: true, mails: true, systeme: true, demandes: true, terminal: true, fichiers: true, fichier_max_mo: 2048, presse_papiers: true }
     }
 }
 

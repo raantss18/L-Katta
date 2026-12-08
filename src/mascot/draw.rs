@@ -2329,6 +2329,10 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
         ui.note(t!("Avec ses modèles et ses fichiers, sans le clavier, l'écran ni le presse-papiers d'ici. Chaque action est demandée sur l'appareil qui pose la question ; une bulle le signale ici."));
         ui.toggle(t!("Partager le terminal de la bulle"), c.terminal, Act::Bascule("liaison.terminal"));
         ui.note(t!("Ils le voient et y tapent (le mot de passe se tape chez eux, chiffré, jamais gardé) ; le maki d'ici peut alors y lancer une commande ou la mise à jour du système à leur demande."));
+        ui.section(t!("Fichiers et texte copié"));
+        ui.toggle(t!("Recevoir leurs fichiers"), c.fichiers, Act::Bascule("liaison.fichiers"));
+        ui.toggle(t!("Recevoir le texte qu'ils copient pour moi"), c.presse_papiers, Act::Bascule("liaison.presse_papiers"));
+        ui.note(t!("Chaque fichier est demandé ici avant d'arriver, puis rangé dans le dossier de téléchargement, sous « L Katta », sans être ouvert. Le texte reçu va dans /presse ; ton presse-papiers ne change pas. Pour envoyer : /envoie <appareil> (fichiers joints, sinon le texte copié)."));
     }
 }
 

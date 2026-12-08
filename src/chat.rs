@@ -1006,6 +1006,21 @@ impl Chat {
                 }
             }
             "/ici" | "/here" => return Some(self.parler_ici()),
+            // Fichiers joints, sinon texte copié, vers un appareil lié (src/envoi.rs).
+            "/envoie" | "/envoyer" | "/send" => {
+                let tx = self.side_tx.clone();
+                match crate::envoi::lancer(rest, &self.pieces, move |m| {
+                    let _ = tx.send(Entry::Info(m));
+                }) {
+                    Ok(m) => {
+                        self.pieces.clear();
+                        Entry::Info(m)
+                    }
+                    Err(e) => Entry::Info(e),
+                }
+            }
+            "/accepte" | "/accept" => Entry::Info(crate::envoi::decider_en_attente(true)),
+            "/refuse" => Entry::Info(crate::envoi::decider_en_attente(false)),
             "/terminal" if !rest.trim().is_empty() || self.distant.is_some() => {
                 let nom = if rest.trim().is_empty() { self.distant.clone().unwrap_or_default() } else { rest.trim().to_string() };
                 self.terminal_de(&nom);

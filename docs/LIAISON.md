@@ -110,7 +110,49 @@ Messages courts (JSON dans les trames Noise), dans les deux sens :
   y tape passe par son tube vers celui de la commande là-bas.
 - `copie?` (noms seulement) → `accord` (`ordinateur: true`) ou `refus` / `occupe` → `copie`
   (valeurs) → `rangees` : seulement pour la copie de clés entre ordinateurs (point 5).
+- `fichier?` (`nom`, `taille`, `blake2s` : condensé BLAKE2s-256 en hexadécimal ; aucun contenu)
+  → `accord` (`morceau` : octets par message) ou `refus` (`raison` : `coupe`, `trop_gros` avec
+  `max`, `place`, `refuse`, `illisible`) / `occupe` → `morceau` (`octets` en base64, 192 Kio au
+  plus) autant qu'il faut, puis `fin` (ou `annule`) → `recu` (`nom` final) ou `erreur` (`raison` :
+  `taille`, `condense`, `ecriture`, `coupure`, `annule`).
+- `texte` (`texte` : le texte copié, 256 Kio au plus) → `recu` ou `refus` (`raison` : `coupe`,
+  `secret`, `trop_long`, `vide`).
 - `presence` : en ligne, occupé (visio, Ne pas déranger).
+
+## Envoyer un fichier ou le texte copié (src/envoi.rs)
+
+Toujours à la demande : `/envoie <appareil>` dans la bulle (les fichiers joints, sinon le texte
+copié), les outils `envoyer_fichier` et `envoyer_presse_papiers` (accord Oui / Non ici d'abord),
+ou `lkatta liaison envoyer <appareil> <fichier>…`. Jamais de synchronisation en arrière-plan.
+Ces deux outils sont retirés quand la question vient d'un appareil lié (`brain::HORS_DISTANCE`).
+Un appareil qui n'est pas un ordinateur peut envoyer et recevoir : seules les clés lui sont interdites.
+
+Départ d'un fichier : mêmes règles de chemins que les autres outils (`regles::path_forbidden`,
+`~/.config/vivaldi` compris), vérifiées sur le chemin donné ET sur le vrai chemin (liens
+symboliques résolus), ouverture sans suivre de lien, fichier ordinaire seulement.
+
+Arrivée d'un fichier (réglage `[liaison] fichiers`, vrai par défaut) :
+1. Refus immédiat si le réglage est coupé, si la taille dépasse `[liaison] fichier_max_mo`
+   (2048 par défaut) ou si le disque n'a pas la place (taille + 16 Mo) ; `occupe` si un transfert
+   de cet appareil attend ou tourne déjà.
+2. Accord de la personne devant l'écran, 2 minutes au plus : bulle « Accepter / Refuser »,
+   `/accepte` ou `/refuse` dans la discussion, ou au clavier avec `lkatta liaison ecouter`. Sans
+   réponse : refusé. Aucun octet du fichier n'a encore été envoyé.
+3. Écriture dans `<téléchargements>/L Katta/<nom>.part` (`xdg-user-dir DOWNLOAD`, sinon
+   `~/Téléchargements`, sinon `~/Downloads`) ; le nom est nettoyé (dernier morceau du chemin, sans
+   caractère de contrôle ni invisible, sans point au début, 150 octets au plus). Jamais plus
+   d'octets que la taille acceptée ; 60 s de silence au plus entre deux morceaux.
+4. Taille et condensé vérifiés, droits 644 (jamais exécutable), puis le fichier est posé sous un
+   nom libre (« rapport (2).pdf » : jamais d'écrasement). Refus, coupure, délai ou contenu
+   différent : le fichier partiel est effacé.
+5. Une bulle dit où il est (« Ouvrir le dossier » ouvre le dossier, jamais le fichier). L Katta
+   n'ouvre ni ne lance jamais un fichier reçu.
+
+Texte copié : lu au moment de la demande ; refusé s'il ressemble à un secret
+(`clipboard::secret`, `souvenirs::masquer`, copie marquée par un gestionnaire de mots de passe),
+au départ et encore à l'arrivée. À l'arrivée (réglage `[liaison] presse_papiers`, vrai par
+défaut) il entre dans l'historique du presse-papiers (/presse) et une bulle « Texte reçu de … »
+propose « Copier » : le presse-papiers du bureau n'est jamais remplacé en silence.
 
 ## Étapes proposées
 

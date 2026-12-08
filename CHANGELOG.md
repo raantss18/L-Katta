@@ -10,6 +10,8 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   d'origine » pour revenir à 420 × 500). Le terminal prend toute la place de la bulle.
 - Clic droit sur le maki : la bulle montre les trois derniers résumés et alertes de
   notifications, plus seulement le dernier.
+- **Envoyer un fichier à un appareil lié** : joins des fichiers à la bulle (trombone ou glisser-déposer) puis `/envoie <appareil>` ; l'autre appareil demande l'accord avant de recevoir quoi que ce soit, vérifie le fichier et le range dans ses téléchargements, sous « L Katta », sans jamais l'ouvrir. Aussi : `lkatta liaison envoyer <appareil> <fichier>…`.
+- **Texte copié à la demande** : `/envoie <appareil>` sans fichier joint envoie le texte copié (jamais un mot de passe, une clé ni un jeton) ; là-bas il va dans /presse et une bulle propose « Copier ». Jamais automatique.
 - **Liaison** : le protocole (appairage, canal chiffré, appareils liés) passe dans un crate à part,
   `lkatta-liaison`, que l'app Android partagera ; rien ne change à l'usage ni sur le réseau. Chaque
   appareil annonce son genre à l'appairage (ordinateur, tablette, téléphone) : la copie des clés

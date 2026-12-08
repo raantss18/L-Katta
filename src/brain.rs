@@ -64,7 +64,7 @@ const OUTILS_CODE: [&str; 4] = ["creer_fichier", "commande", "terminal_executer"
 
 /// Outils retirés quand la question vient d'un appareil lié : ils agissent sur la session de
 /// l'écran d'ici (clavier, fenêtres, presse-papiers, capture).
-pub const HORS_DISTANCE: [&str; 8] = ["taper", "touches", "aller_bureau", "fenetre", "regarder_ecran", "lire_fenetre", "presse_papiers", "copier"];
+pub const HORS_DISTANCE: [&str; 10] = ["taper", "touches", "aller_bureau", "fenetre", "regarder_ecran", "lire_fenetre", "presse_papiers", "copier", "envoyer_fichier", "envoyer_presse_papiers"];
 
 /// Outils du terminal de la bulle : à distance, seulement si ce terminal est partagé avec les
 /// appareils liés (l'appareil qui demande le suit et y tape, mot de passe compris).
