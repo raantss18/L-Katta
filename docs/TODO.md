@@ -22,6 +22,48 @@ Une release = un chiffre de plus. Les jalons ci-dessous sont indicatifs.
 5. **Version Android à étudier** (réflexion écrite d'abord, docs/ANDROID.md) : ce qui a
    du sens sur un téléphone, ce qui n'en a pas, technique possible, coût.
 
+## En cours (demandé par Antsa le 2026-12-08), par ordre de travail
+
+Choix d'Antsa : les quatre familles d'administration (état, services, alimentation, journal et
+processus) ; droits d'administrateur par le mot de passe tapé à chaque fois dans le terminal
+partagé (rien d'installé) ; un appareil lié peut **voir et agir** par défaut, chaque action
+confirmée sur l'appareil où l'on est ; en plus : ronde du maki, envoi de fichier,
+presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
+
+1. **Bulle à taille fixe, redimensionnable** — src/mascot/draw.rs, mod.rs
+   - [ ] Une seule taille pour toutes les sections (discussion, réglages, historique, modèles,
+     terminal) ; le contenu défile dedans
+   - [ ] Poignée pour redimensionner à la souris ; taille gardée (`[bulle] largeur`, `hauteur`)
+   - [ ] Le terminal prend la largeur de la bulle (colonnes recalculées)
+   - [ ] X11 : même comportement
+2. **Clic droit : les résumés de notifications** — src/mascot/mod.rs, src/notifs.rs
+   - [ ] La bulle du clic droit montre les derniers résumés et alertes (plus seulement le dernier)
+3. **Administration d'un ordinateur** (ici d'abord, puis à distance) — src/admin.rs
+   - [ ] 3a. État : processeur, mémoire, disques, température, batterie, durée d'allumage,
+     mises à jour en attente (reprend src/sante.rs)
+   - [ ] 3b. Services : systemd (utilisateur et système, en panne d'abord) ; services web
+     déclarés avec sonde HTTP locale, comme Sampana (lus aussi de Sampana s'il est installé)
+   - [ ] 3c. Démarrer, arrêter, relancer un service (accord ; service système : terminal + sudo)
+   - [ ] 3d. Alimentation : verrouiller, veille, redémarrer, éteindre (accord)
+   - [ ] 3e. Journal : dernières erreurs, expliquées par le maki
+   - [ ] 3f. Processus : les plus gourmands ; en arrêter un (accord, jamais le maki ni la session)
+   - [ ] 3g. Outils du modèle (`etat_machine`, `services`, `journal`, `processus`, `alimentation`)
+     et commandes `/etat`, `/services`, `/journal`
+4. **Étape 5a** (en parallèle, branche `liaison-crate`) : crate `lkatta-liaison`
+   - [ ] Relire, fusionner dans main, essai réel avec le Dell
+5. **Administration à distance** (après 5a) — messages `admin` de la liaison
+   - [ ] 5.1 Voir l'état, les services, le journal, les processus d'un appareil lié
+   - [ ] 5.2 Agir à distance, accord sur l'appareil qui demande ; réglage `[liaison] administration`
+     (`agir` par défaut, `voir`, `non`), par appareil plus tard
+   - [ ] 5.3 Réveil par le réseau (Wake-on-LAN) : adresse MAC gardée à la liaison
+   - [ ] 5.4 Journal des actions faites à distance (qui, quoi, quand), visible sur la cible
+6. **Tableau de bord** dans la bulle (`/appareils`) : tous les appareils, état, services, actions
+7. **Ronde du maki** : hors ligne depuis longtemps, service tombé, disque presque plein sur un
+   autre appareil, avec quoi faire
+8. **Envoyer un fichier** à un appareil lié (glisser sur la bulle, accord à l'arrivée)
+9. **Presse-papiers à la demande** (« envoie ce que j'ai copié au Dell » ; jamais de secrets)
+10. **App Android** : étapes 5b à 5g plus bas ; elle reprendra le tableau de bord
+
 ## ✅ 0.0.1 — le maki est là
 
 - [x] Dépôt, licence Apache-2.0 (dérivé de Tontolo, outils repris de mi-saina), Rust 2024
