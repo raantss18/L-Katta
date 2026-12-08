@@ -53,7 +53,10 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
    - [ ] 3g. Outils du modèle (`etat_machine`, `services`, `journal`, `processus`, `alimentation`)
      et commandes `/etat`, `/services`, `/journal`
 4. **Étape 5a** (en parallèle, branche `liaison-crate`) : crate `lkatta-liaison`
-   - [ ] Relire, fusionner dans main, essai réel avec le Dell
+   - [x] Fusionné dans main le 2026-12-08 ; appairage et canal essayés contre l'AppImage 0.3.8
+     publiée, dans les deux sens, entre deux profils de ce PC
+   - [ ] Essai réel avec le Dell ; construction Flatpak et AUR avec l'espace de travail (à la
+     prochaine publication)
 5. **Administration à distance** (après 5a) — messages `admin` de la liaison
    - [ ] 5.1 Voir l'état, les services, le journal, les processus d'un appareil lié
    - [ ] 5.2 Agir à distance, accord sur l'appareil qui demande ; réglage `[liaison] administration`
