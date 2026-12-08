@@ -241,7 +241,16 @@ notifications en direct, outils à distance ; app Android légère (Rust egui).
 - [x] 4c. Pastille « sur : ici » dans l'en-tête de la bulle : un clic passe à l'appareil suivant
 - [ ] 4d. Essai complet avec le Dell : question, accord d'une action, mise à jour du système
   lancée depuis l'autre ordinateur et suivie ici
-- [ ] 5. App Android légère (cœur `lkatta-core` d'abord, docs/ANDROID.md)
+- [ ] 5. App Android légère, télécommande des ordinateurs — conception du 2026-12-08 dans
+  docs/ANDROID.md (pas de modèle, jamais de clé ; la tablette appelle, n'écoute jamais)
+  - [ ] 5a. Crate `lkatta-liaison` (protocole seul, `Canal` sur tout flux, trait `Coffre`,
+    `genre` à l'appairage) ; bureau inchangé, tests verts, essai réel avec le Dell
+  - [ ] 5b. `abonner` : notifications poussées sur un canal ouvert par la tablette
+  - [ ] 5c. Coquille Android (comme Fanoratana), appairage, identité au Keystore, AVD `lkatta_tab`
+  - [ ] 5d. Discussion et accords depuis la tablette
+  - [ ] 5e. Notifications Android (canal, service sur secteur/Wi-Fi, relève 15 min)
+  - [ ] 5f. Terminal suivi, mot de passe de sudo (`FLAG_SECURE`)
+  - [ ] 5g. APK signé publié avec la version, mise à jour vérifiée
 
 ## Liaison post-quantique (demandé par Antsa le 2026-12-06)
 Choix d'Antsa : hybride X25519 + ML-KEM ; les appareils déjà liés peuvent être reliés à nouveau ;
