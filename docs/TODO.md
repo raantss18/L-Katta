@@ -288,8 +288,11 @@ notifications en direct, outils à distance ; app Android légère (Rust egui).
   lancée depuis l'autre ordinateur et suivie ici
 - [ ] 5. App Android légère, télécommande des ordinateurs — conception du 2026-12-08 dans
   docs/ANDROID.md (pas de modèle, jamais de clé ; la tablette appelle, n'écoute jamais)
-  - [ ] 5a. Crate `lkatta-liaison` (protocole seul, `Canal` sur tout flux, trait `Coffre`,
-    `genre` à l'appairage) ; bureau inchangé, tests verts, essai réel avec le Dell
+  - [x] 5a. Crate `lkatta-liaison` (crates/lkatta-liaison : protocole seul, `Canal` sur tout
+    flux, trait `Coffre`, `genre` à l'appairage, compatible avec la 0.3.8) ; bureau inchangé,
+    tests verts (2026-12-08, branche `liaison-crate`)
+  - [ ] 5a bis. Essai réel avec le Dell (appairage et canal entre cette version et la 0.3.8),
+    bouton « Copier mes clés » à cacher pour une tablette (la copie est déjà refusée)
   - [ ] 5b. `abonner` : notifications poussées sur un canal ouvert par la tablette
   - [ ] 5c. Coquille Android (comme Fanoratana), appairage, identité au Keystore, AVD `lkatta_tab`
   - [ ] 5d. Discussion et accords depuis la tablette

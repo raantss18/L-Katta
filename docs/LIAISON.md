@@ -123,7 +123,7 @@ Messages courts (JSON dans les trames Noise), dans les deux sens :
 5. **App Android légère** : coquille Kotlin + Rust egui (montage Fanoratana), appairage par QR,
    discussion avec le maki d'un ordinateur, notifications Android (service au premier plan
    discret quand le canal est ouvert, sinon relève périodique), terminal suivi à distance.
-   Préalable : le cœur partagé `lkatta-core` (docs/ANDROID.md).
+   Préalable : le protocole partagé, crate `lkatta-liaison` (fait, docs/ANDROID.md).
 
 ## Crates à ajouter (avec accord, au moment venu)
 

@@ -10,6 +10,10 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   d'origine » pour revenir à 420 × 500). Le terminal prend toute la place de la bulle.
 - Clic droit sur le maki : la bulle montre les trois derniers résumés et alertes de
   notifications, plus seulement le dernier.
+- **Liaison** : le protocole (appairage, canal chiffré, appareils liés) passe dans un crate à part,
+  `lkatta-liaison`, que l'app Android partagera ; rien ne change à l'usage ni sur le réseau. Chaque
+  appareil annonce son genre à l'appairage (ordinateur, tablette, téléphone) : la copie des clés
+  n'est jamais proposée à autre chose qu'un ordinateur. Un appareil en 0.3.8 se lie comme avant.
 
 ## 0.3.8 — 2026-12-07
 

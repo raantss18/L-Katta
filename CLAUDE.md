@@ -123,6 +123,13 @@
   Essai réel : `LKATTA_CONSOLE_SANS_SCOPE=1 cargo test console_reelle -- --ignored` (dans un bac à
   sable, le scope systemd en sort et ne voit pas les mêmes /dev/pts). Aperçu :
   `lkatta apercu-terminal x.png` (HOME d'essai). Lecteur d'écran : src/acces.rs (AccessKit).
+- Protocole de la liaison : crate `lkatta-liaison` (crates/lkatta-liaison, espace de travail Cargo ;
+  docs/ANDROID.md) : trames, `Echeance`, ML-KEM, SPAKE2, Noise, `Canal<F: Flux>`, `Liaison` (appareils,
+  appairage, `servir` / `connecter_sur` / `rejoindre_sur` sur tout flux), `Appareil` (`genre`), `Notif`,
+  trait `Coffre`, `Erreur` (français, sans `t!`). src/liaison.rs garde le bureau : `Liaison` et `Canal`
+  qui enveloppent ceux du crate (`Deref`), `traduire` (toute erreur nouvelle du crate y reçoit son
+  `t!`), trousseau (`Trousseau`), notifications, copie, demandes, terminal, CLI. Essais du protocole :
+  dans le crate (tuyau en mémoire, pair « 0.3.8 » sans genre) ; `cargo test` lance les deux.
 - Liaison entre appareils : src/liaison.rs (docs/LIAISON.md). Noise par `snow`, identité au trousseau
   (`attrs_identite`, propre au dossier de données), appareils dans `liaison/appareils.json`. Essai entre
   deux profils sur la même machine : XDG_CONFIG_HOME/XDG_DATA_HOME distincts,
