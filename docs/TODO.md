@@ -62,15 +62,24 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
      publiée, dans les deux sens, entre deux profils de ce PC
    - [ ] Essai réel avec le Dell ; construction Flatpak et AUR avec l'espace de travail (à la
      prochaine publication)
-5. **Administration à distance** (après 5a) — messages `admin` de la liaison
-   - [ ] 5.1 Voir l'état, les services, le journal, les processus d'un appareil lié
-   - [ ] 5.2 Agir à distance, accord sur l'appareil qui demande ; réglage `[liaison] administration`
-     (`agir` par défaut, `voir`, `non`), par appareil plus tard
-   - [ ] 5.3 Réveil par le réseau (Wake-on-LAN) : adresse MAC gardée à la liaison
-   - [ ] 5.4 Journal des actions faites à distance (qui, quoi, quand), visible sur la cible
-6. **Tableau de bord** dans la bulle (`/appareils`) : tous les appareils, état, services, actions
-7. **Ronde du maki** : hors ligne depuis longtemps, service tombé, disque presque plein sur un
-   autre appareil, avec quoi faire
+5. **Administration à distance** — src/distance.rs, message `admin` de la liaison ✔ (2026-12-08)
+   - [x] 5.1 Voir l'état, les services, le journal, les processus d'un appareil lié
+     (`/etat dell`, `/services dell`…, outils du modèle avec `appareil`, `lkatta liaison admin`)
+   - [x] 5.2 Agir à distance, accord sur l'appareil qui demande ; tout est recontrôlé sur la cible
+     (réglage `[liaison] administration` : `agir` par défaut, `voir`, `non` ; règles strictes) ;
+     droits d'administrateur par le terminal partagé
+   - [x] 5.3 Réveil par le réseau : adresses MAC gardées quand l'appareil est vu (`/reveille dell`)
+   - [x] 5.4 Chaque action faite à distance est notée au journal de la liaison et montrée sur la cible
+   - [x] Essayé entre deux profils de ce PC (vues, action refusée et acceptée, niveaux voir / non)
+   - [ ] Essai réel avec le Dell : relancer un service système avec le mot de passe tapé ici,
+     veille, extinction, réveil par le réseau (jamais essayés pour de vrai)
+   - [ ] Réglage par appareil (aujourd'hui : le même pour tous les appareils liés)
+6. **Tableau de bord** (`/appareils`, outil `appareils_lies`, `lkatta liaison tableau`)
+   - [x] Tous les appareils en même temps : état en une ligne, services en panne (en texte)
+   - [ ] Vue dessinée dans la bulle (cartes par appareil, boutons d'action)
+7. **Ronde du maki** ✔ : toutes les 15 min ; ne répond plus depuis 36 h, service tombé, disque à
+   90 %, plus de 95 °C ; chaque souci dit une fois (`[liaison] ronde`)
+   - [ ] Essai sur la durée avec le Dell
 8. **Envoyer un fichier** à un appareil lié (glisser sur la bulle, accord à l'arrivée)
 9. **Presse-papiers à la demande** (« envoie ce que j'ai copié au Dell » ; jamais de secrets)
 10. **App Android** : étapes 5b à 5g plus bas ; elle reprendra le tableau de bord

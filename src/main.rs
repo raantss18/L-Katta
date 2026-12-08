@@ -41,6 +41,7 @@ mod maj;
 mod markdown;
 mod mascot;
 mod admin;
+mod distance;
 mod afaire;
 mod agenda;
 mod apps;

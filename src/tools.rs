@@ -144,17 +144,19 @@ pub fn schemas() -> Value {
         tool("presse_papiers", "Historique récent du presse-papiers (texte).", json!({"nombre": {"type": "integer"}}), &[]),
         tool("copier", "Place un texte dans le presse-papiers.", json!({"texte": s("texte")}), &["texte"]),
         tool("sante_machine", "Bilan de santé : disques, mémoire, services en échec, mises à jour, erreurs du journal ; avec conseils et commandes.", json!({}), &[]),
-        tool("etat_machine", "État CHIFFRÉ de cet ordinateur, court et sûr : nom, système, durée d'allumage, charge, processeur, mémoire, disques, températures, batterie, mises à jour en attente, redémarrage conseillé. À préférer pour « comment va l'ordinateur ? ».", json!({}), &[]),
+        tool("etat_machine", "État CHIFFRÉ de cet ordinateur, court et sûr : nom, système, durée d'allumage, charge, processeur, mémoire, disques, températures, batterie, mises à jour en attente, redémarrage conseillé. À préférer pour « comment va l'ordinateur ? ». Avec appareil : l'état d'un autre ordinateur lié.", json!({"appareil": s("nom d'un appareil lié (optionnel) : sans lui, cet ordinateur")}), &[]),
         tool("services", "Services de cet ordinateur : systemd (système et session ; en panne d'abord, puis en marche) et services web déclarés, sondés en HTTP. filtre : retrouve aussi un service arrêté par un bout de son nom.",
-             json!({"portee": {"type": "string", "enum": ["tout", "systeme", "utilisateur"]}, "filtre": s("bout du nom (optionnel)")}), &[]),
-        tool("journal", "Dernières ERREURS du journal du système depuis le démarrage (regroupées, secrets masqués) : à lire puis à expliquer simplement, avec quoi faire.", json!({"lignes": {"type": "integer"}}), &[]),
-        tool("processus", "Programmes les plus gourmands en processeur et en mémoire (numéro, nom, utilisateur). Lecture seule.", json!({"nombre": {"type": "integer"}}), &[]),
+             json!({"portee": {"type": "string", "enum": ["tout", "systeme", "utilisateur"]}, "filtre": s("bout du nom (optionnel)"), "appareil": s("nom d'un appareil lié (optionnel) : sans lui, cet ordinateur")}), &[]),
+        tool("journal", "Dernières ERREURS du journal du système depuis le démarrage (regroupées, secrets masqués) : à lire puis à expliquer simplement, avec quoi faire.", json!({"lignes": {"type": "integer"}, "appareil": s("nom d'un appareil lié (optionnel) : sans lui, cet ordinateur")}), &[]),
+        tool("processus", "Programmes les plus gourmands en processeur et en mémoire (numéro, nom, utilisateur). Lecture seule.", json!({"nombre": {"type": "integer"}, "appareil": s("nom d'un appareil lié (optionnel) : sans lui, cet ordinateur")}), &[]),
         tool("service_agir", "Démarre, arrête ou relance un service systemd. L'utilisateur confirme. Service de la session (portee=utilisateur) : direct. Service du système : la commande sudo part dans le terminal, où il tape lui-même son mot de passe.",
-             json!({"nom": s("nom de l'unité, ex. « nginx » ou « nginx.service »"), "verbe": {"type": "string", "enum": ["demarrer", "arreter", "relancer"]}, "portee": {"type": "string", "enum": ["systeme", "utilisateur"]}}), &["nom", "verbe", "portee"]),
+             json!({"nom": s("nom de l'unité, ex. « nginx » ou « nginx.service »"), "verbe": {"type": "string", "enum": ["demarrer", "arreter", "relancer"]}, "portee": {"type": "string", "enum": ["systeme", "utilisateur"]}, "appareil": s("nom d'un appareil lié (optionnel) : sans lui, cet ordinateur")}), &["nom", "verbe", "portee"]),
         tool("alimentation", "Verrouille la session, met l'ordinateur en veille, le redémarre ou l'éteint. L'utilisateur confirme toujours.",
-             json!({"action": {"type": "string", "enum": ["verrouiller", "veille", "redemarrer", "eteindre"]}}), &["action"]),
+             json!({"action": {"type": "string", "enum": ["verrouiller", "veille", "redemarrer", "eteindre"]}, "appareil": s("nom d'un appareil lié (optionnel) : sans lui, cet ordinateur")}), &["action"]),
+        tool("appareils_lies", "Tableau de bord : cet ordinateur et chaque appareil lié (en ligne ou non, processeur, mémoire, disques, température, services en panne). Pour « comment vont mes ordinateurs ? ».", json!({}), &[]),
+        tool("reveiller_appareil", "Réveille un ordinateur lié éteint ou en veille par le réseau local (Wake-on-LAN). Ne marche que sur le même réseau local.", json!({"appareil": s("nom de l'appareil lié")}), &["appareil"]),
         tool("arreter_processus", "Demande à un programme de s'arrêter (signal de fin poli), par son numéro donné par l'outil processus. L'utilisateur confirme. Refusé pour le système, la session, L Katta et les programmes des autres utilisateurs.",
-             json!({"pid": {"type": "integer"}}), &["pid"]),
+             json!({"pid": {"type": "integer"}, "nom": s("nom du programme donné par processus (à donner pour un appareil lié)"), "appareil": s("nom d'un appareil lié (optionnel) : sans lui, cet ordinateur")}), &["pid"]),
         tool("lancer_application", "Ouvre une application installée par son nom, même approximatif (« navigateur », « dolphin », « gestionnaire de fichiers »).", json!({"nom": s("nom ou description")}), &["nom"]),
         tool("applications", "Liste les applications installées.", json!({}), &[]),
         tool("memoriser", "Retient durablement une préférence ou un fait sur l'utilisateur.", json!({"fait": s("phrase courte")}), &["fait"]),
@@ -244,6 +246,8 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
         "services" => t!("je regarde les services").into(),
         "journal" => t!("je lis le journal du système").into(),
         "processus" => t!("je regarde les programmes en marche").into(),
+        "appareils_lies" => t!("je fais le tour de tes appareils").into(),
+        "reveiller_appareil" => t!("je réveille {}", arg(a, "appareil")),
         "service_agir" => t!("service {} : {}", arg(a, "nom"), arg(a, "verbe")),
         "alimentation" => t!("alimentation : {}", arg(a, "action")),
         "arreter_processus" => t!("arrêt du processus n° {}", a.get("pid").and_then(Value::as_u64).unwrap_or(0)),
@@ -284,6 +288,18 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
     host.event(Event::Tool(name.to_string(), summary));
     let r = match name {
         "etat_systeme" => Ok(system_status()),
+        // Sur un appareil lié : la même vue, demandée par le canal chiffré (src/distance.rs).
+        "etat_machine" | "services" | "journal" | "processus" if !arg(a, "appareil").trim().is_empty() => {
+            let demande = match name {
+                "etat_machine" => json!({"quoi": "etat", "maj": true}),
+                "services" => json!({"quoi": "services", "portee": arg(a, "portee"), "filtre": arg(a, "filtre")}),
+                "journal" => json!({"quoi": "journal", "lignes": a.get("lignes").and_then(Value::as_u64).unwrap_or(15)}),
+                _ => json!({"quoi": "processus", "max": a.get("nombre").and_then(Value::as_u64).unwrap_or(6)}),
+            };
+            Ok(external(crate::distance::texte_sur(arg(a, "appareil"), &demande)))
+        }
+        "appareils_lies" => Ok(external(crate::distance::tableau())),
+        "reveiller_appareil" => crate::distance::reveiller(arg(a, "appareil")),
         "etat_machine" => Ok(crate::admin::texte(&crate::admin::voir_avec(&json!({"quoi": "etat", "maj": true}), &cfg.admin))),
         // Noms d'unités, descriptions et messages du journal viennent d'ailleurs : des données.
         "services" => Ok(external(crate::admin::texte(&crate::admin::voir_avec(&json!({"quoi": "services", "portee": arg(a, "portee"), "filtre": arg(a, "filtre")}), &cfg.admin)))),
@@ -1211,6 +1227,20 @@ fn administrer(name: &str, a: &Value, regles: &crate::regles::Regles, host: &mut
             json!({"action": "arreter", "pid": pid, "nom": admin::nom_processus(pid).unwrap_or_default()})
         }
     };
+    // Sur un appareil lié : l'accord se donne ici, tous les contrôles sont refaits là-bas.
+    let appareil = arg(a, "appareil").trim();
+    if !appareil.is_empty() {
+        let mut demande = demande;
+        if name == "arreter_processus" {
+            // Le nom vu là-bas n'est pas connu ici : l'autre ordinateur le relit lui-même.
+            demande["nom"] = json!(arg(a, "nom"));
+        }
+        let q = crate::distance::question(appareil, &demande).map_err(|e| format!("REFUSÉ : {e}"))?;
+        if !host.confirm(&q) {
+            return Ok("Refusé par l'utilisateur.".into());
+        }
+        return crate::distance::agir_sur(appareil, &demande);
+    }
     let action = Action::depuis(&demande).map_err(|e| format!("REFUSÉ : {e}"))?;
     let commande = action.commande();
     let ligne = commande.ligne();

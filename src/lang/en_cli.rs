@@ -195,4 +195,7 @@ pub const T: &[(&str, &str)] = &[
     ("je fais le ménage", "I'm cleaning up"),
     ("je lance une sauvegarde", "I'm starting a backup"),
     ("je regarde les sauvegardes", "I'm checking the backups"),
+    ("usage : lkatta liaison admin <appareil> [etat|services|journal|processus]", "usage: lkatta liaison admin <device> [etat|services|journal|processus]"),
+    ("usage : lkatta liaison agir <appareil> '{\"action\": …}' (voir docs/ADMIN.md)", "usage: lkatta liaison agir <device> '{\"action\": …}' (see docs/ADMIN.md)"),
+    ("annulé", "cancelled"),
 ];

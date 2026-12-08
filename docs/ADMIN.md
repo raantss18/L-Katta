@@ -146,3 +146,26 @@ Tout champ inconnu fait refuser l'action. Dans l'ordre :
 - Pas encore de commandes « / » pour agir sans modèle (seuls les outils du modèle agissent).
 - Les actions n'ont été essayées que par leurs contrôles : relancer un vrai service, mettre en
   veille, éteindre et arrêter un vrai programme restent à essayer sur une session réelle.
+
+## À distance (src/distance.rs, 2026-12-08)
+
+Par le canal chiffré de la liaison, message `{"type": "admin", …}` :
+
+- `{"voir": {"quoi": "etat" | "services" | "journal" | "processus", …}}` → `{"type": "admin", "vue": …}`
+  (la vue de `admin::voir` ; pour `etat`, avec `cartes` (nom, MAC) et `version`).
+- `{"agir": {"action": …}}` → `{"type": "admin", "fait": "…"}`, ou `{"terminal": true}` quand la
+  commande attend le mot de passe d'administrateur dans le terminal de la bulle de la cible
+  (l'appareil qui demande le suit par le terminal partagé), ou `{"type": "refus", "raison": "…"}`.
+
+Règles :
+1. L'accord (Oui / Non) est donné sur l'appareil qui demande (`distance::question`).
+2. La cible ne croit personne sur parole : réglage `[liaison] administration` (`agir`, `voir`,
+   `non`), `Action::depuis` (validation stricte, services et processus protégés), règles strictes
+   (`regles.toml`), terminal partagé exigé pour les droits d'administrateur.
+3. Chaque action est notée dans `liaison/journal.txt` et montrée à l'écran de la cible.
+4. Une version sans ce message répond `inconnu` : « mets-y L Katta à jour ».
+
+Aussi : `tableau()` (tableau de bord), `ronde()` (mémoire dans `liaison/ronde.json`, un souci dit
+une fois), `reveiller()` (paquet magique en diffusion, MAC gardées dans `liaison/cartes.json`).
+En ligne de commande : `lkatta liaison admin <appareil> [vue]`, `tableau`, `agir <appareil>
+'<json>'`, `reveiller <appareil>`.

@@ -113,11 +113,16 @@ pub struct LiaisonCfg {
     /// Les appareils liés peuvent suivre le terminal de la bulle et y taper (mot de passe compris,
     /// tapé chez eux) ; le maki d'ici peut alors y lancer une commande à leur demande.
     pub terminal: bool,
+    /// Administration par les appareils liés : « agir » (voir l'état et agir, chaque action
+    /// confirmée sur l'appareil qui demande), « voir » (l'état seulement), « non ».
+    pub administration: String,
+    /// Le maki d'ici fait la ronde des autres ordinateurs liés (hors ligne, service tombé, disque plein).
+    pub ronde: bool,
 }
 
 impl Default for LiaisonCfg {
     fn default() -> Self {
-        Self { envoyer: true, recevoir: true, rappels: true, mails: true, systeme: true, demandes: true, terminal: true }
+        Self { envoyer: true, recevoir: true, rappels: true, mails: true, systeme: true, demandes: true, terminal: true, administration: "agir".into(), ronde: true }
     }
 }
 

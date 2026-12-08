@@ -232,6 +232,11 @@ impl Liaison {
     }
 
     /// Journal des connexions (heure, adresse, ce qui s'est passé) : jamais de clé.
+    /// Dossier de la liaison (appareils liés, journal, et ce que le bureau y range).
+    pub fn dossier(&self) -> &std::path::Path {
+        &self.dossier
+    }
+
     pub fn noter(&self, quoi: &str) {
         let f = self.dossier.join("journal.txt");
         let ligne = format!("{} {quoi}\n", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"));

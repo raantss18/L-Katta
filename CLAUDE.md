@@ -172,3 +172,8 @@
   jamais de mot de passe dans le code. Essais : sorties d'exemple inventées, jamais de vrai service
   relancé, d'extinction ni de programme étranger arrêté. Refusé depuis un appareil lié
   (`brain::OUTILS_ADMIN`) tant que l'étape à distance n'est pas faite.
+- Administration à distance : src/distance.rs (docs/ADMIN.md) : `servir` (cible ; niveau, validation
+  et règles refaits, action injectable pour les tests), `voir_sur` / `agir_sur` / `question`
+  (demandeur), `tableau`, `ronde` + `constats` (pur, testé), `reveiller`. Essai réel entre deux
+  profils : `lkatta liaison ecouter` d'un côté, `lkatta liaison admin|tableau|agir` de l'autre ;
+  jamais d'action d'alimentation dans un essai.

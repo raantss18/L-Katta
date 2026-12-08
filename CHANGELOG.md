@@ -20,6 +20,17 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   veille, redémarrer, éteindre, et demander à un programme de s'arrêter : toujours après ton
   accord ; pour un service du système, tu tapes ton mot de passe toi-même dans le terminal de la
   bulle (rien n'est installé). Détails : docs/ADMIN.md.
+- **Administration à distance** : la même chose sur un ordinateur lié. `/etat dell`, `/services
+  dell`, `/journal dell`, `/processus dell`, ou en langage courant (« comment va le Dell ? »,
+  « relance tel service sur le Dell », « éteins le Dell »). Tu acceptes chaque action sur
+  l'appareil où tu es ; l'ordinateur visé refait tous les contrôles, la note dans son journal et la
+  montre à son écran. Les droits d'administrateur passent par son terminal, qui s'ouvre chez toi
+  pour y taper le mot de passe. Réglages → Appareils : « Voir et agir », « Voir seulement » ou
+  « Non ».
+- **Tableau de bord** (`/appareils`) : tous tes ordinateurs d'un coup d'œil, état et services en
+  panne. **Ronde du maki** : il te prévient si un ordinateur lié ne répond plus depuis longtemps,
+  si un service y tombe, si son disque se remplit ou s'il chauffe. **Réveil par le réseau** :
+  `/reveille dell` (même réseau local, Wake-on-LAN activé sur l'appareil).
 
 ## 0.3.8 — 2026-12-07
 

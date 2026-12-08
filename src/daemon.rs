@@ -69,6 +69,9 @@ pub fn run() -> Result<(), String> {
                 crate::liaison::Avis::Terminal(de, titre) => {
                     let _ = t.send(Msg::Bubble(Message::new(Kind::Info, t!("« {} » suit le terminal d'ici", de), titre), true));
                 }
+                crate::liaison::Avis::Admin(de, quoi) => {
+                    let _ = t.send(Msg::Bubble(Message::new(Kind::Info, t!("« {} » agit sur cet ordinateur", de), quoi), true));
+                }
                 crate::liaison::Avis::Demande(de, q) => {
                     let _ = t.send(Msg::Bubble(Message::new(Kind::Info, t!("« {} » parle au maki d'ici", de), q), true));
                 }
@@ -234,6 +237,27 @@ pub fn run() -> Result<(), String> {
                     }
                 }
                 std::thread::sleep(Duration::from_secs(600));
+            }
+        });
+    }
+
+    // Ronde du maki : les autres ordinateurs liés sont visités de temps en temps (hors ligne
+    // depuis longtemps, service tombé, disque presque plein). Chaque souci n'est dit qu'une fois.
+    {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let mut derniere = std::time::Instant::now() - Duration::from_secs(12 * 60);
+            loop {
+                std::thread::sleep(Duration::from_secs(60));
+                if derniere.elapsed() < Duration::from_secs(15 * 60) || !Config::load().liaison.ronde {
+                    continue;
+                }
+                derniere = std::time::Instant::now();
+                for (titre, texte) in crate::distance::ronde() {
+                    let m = crate::conseils::Message::new(crate::conseils::Kind::Info, titre, texte);
+                    crate::notifs::noter_point(&m.title, &m.text);
+                    let _ = tx.send(Msg::Bubble(m, true));
+                }
             }
         });
     }

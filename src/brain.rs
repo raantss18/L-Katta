@@ -57,6 +57,9 @@ pub struct Brain {
     pub distant: Option<String>,
     /// À distance : le terminal de la bulle est partagé (ses outils restent).
     pub terminal_partage: bool,
+    /// Question venue d'un appareil lié : les actions d'administration lui sont permises
+    /// (`[liaison] administration = "agir"`), chacune avec son accord renvoyé au demandeur.
+    pub admin_distant: bool,
 }
 
 /// Outils qui modifient des fichiers ou lancent des commandes : seulement du côté Code.
@@ -70,8 +73,8 @@ pub const HORS_DISTANCE: [&str; 8] = ["taper", "touches", "aller_bureau", "fenet
 /// appareils liés (l'appareil qui demande le suit et y tape, mot de passe compris).
 pub const OUTILS_TERMINAL: [&str; 3] = ["terminal_executer", "terminal_ecrire", "mise_a_jour_systeme"];
 
-/// Actions d'administration (src/admin.rs) : pas depuis un appareil lié tant que l'étape
-/// « administration à distance » et son réglage `[liaison] administration` n'existent pas.
+/// Actions d'administration (src/admin.rs) : depuis un appareil lié seulement si
+/// `[liaison] administration = "agir"` sur cet ordinateur.
 pub const OUTILS_ADMIN: [&str; 3] = ["service_agir", "alimentation", "arreter_processus"];
 
 const COTE_DISCUSSION: &str = "\n\n## Côté Discussion\n\
@@ -109,7 +112,7 @@ impl Brain {
             .http_status_as_error(false)
             .build()
             .into();
-        Self { cfg, agent, preferred: 0, mode: Mode::Discussion, fiche: String::new(), documents: String::new(), cote: Default::default(), dossier: None, distant: None, terminal_partage: false }
+        Self { cfg, agent, preferred: 0, mode: Mode::Discussion, fiche: String::new(), documents: String::new(), cote: Default::default(), dossier: None, distant: None, terminal_partage: false, admin_distant: false }
     }
 
     pub fn with_cote(mut self, cote: crate::fils::Cote, dossier: Option<String>) -> Self {
@@ -137,12 +140,13 @@ impl Brain {
     pub fn with_distant(mut self, de: &str, terminal_partage: bool) -> Self {
         self.distant = Some(de.to_string());
         self.terminal_partage = terminal_partage;
+        self.admin_distant = crate::distance::Niveau::lire(&self.cfg.liaison.administration) == crate::distance::Niveau::Agir;
         self
     }
 
     /// Outil interdit ici (question venue d'un appareil lié) ?
     fn interdit_a_distance(&self, nom: &str) -> bool {
-        self.distant.is_some() && (HORS_DISTANCE.contains(&nom) || OUTILS_ADMIN.contains(&nom) || (!self.terminal_partage && OUTILS_TERMINAL.contains(&nom)))
+        self.distant.is_some() && (HORS_DISTANCE.contains(&nom) || (!self.admin_distant && OUTILS_ADMIN.contains(&nom)) || (!self.terminal_partage && OUTILS_TERMINAL.contains(&nom)))
     }
 
     pub fn with_mode(mut self, mode: Mode) -> Self {

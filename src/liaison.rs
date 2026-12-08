@@ -398,6 +398,12 @@ pub fn repondre(l: &Liaison, mut c: Canal) {
                 }
                 json!({"type": "ok"})
             }
+            // Administration à distance (src/distance.rs) : voir l'état, agir avec les contrôles d'ici.
+            Some("admin") => {
+                let de = l.connu(&c.distante).map(|a| a.nom).unwrap_or_else(|| t!("appareil").into());
+                let niveau = crate::distance::Niveau::lire(&crate::config::Config::load().liaison.administration);
+                crate::distance::servir(l, &de, &m, niveau, &crate::distance::refus_des_regles, &crate::admin::executer)
+            }
             _ => json!({"type": "inconnu"}),
         };
         if c.envoyer(&r).is_err() {
@@ -470,6 +476,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
                 Avis::Copie(de, noms) => println!("{}", t!("Rangé au trousseau (de « {} ») : {}.", de, noms.join(", "))),
                 Avis::Demande(de, q) => println!("{}\n  {q}", t!("« {} » parle au maki d'ici", de)),
                 Avis::Terminal(de, titre) => println!("{}", t!("« {} » suit le terminal d'ici : {}", de, titre)),
+                Avis::Admin(de, quoi) => println!("{}\n  {quoi}", t!("« {} » agit sur cet ordinateur", de)),
                 Avis::Offre(..) => {}
             });
             let a = demarrer()?;
@@ -494,6 +501,36 @@ pub fn cli(args: &[String]) -> Result<(), String> {
         }
         "tester" => {
             println!("{}", tester(args.get(1).map(String::as_str).unwrap_or(""))?);
+            Ok(())
+        }
+        // Administration à distance (src/distance.rs), sans la bulle.
+        "tableau" => {
+            println!("{}", crate::distance::tableau());
+            Ok(())
+        }
+        "admin" => {
+            let nom = args.get(1).ok_or_else(|| t!("usage : lkatta liaison admin <appareil> [etat|services|journal|processus]").to_string())?;
+            let quoi = args.get(2).map(String::as_str).unwrap_or("etat");
+            println!("{}", crate::admin::texte(&crate::distance::voir_sur(nom, &json!({"quoi": quoi}))?));
+            Ok(())
+        }
+        "agir" => {
+            let (Some(nom), Some(action)) = (args.get(1), args.get(2)) else {
+                return Err(t!("usage : lkatta liaison agir <appareil> '{\"action\": …}' (voir docs/ADMIN.md)").to_string());
+            };
+            let action: Value = serde_json::from_str(action).map_err(err)?;
+            print!("{} [o/N] ", crate::distance::question(nom, &action)?);
+            let _ = std::io::stdout().flush();
+            let mut r = String::new();
+            let _ = std::io::stdin().read_line(&mut r);
+            if !matches!(r.trim(), "o" | "O" | "oui" | "y" | "yes") {
+                return Err(t!("annulé").to_string());
+            }
+            println!("{}", crate::distance::agir_sur(nom, &action)?);
+            Ok(())
+        }
+        "reveiller" => {
+            println!("{}", crate::distance::reveiller(args.get(1).map(String::as_str).unwrap_or(""))?);
             Ok(())
         }
         "notifier" => {
@@ -926,6 +963,8 @@ pub enum Avis {
     Demande(String, String),
     /// Un appareil lié suit le terminal de la bulle : appareil, titre de la commande.
     Terminal(String, String),
+    /// Un appareil lié fait une action d'administration ici : appareil, action.
+    Admin(String, String),
 }
 
 type Avertir = Box<dyn Fn(Avis) + Send + Sync>;
@@ -933,6 +972,13 @@ static AVIS: OnceLock<Avertir> = OnceLock::new();
 
 pub fn sur_avis(f: impl Fn(Avis) + Send + Sync + 'static) {
     let _ = AVIS.set(Box::new(f));
+}
+
+/// Montre un avis à qui est devant cet écran (bulle du maki, ou ligne de `lkatta liaison ecouter`).
+pub fn avertir(a: Avis) {
+    if let Some(f) = AVIS.get() {
+        f(a);
+    }
 }
 
 impl Liaison {

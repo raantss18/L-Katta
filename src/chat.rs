@@ -957,7 +957,7 @@ impl Chat {
         };
         Some(match cmd {
             "/aide" => Entry::Info(
-                t!("/discussion · /code (côtés) · /dossier <chemin> (projet du côté Code) · /fils (historique) · /nouveau (nouveau fil) · /historique <mots> · /mails · /agenda · /modeles (choisir le modèle) · /reglages · /regle · /especes · /moteurs · /maj · /rappels · /afaire [chose] (liste à faire) · /trouve <mots> (fichiers par leur contenu) · /inventaire · /machine (bureau et applications) · /gnome (extension pour GNOME) · /presse · /etat · /services [nom] · /journal · /processus · /sante · /apps · /retiens <fait> · /accueil (premiers réglages) · /cherche [question] (recherche approfondie) · /lis [question] (texte de la fenêtre active) · /ecran [question] (capture de l'écran) · /notifs · /traduis /resume /corrige /explique (texte copié) · /souvenirs · /oublie <mot> · /local (modèle hors ligne). Trombone ou Ctrl+O = joindre des fichiers. Clic sur une réponse = copiée. Flèches, Maj, Ctrl+A/C/X/V dans la saisie. Échap = arrêter (pendant une réponse) ou fermer.")
+                t!("/discussion · /code (côtés) · /dossier <chemin> (projet du côté Code) · /fils (historique) · /nouveau (nouveau fil) · /historique <mots> · /mails · /agenda · /modeles (choisir le modèle) · /reglages · /regle · /especes · /moteurs · /maj · /rappels · /afaire [chose] (liste à faire) · /trouve <mots> (fichiers par leur contenu) · /inventaire · /machine (bureau et applications) · /gnome (extension pour GNOME) · /presse · /etat · /services [nom] · /journal · /processus (suivis du nom d'un appareil lié : chez lui) · /appareils (tableau de bord) · /reveille <appareil> · /sante · /apps · /retiens <fait> · /accueil (premiers réglages) · /cherche [question] (recherche approfondie) · /lis [question] (texte de la fenêtre active) · /ecran [question] (capture de l'écran) · /notifs · /traduis /resume /corrige /explique (texte copié) · /souvenirs · /oublie <mot> · /local (modèle hors ligne). Trombone ou Ctrl+O = joindre des fichiers. Clic sur une réponse = copiée. Flèches, Maj, Ctrl+A/C/X/V dans la saisie. Échap = arrêter (pendant une réponse) ou fermer.")
                     .into(),
             ),
             "/rappels" => Entry::Maki(tools::list_reminders()),
@@ -1063,6 +1063,22 @@ Modèle local conseillé : {} ({} Go à télécharger).
                 })
             }
             // Administration de la machine (src/admin.rs) : lecture seule, hors du fil d'affichage.
+            // Suivies du nom d'un appareil lié : la même vue, chez lui (src/distance.rs).
+            "/etat" | "/journal" | "/processus" | "/services" if crate::liaison::noms_appareils().iter().any(|n| appareil_nomme(n, rest)) => {
+                let nom = rest.trim().to_string();
+                let demande = match cmd {
+                    "/etat" => json!({"quoi": "etat", "maj": true}),
+                    "/journal" => json!({"quoi": "journal", "lignes": 15}),
+                    "/processus" => json!({"quoi": "processus"}),
+                    _ => json!({"quoi": "services"}),
+                };
+                self.background(move || Entry::Maki(crate::distance::texte_sur(&nom, &demande)))
+            }
+            "/appareils" | "/devices" => self.background(|| Entry::Maki(crate::distance::tableau())),
+            "/reveille" | "/wake" if !rest.trim().is_empty() => {
+                let nom = rest.trim().to_string();
+                self.background(move || Entry::Info(crate::distance::reveiller(&nom).unwrap_or_else(|e| e)))
+            }
             "/etat" => self.background(|| Entry::Maki(crate::admin::resume())),
             "/services" => {
                 let filtre = rest.trim().to_string();
@@ -1630,6 +1646,12 @@ pub fn ask_cli(question: &str, mode: brain::Mode) -> Result<(), String> {
         }
     }
     Ok(())
+}
+
+/// `reste` désigne-t-il cet appareil lié ? (nom entier, ou son début : « dell » pour « dell-inspiron »)
+fn appareil_nomme(nom: &str, reste: &str) -> bool {
+    let (n, r) = (nom.to_lowercase(), reste.trim().to_lowercase());
+    !r.is_empty() && (n == r || n.starts_with(&r))
 }
 
 #[cfg(test)]

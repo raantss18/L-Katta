@@ -2329,6 +2329,10 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
         ui.note(t!("Avec ses modèles et ses fichiers, sans le clavier, l'écran ni le presse-papiers d'ici. Chaque action est demandée sur l'appareil qui pose la question ; une bulle le signale ici."));
         ui.toggle(t!("Partager le terminal de la bulle"), c.terminal, Act::Bascule("liaison.terminal"));
         ui.note(t!("Ils le voient et y tapent (le mot de passe se tape chez eux, chiffré, jamais gardé) ; le maki d'ici peut alors y lancer une commande ou la mise à jour du système à leur demande."));
+        ui.chips(t!("Administrer cet ordinateur depuis eux"), &[("agir", t!("Voir et agir")), ("voir", t!("Voir seulement")), ("non", t!("Non"))], &c.administration, "liaison.administration");
+        ui.note(t!("État, services, journal, programmes ; relancer un service, veille, redémarrage, extinction. Chaque action est acceptée sur l'appareil qui la demande, contrôlée et montrée ici ; les droits d'administrateur passent par le terminal partagé."));
+        ui.toggle(t!("Ronde : le maki d'ici veille sur les autres"), c.ronde, Act::Bascule("liaison.ronde"));
+        ui.note(t!("Il prévient si un ordinateur lié ne répond plus depuis longtemps, si un de ses services tombe ou si son disque se remplit. /appareils : le tableau de bord."));
     }
 }
 
