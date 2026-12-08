@@ -2,7 +2,7 @@
 
 Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
-## À venir
+## 0.3.9 — 2026-12-08
 
 - **Bulle à taille fixe** : la bulle de discussion garde la même taille dans toutes les sections
   (discussion, réglages, historique, modèles, terminal) ; le contenu défile dedans. Elle se
