@@ -107,7 +107,23 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
     question ; supprimer, remplacer, modifier le système : toujours demandé
     - [ ] Les jokers (`ls *.pdf`) demandent encore l'accord (garde contre le contournement des
       chemins interdits) : à assouplir pour `ls` seulement si ça gêne
-10. **App Android** : étapes 5b à 5g plus bas ; elle reprendra le tableau de bord
+10. **App Android : un assistant à part entière** (demande d'Antsa du 2026-12-08, conception
+    refaite dans docs/ANDROID.md) : il administre Android sous supervision, avec la bulle du
+    bureau dans une fenêtre flottante ; modèle gratuit sur l'appareil et modèles des ordinateurs
+    liés ; mails par les notifications et par un ordinateur lié ; pouvoir par paliers
+    - [ ] 6a. Crates `lkatta-coeur` (cerveau, moteur, tri…) et `lkatta-bulle` (chat, dessin),
+      trait `Hote` ; bureau inchangé
+    - [ ] 6b. Coquille Android, maki au bord de l'écran, bulle du bureau, moteur gratuit (AVD `lkatta_tab`)
+    - [ ] 6c. Liaison : appairage, Keystore, ordinateurs (parler, administrer, terminal, fichiers), `abonner`
+    - [ ] 6d. Notifications d'Android : écoute, tri, résumés
+    - [ ] 6e. Messages : répondre aux notifications, SMS, message préparé, contacts (accord à chaque envoi)
+    - [ ] 6f. Réglages, alarmes, état de l'appareil, apps
+    - [ ] 6g. Fichiers : recherche, lecture, résumé, ménage
+    - [ ] 6h. Mails et agenda
+    - [ ] 6i. Assistant par défaut, tuile, partage, sélection de texte
+    - [ ] 6j. APK signé publié, mise à jour vérifiée
+    - [ ] 7. Palier 2 : service d'accessibilité, garde-fous, revue de sécurité d'abord
+    - [ ] À trancher : la tablette d'essai ; téléphone ou tablette d'abord
 
 ## ✅ 0.0.1 — le maki est là
 
@@ -328,19 +344,15 @@ notifications en direct, outils à distance ; app Android légère (Rust egui).
 - [x] 4c. Pastille « sur : ici » dans l'en-tête de la bulle : un clic passe à l'appareil suivant
 - [ ] 4d. Essai complet avec le Dell : question, accord d'une action, mise à jour du système
   lancée depuis l'autre ordinateur et suivie ici
-- [ ] 5. App Android légère, télécommande des ordinateurs — conception du 2026-12-08 dans
-  docs/ANDROID.md (pas de modèle, jamais de clé ; la tablette appelle, n'écoute jamais)
+- [ ] 5. App Android — conception du 2026-12-08 dans docs/ANDROID.md (jamais de clé copiée ;
+  l'appareil appelle, n'écoute jamais)
   - [x] 5a. Crate `lkatta-liaison` (crates/lkatta-liaison : protocole seul, `Canal` sur tout
     flux, trait `Coffre`, `genre` à l'appairage, compatible avec la 0.3.8) ; bureau inchangé,
     tests verts (2026-12-08, branche `liaison-crate`)
   - [ ] 5a bis. Essai réel avec le Dell (appairage et canal entre cette version et la 0.3.8),
     bouton « Copier mes clés » à cacher pour une tablette (la copie est déjà refusée)
-  - [ ] 5b. `abonner` : notifications poussées sur un canal ouvert par la tablette
-  - [ ] 5c. Coquille Android (comme Fanoratana), appairage, identité au Keystore, AVD `lkatta_tab`
-  - [ ] 5d. Discussion et accords depuis la tablette
-  - [ ] 5e. Notifications Android (canal, service sur secteur/Wi-Fi, relève 15 min)
-  - [ ] 5f. Terminal suivi, mot de passe de sudo (`FLAG_SECURE`)
-  - [ ] 5g. APK signé publié avec la version, mise à jour vérifiée
+  - 5b à 5g : repris dans les étapes 6a à 6j (section « En cours », point 10), depuis que
+    l'app Android est un assistant à part entière et plus une télécommande
 
 ## Liaison post-quantique (demandé par Antsa le 2026-12-06)
 Choix d'Antsa : hybride X25519 + ML-KEM ; les appareils déjà liés peuvent être reliés à nouveau ;

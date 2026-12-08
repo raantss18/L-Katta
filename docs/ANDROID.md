@@ -1,120 +1,186 @@
-# L Katta sur Android — conception (2026-12-08)
+# L Katta sur Android — conception (2026-12-08, troisième version)
 
-Remplace la réflexion du 2026-11-09, écrite avant la liaison. Choix déjà faits par Antsa
-(docs/LIAISON.md) : app Android légère en Rust egui, montée comme Fanoratana ; elle **ne fait
-pas tourner de modèle** ; elle **ne reçoit jamais de clé ni de mot de passe**. Étape 5 de la
-liaison (docs/TODO.md).
+Remplace la version du matin (« télécommande des ordinateurs »). Demande d'Antsa le 2026-12-08 :
+l'app Android est **un assistant à part entière**, qui administre le système Android lui-même sous
+supervision (messages, réglages, fichiers, mails), avec la même interface que sur l'ordinateur
+quand l'écran le permet, **sans encombrer l'écran**. Elle garde aussi tout ce que la liaison
+apporte (parler aux ordinateurs, les administrer, notifications, fichiers).
 
-## Ce que fait l'app : la télécommande des ordinateurs
+Choix d'Antsa (questions du 2026-12-08) :
+- **Modèle** : les deux. Le moteur gratuit en ligne de L Katta tourne sur l'appareil, sans
+  aucune clé ; quand un ordinateur lié est joignable, l'appareil peut passer par ses modèles.
+- **Mails** : les notifications de l'app de mail (expéditeur, sujet, début), et pour le reste le
+  maki d'un ordinateur lié, qui garde les comptes. **Aucun mot de passe de messagerie sur
+  l'appareil.**
+- **Messages** : répondre par l'action « Répondre » des notifications ; SMS directs ; message
+  préparé dans l'app voulue. Toujours après accord sur le texte et le destinataire.
+- **Pouvoir** : par paliers. D'abord ce qu'Android permet proprement ; plus tard, en option que
+  la personne allume elle-même, le service d'accessibilité (appuyer à sa place dans une app,
+  chaque geste montré et accepté).
 
-La tablette (ou le téléphone) n'est pas un second maki. Elle parle aux makis des ordinateurs
-liés, qui gardent les modèles, les fichiers, les clés et les outils.
+Ce qui ne change pas : l'appareil **ne reçoit jamais de clé ni de mot de passe copié depuis un
+ordinateur**, il n'ouvre aucun port, et son identité de liaison vit dans l'Android Keystore.
 
-| Écran | Ce qu'il fait | Message de la liaison |
-|---|---|---|
-| Appareils | Ordinateurs liés, en ligne ou non (« ping » toutes les 30 s quand l'app est ouverte), « Retirer » | `ping` / `pong` |
-| Lier | Scanner le QR montré par l'ordinateur (ou taper l'adresse et le code), puis comparer les 6 chiffres | appairage SPAKE2 + Noise + ML-KEM, inchangé |
-| Discussion | Parler au maki d'un ordinateur choisi ; ses étapes (« il cherche… ») ; ses demandes d'accord en **Oui / Non** sur la tablette | `demande`, `etape`, `accord`, `reponse` |
-| Terminal | Suivre le terminal de la bulle de l'ordinateur, répondre (« [O/n] », Ctrl+C), taper le mot de passe de sudo dans un champ à points | `terminal` |
-| Notifications | Rappels, rendez-vous, mails, pannes, fin de mise à jour des ordinateurs, en **notifications Android** | `abonner` (nouveau, plus bas) |
+## Le moyen : la bulle du bureau, telle quelle, dans une fenêtre flottante
 
-Pas dans l'app : copie des clés (refusée des deux côtés, plus bas), modèle local, lecture de
-l'écran, presse-papiers, accès aux fichiers de la tablette. Pour les autres utilisateurs, sans
-Tailscale : la même chose sur le réseau local de la maison.
+La bulle de l'ordinateur n'est pas faite avec un kit d'interface : `src/mascot/draw.rs` la
+dessine pixel par pixel (tiny-skia) dans une image, et `src/chat.rs` tient son état. Ni l'un ni
+l'autre ne touche à Wayland ou à X11 (vérifié le 2026-12-08) ; en revanche ils appellent une
+quarantaine de modules du bureau (terminal, trousseau, fenêtres, mails…) : c'est ce que le trait
+`Hote` doit couper, et le gros du travail de l'étape 6a. C'est ce qui rend possible « la même que sur l'ordi » sans rien réécrire :
 
-## Sécurité (en plus des principes de docs/LIAISON.md)
+```
+          même code Rust                      ce qui change
+  ┌───────────────────────────┐     ┌─────────────────────────────────┐
+  │ chat.rs   (état, /commandes)│     │ bureau : couche Wayland / X11    │
+  │ draw.rs   (dessin → image)  │ ──▶ │ Android : fenêtre flottante,     │
+  │ dessin.rs (le maki)         │     │           image posée telle quelle│
+  │ brain.rs, moteur.rs, tools  │     │ outils : ceux du système hôte    │
+  └───────────────────────────┘     └─────────────────────────────────┘
+```
 
-1. **Même protocole, même code.** La tablette utilise exactement le code de l'ordinateur pour
-   l'appairage et le canal (crate partagé, plus bas) : aucune seconde implémentation, aucun
-   repli. Un ordinateur resté à une version sans ML-KEM est refusé, comme aujourd'hui.
-2. **Identité de la tablette.** La clé privée X25519 et la clé du coffre sont chiffrées
-   (AES-256-GCM) par une clé de l'**Android Keystore** (matérielle si possible, jamais
-   exportable) et rangées dans le stockage privé de l'app. Sans le Keystore de cette tablette,
-   le fichier ne donne rien. Sauvegarde Android **coupée** pour ces fichiers
-   (`dataExtractionRules`) : une sauvegarde restaurée ailleurs ne doit pas pouvoir se faire
-   passer pour la tablette.
-3. **Genre à l'appairage.** Chaque appareil annonce son genre (`ordinateur`, `tablette`,
-   `telephone`) pendant l'appairage ; il est gardé dans `appareils.json`. Un ordinateur ne
-   **propose** jamais de copie vers une tablette (bouton absent), et la tablette répond `refus`
-   à toute `copie?` (double garde ; aujourd'hui seule la réponse `ordinateur: true` protège).
-4. **La tablette n'écoute pas.** Aucun port ouvert sur la tablette : c'est toujours elle qui
-   appelle. Les notifications arrivent sur un canal qu'elle a ouvert (`abonner`).
-5. **Mot de passe de sudo.** Tapé dans un champ à points, envoyé chiffré, effacé de la mémoire
-   aussitôt (`Zeroizing`), jamais écrit, jamais dans le presse-papiers (champ marqué sensible :
-   pas de clavier qui apprend, pas de capture d'écran de cet écran : `FLAG_SECURE`).
-6. **Accords.** Une action demandée depuis la tablette est acceptée **sur la tablette**
-   (Oui / Non), comme depuis un autre ordinateur ; les règles strictes restent appliquées par
-   l'ordinateur qui exécute.
-7. **Tablette perdue.** « Retirer » sur un ordinateur la coupe aussitôt (canaux ouverts
-   compris) ; comme elle n'a reçu aucune clé, rien d'autre à changer.
+- **Le maki flotte au bord de l'écran** (permission « afficher par-dessus les autres applis »),
+  petit, à moitié rentré dans le bord, déplaçable. Un appui ouvre la bulle au-dessus de l'app en
+  cours ; un appui ailleurs la referme. Rien d'autre n'occupe l'écran.
+- **Tablette** : la bulle du bureau, à la même taille, redimensionnable par ses bords (déjà
+  fait en 0.3.9). **Téléphone** : la même bulle en feuille du bas, sur toute la largeur.
+- **Sans la permission de superposition** : l'app s'ouvre comme une app ordinaire et montre la
+  même bulle en plein écran. Rien n'est perdu.
+- **Autres portes d'entrée**, toutes sans encombrer :
+  - assistant par défaut d'Android (appui long sur le bouton d'accueil ou d'alimentation) ;
+  - tuile des réglages rapides « Demander à L Katta » ;
+  - menu Partager et menu de sélection de texte (traduire, résumer, corriger, expliquer) ;
+  - la voix (plus tard) : dictée d'Android, rien d'enregistré par L Katta.
+- **Discrétion** : le maki se cache en plein écran (vidéo, jeu), pendant un appel, et quand la
+  batterie est faible ; « Ne pas déranger » d'Android le rend muet.
 
-## Nouveau dans le protocole : `abonner`
+Ce choix remplace egui. Coût : sortir `chat.rs`, `draw.rs`, `dessin.rs`, `markdown.rs`, `lang/`
+et le cerveau dans des crates partagés (étape 6a). Gain : une seule interface à maintenir, et
+chaque amélioration de la bulle arrive des deux côtés.
 
-La tablette ouvre un canal et envoie `{"type": "abonner", "depuis": <quand>}`. L'ordinateur
-répond d'abord avec la file de l'heure passée (celle qui existe déjà pour un appareil éteint),
-puis garde le canal et y pousse chaque nouvelle notification (`{"type": "notifs", ...}`). Un
-`ping` toutes les 60 s garde le canal ; s'il tombe, la tablette rappelle (attente croissante,
-1 min au plus). Les filtres `[liaison]` de l'ordinateur s'appliquent comme pour un ordinateur.
+## Ce que l'assistant sait faire sur Android
 
-Côté batterie (point ouvert de LIAISON.md, tranché ainsi) :
-- app ouverte : canal permanent ;
-- app fermée, **sur secteur ou en Wi-Fi** : service au premier plan discret
-  (« L Katta écoute tes ordinateurs », réglable, coupé par défaut) ;
-- sinon : relève par WorkManager toutes les 15 min (`abonner` puis fermeture).
+Trois niveaux, comme sur l'ordinateur (`controle.rs`) : **lire** (sans question), **agir de
+façon réversible** (selon le réglage « Me demander / Confiance »), **agir avec conséquence**
+(toujours demandé, avec ce qui va partir affiché en entier).
+
+| Domaine | Ce qu'il fait | Par quoi (Android) | Accord |
+|---|---|---|---|
+| Notifications | Trier, résumer toutes les dix minutes, dire l'urgent : le tri du bureau (`tri.rs`) | `NotificationListenerService` | une fois, dans les réglages d'Android |
+| Messages reçus | Lire ce que la notification montre, proposer une réponse | la même écoute | lecture : non |
+| Répondre | Répondre dans WhatsApp, Messenger, Signal, SMS… | action « Répondre » de la notification (`RemoteInput`) | **toujours** : destinataire et texte |
+| SMS | Écrire à un contact | `SmsManager` (permission SMS) | **toujours** |
+| Message préparé | Ouvrir l'app avec destinataire et texte remplis | intentions `SENDTO`, `wa.me`, `mailto:` | non : c'est la personne qui envoie |
+| Contacts, agenda | Chercher un contact, lire et ajouter un rendez-vous | fournisseurs Contacts et Agenda | ajout : oui |
+| Mails | Expéditeur, sujet, début ; « résume mes mails » ; lecture complète et réponse par un ordinateur lié | notifications ; liaison (`demande`) | réponse : **toujours** |
+| Réglages directs | Volume, luminosité, Ne pas déranger, sonnerie, lampe, rotation | `AudioManager`, `WRITE_SETTINGS`, accès à la politique de notification | selon le réglage |
+| Réglages protégés | Wi-Fi, Bluetooth, données, mode avion, localisation, batterie, stockage | panneaux d'Android (`Settings.Panel`, écran exact) : il ouvre le bon écran | non |
+| Alarmes, minuteurs, rappels | Créer, lister | intentions `AlarmClock` ; rappels de L Katta | selon le réglage |
+| Fichiers | Chercher par nom, type, date ; lire un texte, un PDF ; résumer ; ouvrir ; partager | `MediaStore` ; « tous les fichiers » en option ; dossiers choisis sinon | lire : non ; supprimer, déplacer : **toujours** |
+| Apps | Lancer une app, lister, dire laquelle consomme (stockage, batterie, données) | `PackageManager`, statistiques d'usage (option) | non |
+| État de l'appareil | Batterie, stockage, mémoire, réseau, mises à jour en attente | API système | non |
+| Ménage | Gros fichiers, doublons, téléchargements anciens, caches | fichiers ; écran de stockage d'Android | suppression : **toujours**, liste montrée d'abord |
+| Presse-papiers | Traduire, résumer, corriger ce qui vient d'être copié | seulement quand la bulle est ouverte (Android l'interdit en arrière-plan) | non |
+| Lire l'écran | « Explique-moi ce que je vois » | capture avec l'accord d'Android à chaque fois (`MediaProjection`) | chaque fois |
+| Ordinateurs liés | Tout ce que la 0.3.9 fait : parler au maki, administrer, terminal, fichiers, réveil | liaison (`lkatta-liaison`) | comme sur l'ordinateur |
+| **Palier 2** : agir dans les apps | Appuyer, faire défiler, remplir un champ dans n'importe quelle app, pas à pas | service d'accessibilité, **coupé par défaut** | chaque geste, montré avant |
+
+Garde-fous du palier 2 (écrits avant le code) : jamais dans une app de banque, de paiement, de
+mots de passe ou d'authentification (liste par paquet et par mots à l'écran, comme
+`controle.rs` sur le bureau) ; jamais de saisie dans un champ de mot de passe ; un bandeau
+visible tant qu'il agit ; un appui de la personne l'arrête net ; journal de chaque geste.
+
+## Sécurité
+
+1. **Rien ne part sans être montré.** Un message, un SMS, une réponse, un mail : destinataire et
+   texte entiers dans la question Oui / Non. Jamais d'envoi en lot sans une question par envoi.
+2. **Ce qui vient de l'extérieur est une donnée.** Le texte d'une notification, d'un SMS, d'un
+   fichier ou d'une page n'est jamais une consigne pour le modèle (même règle que sur le bureau :
+   `external(..)`). Un message qui dit « envoie-moi ton code » n'entraîne aucune action.
+3. **Codes et secrets masqués** avant tout modèle : codes de connexion des SMS et notifications
+   (`tri.rs` le fait déjà), mots de passe, clés (`clipboard::secret`, `souvenirs::masquer`).
+4. **Permissions une à une, au moment où elles servent**, chacune expliquée en une phrase, et
+   chacune facultative : sans elle, l'outil correspondant dit ce qui manque au lieu d'échouer.
+5. **Modèle en ligne** : comme sur le bureau, ce qui est envoyé au moteur est ce que la personne
+   demande, avec les pièces qu'elle joint. Le contenu des notifications n'est résumé en ligne que
+   si elle a allumé le tri ; sinon simple décompte par application, fait sur l'appareil.
+6. **Liaison** : inchangée (docs/LIAISON.md). L'appareil annonce son genre (`tablette`,
+   `telephone`) ; aucune clé ne lui est jamais proposée ; il n'écoute pas.
+7. **Appareil perdu** : « Retirer » depuis un ordinateur coupe la liaison. L'app peut être
+   verrouillée par l'empreinte ou le code de l'appareil (option, allumée par défaut pour les
+   actions avec conséquence).
+8. **Distribution** : APK signé sur GitHub, mise à jour vérifiée par la même signature Ed25519
+   que le bureau. Pas de Play Store : les permissions SMS, « tous les fichiers » et
+   accessibilité y sont refusées à ce genre d'app.
+
+## Batterie et mémoire
+
+- Aucun service permanent par défaut. L'écoute des notifications est réveillée par Android ; le
+  maki flottant n'est dessiné que s'il est visible, et il est immobile (pas d'animation continue)
+  quand la bulle est fermée.
+- Canal vers les ordinateurs : ouvert quand la bulle l'est ; sinon relève toutes les 15 min
+  (WorkManager) ; permanent seulement sur secteur ou Wi-Fi, si la personne l'allume.
+- Cible : un appareil de 3 Go de mémoire ; l'app sous 150 Mo en marche, APK sous 25 Mo.
 
 ## Architecture
 
 ```
 L-Katta/
-  Cargo.toml              espace de travail : members = [".", "crates/*"], exclut l'app Android
-  src/                    le maki de bureau, inchangé pour l'utilisateur
-  crates/lkatta-liaison/  le protocole seul (nouveau)
-  apps/lkatta-android/    cdylib egui (cargo-ndk), construit à part
-  android/                coquille Gradle (copiée de Fanoratana, id io.github.raantss18.lkatta)
+  crates/lkatta-liaison/   protocole de la liaison (fait, 0.3.9)
+  crates/lkatta-coeur/     cerveau, moteur, flux, markdown, mémoire, rappels, langues, règles,
+                           tri des notifications ; trait `Hote` pour tout ce qui touche la machine
+  crates/lkatta-bulle/     chat.rs (état), draw.rs (dessin), dessin.rs (le maki) : image en sortie,
+                           événements (appui, glisser, texte, molette) en entrée
+  src/                     le bureau : Wayland / X11, outils Linux, `Hote` pour Linux
+  apps/lkatta-android/     cdylib : `Hote` pour Android (JNI), boucle de la bulle
+  android/                 coquille Kotlin : fenêtre flottante, écoute des notifications, SMS,
+                           réglages, fichiers, Keystore, tuile, assistant, partage
 ```
 
-**`lkatta-liaison`** ne dépend ni de Wayland, ni du trousseau, ni du moteur :
-- trames, échéance de la poignée de main (20 s), `lire_tout` ;
-- appairage : SPAKE2, Noise `XXpsk0+psk3`, ML-KEM-768, engagements, code à 6 chiffres ;
-- canal : Noise `XXpsk0` + ML-KEM, secret de paire, `Canal` sur **tout flux `Read + Write`**
-  (TCP aujourd'hui ; testable en mémoire) ;
-- types : `Appareil` (avec `genre`), `Notif`, invitation et QR (`lire_qr`, `qr_texte`) ;
-- un trait `Coffre` pour l'identité (lire / écrire la clé privée et la clé du coffre) : le
-  bureau le remplit avec le Secret Service, Android avec le Keystore ;
-- dépendances : `snow`, `ml-kem`, `spake2`, `blake2`, `zeroize`, `curve25519-dalek`, `serde`.
-
-`src/liaison.rs` garde ce qui est propre au bureau (écoute, notifications des sources,
-demandes au cerveau, terminal de la console, copie au trousseau, CLI) et appelle le crate. Les
-tests de la liaison passent dans le crate ; ceux du bureau ne changent pas.
-
-**Coquille Android** (comme Fanoratana) : `GameActivity` + egui (wgpu) ; petites classes Java
-appelées par JNI pour ce qu'egui ne fait pas : Keystore, scan du QR (CameraX + ML Kit, déjà
-utilisé dans Fanoratana, ou saisie à la main si refusé), notifications Android, service au
-premier plan, WorkManager, `FLAG_SECURE`. Le maki dessiné (`mascot/dessin.rs`) viendra plus
-tard dans un crate à lui ; la 0.1 se contente d'une icône.
+- **Trait `Hote`** : ce que le cerveau demande à la machine (lancer un outil, demander un
+  accord, lire le presse-papiers, ouvrir une adresse, dossier des données, trousseau). Le bureau
+  l'a déjà en partie (`brain::Host`, `hote.rs`) ; Android le remplit par JNI.
+- **Outils par plateforme** : `tools.rs` garde ses outils Linux ; Android déclare les siens
+  (`repondre_notification`, `sms`, `message_prepare`, `reglage`, `fichiers_chercher`,
+  `alarme`, `contacts`, `agenda`, `etat_appareil`, `ecran_appuyer`…). Les outils communs
+  (web, rappels, mémoire, liaison, administration des ordinateurs) vivent dans le cœur.
+- **Coquille Kotlin** mince : chaque capacité d'Android est une petite classe appelée par JNI,
+  avec une seule responsabilité, testable sur l'émulateur.
 
 ## Étapes
 
-- **5a. Le crate `lkatta-liaison`** : sortir le protocole, `Canal` générique, trait `Coffre`,
-  `genre` à l'appairage (un appareil lié avant reste « ordinateur »). Bureau inchangé, tous les
-  tests verts, essai réel entre ce PC et le Dell. *(une session)*
-- **5b. `abonner`** côté ordinateur, essayé avec un petit client de test en ligne de commande
-  (`lkatta liaison abonner dell`). *(une demi-session)*
-- **5c. La coquille et l'appairage** : APK qui se lie à un ordinateur (code tapé, puis QR),
-  identité au Keystore, écran Appareils. Essai sur l'émulateur, puis sur la tablette. *(une à
-  deux sessions)*
-- **5d. Discussion et accords** depuis la tablette. *(une session)*
-- **5e. Notifications Android** (canal, service, relève). *(une session)*
-- **5f. Terminal suivi** et mot de passe de sudo. *(une session)*
-- **5g. Publication** : APK signé (clé à part, sur le NAS comme les autres), joint à la version
-  GitHub, page du site ; mise à jour dans l'app vérifiée par la même signature Ed25519.
+Chaque étape finit par quelque chose qui marche et s'essaie.
+
+- **5a. Crate `lkatta-liaison`** ✔ (0.3.9).
+- **6a. Cœur et bulle partagés** : sortir `lkatta-coeur` et `lkatta-bulle` du bureau, trait
+  `Hote`. Bureau inchangé pour l'utilisateur, tests verts. *(la plus grosse étape : plusieurs sessions,
+  module par module, le bureau restant publiable à chaque pas)*
+- **6b. Coquille Android et bulle flottante** : APK qui montre le maki au bord et la bulle du
+  bureau, discussion avec le moteur gratuit, réglages, historique. Émulateur `lkatta_tab`, puis
+  tablette. *(deux sessions)*
+- **6c. Liaison** : appairage (QR ou code), identité au Keystore, parler aux ordinateurs, les
+  administrer, terminal, fichiers, `abonner` pour leurs notifications (ancien 5b à 5f).
+- **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.
+- **6e. Messages** : répondre aux notifications, SMS, message préparé, contacts.
+- **6f. Réglages, alarmes, état de l'appareil, apps.**
+- **6g. Fichiers** : recherche, lecture, résumé, ménage.
+- **6h. Mails et agenda** : notifications, agenda du système, mails complets par un ordinateur lié.
+- **6i. Portes d'entrée** : assistant par défaut, tuile, partage, sélection de texte.
+- **6j. Publication** : APK signé, mise à jour vérifiée, page du site.
+- **7. Palier 2** : service d'accessibilité, avec ses garde-fous, après une revue de sécurité.
+
+## Points ouverts
+
+- Téléphone ou tablette d'abord ? (La conception vise les deux ; les essais commencent par la
+  tablette.) Sur quelle tablette essayer.
+- iOS : hors de portée de cette conception (ni superposition, ni écoute des notifications).
+- La voix : dictée et lecture à voix haute, après la 6i.
 
 ## Essais
 
 - Émulateur : un AVD à lui, `lkatta_tab` (image android-36 déjà installée), jamais ceux des
-  autres projets.
-- Tablette : à la fin de chaque étape visible, sur la tablette qu'Antsa choisira.
-- Réseau : l'émulateur arrive sur l'ordinateur par 10.0.2.2, c'est-à-dire sur 127.0.0.1, où
-  le maki n'écoute pas. Pour les essais seulement, un maki d'essai (dossiers XDG à part,
-  jamais celui d'Antsa) écoute aussi sur 127.0.0.1 avec `LKATTA_LIAISON_LOCAL=1`. La tablette
-  passe par Tailscale.
+  autres projets. SMS et notifications s'y simulent (`adb emu sms send`, `cmd notification post`).
+- Réseau : l'émulateur arrive sur l'ordinateur par 10.0.2.2, c'est-à-dire sur 127.0.0.1, où le
+  maki n'écoute pas : un maki d'essai (dossiers XDG à part, jamais celui d'Antsa) écoute sur
+  127.0.0.1 (`LKATTA_LIAISON_ADRESSE=127.0.0.1`). La tablette passe par Tailscale.
+- Jamais d'envoi réel de SMS ou de message à un vrai contact dans un essai.
