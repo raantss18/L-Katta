@@ -514,12 +514,13 @@ impl Console {
     }
 
     /// Nouvelle largeur (taille du texte changée) : l'émulateur et le terminal de la commande suivent.
-    pub fn redimensionner(&mut self, cols: usize) {
-        let cols = cols.clamp(20, 200);
-        if cols == self.cols {
+    pub fn redimensionner(&mut self, cols: usize, lignes: usize) {
+        let (cols, lignes) = (cols.clamp(20, 200), lignes.clamp(4, 80));
+        if cols == self.cols && lignes == self.lignes {
             return;
         }
         self.cols = cols;
+        self.lignes = lignes;
         self.term.resize(TermSize::new(cols, self.lignes));
         self.taille_tty();
         self.change = self.change.wrapping_add(1);

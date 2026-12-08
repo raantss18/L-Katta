@@ -695,6 +695,8 @@ pub(crate) fn rrect(pm: &mut Pixmap, r: R, rad: f32, fill: &Paint, stroke: Optio
 #[derive(Debug, Clone, Default)]
 pub struct ChatLayout {
     pub rect: R,
+    /// La bulle est au-dessus du maki : son bord libre est celui du haut (sinon celui du bas).
+    pub dessus: bool,
     pub close: R,
     pub yes: Option<R>,
     pub no: Option<R>,
@@ -741,40 +743,12 @@ pub struct ChatLayout {
 }
 
 /// Hauteur du sélecteur de modèles (avant mise à l'échelle).
-const PICKER_H: f32 = 380.0;
 
 /// Le sélecteur, le panneau de réglages ou l'historique occupe la bulle.
 fn zone(chat: &crate::chat::Chat) -> bool {
     chat.picker.is_some() || chat.panneau.is_some() || chat.histo.is_some()
 }
 
-/// Hauteur de l'historique (avant mise à l'échelle).
-const HISTO_H: f32 = 400.0;
-
-/// Hauteur de la zone du sélecteur ou du panneau : le panneau s'ajuste à son contenu.
-fn zone_h(chat: &crate::chat::Chat) -> f32 {
-    if chat.histo.is_some() {
-        // À la taille du contenu : recherche, projets, fils et titres de groupes, message.
-        let f = chat.histo_fils();
-        let groupes = if chat.cote == crate::fils::Cote::Code {
-            chat.projets().len()
-        } else {
-            let mut g: Vec<&str> = f.iter().map(|r| crate::fils::periode(&r.maj)).collect();
-            g.dedup();
-            g.len()
-        };
-        let code = if chat.cote == crate::fils::Cote::Code { 30.0 } else { 0.0 };
-        let h = 34.0 + code + (f.len().max(1) as f32) * 25.0 + groupes as f32 * 22.5 + 40.0;
-        return h.clamp(200.0, HISTO_H);
-    }
-    match &chat.panneau {
-        Some(p) => {
-            let c = p.contenu.get();
-            if c <= 0.0 { 360.0 } else { c.clamp(180.0, 470.0) }
-        }
-        None => PICKER_H,
-    }
-}
 const ROW_H: f32 = 31.0;
 
 /// Petit triangle (la police n'a pas ▲ ▼).
@@ -1079,23 +1053,30 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     let mut lay = ChatLayout::default();
 
     let lines = chat_lines(text, chat, size, inner);
-    let max_lines = 13usize;
-    let end = lines.len().saturating_sub(chat.scroll.min(lines.len().saturating_sub(1)));
-    let start = end.saturating_sub(max_lines);
-    let shown = if zone(chat) || console_visible(chat) { &lines[0..0] } else { &lines[start..end] };
     let console_h = console_h(text, chat, s);
-    let hist_h: f32 = shown.iter().map(|l| lh * l.k).sum();
 
     let confirm_lines = confirm_lignes(text, chat, size, inner - 16.0 * s);
     let confirm_h = if confirm_lines.is_empty() { 0.0 } else { confirm_lines.len() as f32 * lh + 48.0 * s };
     // En-tête : titre, interrupteur, boutons ; puis la ligne du fil ouvert.
     let header_h = 24.0 * s + FIL_H * s;
     let input_h = 34.0 * s;
-    let hist_h = if zone(chat) { zone_h(chat) * s } else { hist_h };
     let presse = presse_visible(chat);
     let presse_h = if presse { 30.0 * s } else { 0.0 };
     let pieces_h = pieces_h(chat, s);
-    let h = pad + header_h + hist_h + console_h + confirm_h + presse_h + pieces_h + 8.0 * s + input_h + pad;
+    // Taille fixe : le milieu (échanges, terminal, réglages…) prend ce que le reste laisse.
+    let h = chat_height(text, chat, s);
+    let milieu = h - (pad + header_h + confirm_h + presse_h + pieces_h + 8.0 * s + input_h + pad);
+    // Échanges : les dernières lignes qui tiennent (au-dessus du terminal replié s'il est là).
+    let place = if console_visible(chat) || zone(chat) { 0.0 } else { milieu - console_h };
+    let end = lines.len().saturating_sub(chat.scroll.min(lines.len().saturating_sub(1)));
+    let mut start = end;
+    let mut pris = 0.0;
+    while start > 0 && pris + lh * lines[start - 1].k <= place {
+        start -= 1;
+        pris += lh * lines[start].k;
+    }
+    let shown = &lines[start..end];
+    lay.dessus = above;
     let x = bx;
     let y = by;
     let _ = (y, h);
@@ -1113,6 +1094,14 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
         poly(pm, Transform::identity(), &[(tip_x - 10.0 * s, y + 3.0), (ax, ay + 4.0 * s), (tip_x + 8.0 * s, y + 3.0)], pointe);
     }
     papier(pm, rect, 10.0 * s, s);
+    // Coin du bord libre : trois traits, la bulle se redimensionne en tirant ses bords.
+    {
+        let (cx, cy0, sens) = if above { (x + w - 5.0 * s, y + 5.0 * s, 1.0) } else { (x + w - 5.0 * s, y + h - 5.0 * s, -1.0) };
+        for i in 0..3 {
+            let d = (3.0 + 3.0 * i as f32) * s;
+            line(pm, Transform::identity(), (cx - d, cy0), (cx, cy0 + sens * d), 1.0 * s, mix(th().bg, th().edge, 0.45));
+        }
+    }
 
     // En-tête.
     let serif = titres().unwrap_or(text);
@@ -1230,11 +1219,11 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     }
 
     if chat.picker.is_some() {
-        draw_picker(pm, text, chat, (x + pad, y + pad + header_h, inner, PICKER_H * s), s, &mut lay);
+        draw_picker(pm, text, chat, (x + pad, y + pad + header_h, inner, milieu), s, &mut lay);
     } else if chat.panneau.is_some() {
-        draw_panel(pm, text, chat, (x + pad, y + pad + header_h, inner, zone_h(chat) * s), s, &mut lay);
+        draw_panel(pm, text, chat, (x + pad, y + pad + header_h, inner, milieu), s, &mut lay);
     } else if chat.histo.is_some() {
-        draw_histo(pm, text, chat, (x + pad, y + pad + header_h, inner, zone_h(chat) * s), s, &mut lay);
+        draw_histo(pm, text, chat, (x + pad, y + pad + header_h, inner, milieu), s, &mut lay);
     }
     // Historique.
     let mut cy = y + pad + header_h;
@@ -1280,14 +1269,15 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     if start > 0 && !zone(chat) && !console_visible(chat) {
         tri(pm, x + w / 2.0, y + pad + header_h - 6.0 * s, 4.5 * s, true, th().faint);
     }
-    if zone(chat) {
-        cy = y + pad + header_h + zone_h(chat) * s;
-    }
+    // Le bas ne bouge pas : la suite se pose sous le milieu, pas sous la dernière ligne.
+    cy = cy.max(y + pad + header_h + if console_visible(chat) { 0.0 } else { milieu - console_h });
     // Terminal de la bulle (ou sa ligne repliée).
     if console_h > 0.0 {
         draw_console(pm, text, chat, (x + pad, cy, inner, console_h), s, time, &mut lay);
         cy += console_h;
     }
+    // La saisie reste au bas de la bulle, même sous un terminal plus court que le milieu.
+    cy = cy.max(y + pad + header_h + milieu);
 
     // Confirmation.
     if !confirm_lines.is_empty() {
@@ -1456,25 +1446,24 @@ fn confirm_lignes(text: &Text, chat: &crate::chat::Chat, size: f32, largeur: f32
     l
 }
 
+/// Hauteur de la bulle : celle choisie par la personne, la même pour toutes les sections. Elle
+/// ne grandit que si une question Oui/Non très longue ou le terminal ne tiendraient pas.
 pub fn chat_height(text: &Text, chat: &crate::chat::Chat, s: f32) -> f32 {
     let size = 14.0 * s;
     let lh = text.line_height(size);
     let w = chat_width(chat, s);
-    let lines = chat_lines(text, chat, size, w - 24.0 * s);
-    let n = lines.len().min(13);
-    let hist: f32 = if zone(chat) {
-        zone_h(chat) * s
-    } else if console_visible(chat) {
-        0.0
-    } else {
-        lines[lines.len() - n..].iter().map(|l| lh * l.k).sum()
-    } + console_h(text, chat, s);
     let confirm = match confirm_lignes(text, chat, size, w - 24.0 * s - 16.0 * s).len() {
         0 => 0.0,
         n => n as f32 * lh + 48.0 * s,
     };
     let presse = if presse_visible(chat) { 30.0 * s } else { 0.0 } + pieces_h(chat, s);
-    24.0 * s + 24.0 * s + FIL_H * s + hist + confirm + presse + 8.0 * s + 34.0 * s
+    let milieu = if zone(chat) { 160.0 * s } else { console_h(text, chat, s) + if console_visible(chat) { 0.0 } else { lh * 2.0 } };
+    (taille_bulle().1 * s).max(cadre_h(s) + milieu + confirm + presse)
+}
+
+/// Ce qui entoure toujours le milieu de la bulle : marges, en-tête, ligne du fil, saisie.
+fn cadre_h(s: f32) -> f32 {
+    24.0 * s + 24.0 * s + FIL_H * s + 8.0 * s + 34.0 * s
 }
 
 /// Hauteur de la ligne du fil ouvert, sous l'en-tête (avant mise à l'échelle).
@@ -1631,10 +1620,12 @@ pub fn fancy_bubble(pm: &mut Pixmap, text: &Text, bold: &Text, b: &super::behavi
     let ir = 14.0 * s;
     let gap = 10.0 * s;
     let (ts, bs, as_) = (14.5 * s, 13.5 * s, 12.5 * s);
-    let max_inner = 270.0 * s;
+    // La bulle du clic droit montre les derniers résumés : plus large, plus de lignes.
+    let menu = msg.link.as_deref().is_some_and(|l| l.starts_with("menu:"));
+    let max_inner = if menu { 340.0 * s } else { 270.0 * s };
     let title_lines = if msg.title.is_empty() { vec![] } else { bold.wrap(ts, &msg.title, max_inner) };
     let mut body = text.wrap(bs, &msg.text, max_inner);
-    body.truncate(7);
+    body.truncate(if menu { 14 } else { 7 });
     let tlh = bold.line_height(ts);
     let blh = text.line_height(bs);
     let pill_h = 24.0 * s;
@@ -2400,6 +2391,8 @@ fn onglet(ui: &mut Ui, chat: &crate::chat::Chat, n: usize) {
             ui.chips(t!("Où il se promène"), &[("bords", t!("Sur les bords")), ("libre", t!("Partout"))], &m.zone, "maki.zone");
             ui.toggle(t!("Passe d'un écran à l'autre"), m.ecrans_multiples, Act::Bascule("maki.ecrans_multiples"));
             ui.toggle(t!("Te suit sur l'écran où tu travailles"), m.suivre, Act::Bascule("maki.suivre"));
+            ui.note(&t!("Bulle de discussion : {} × {}. Tire un de ses bords pour la redimensionner ; elle garde la même taille dans toutes les sections.", m.bulle_taille[0].round() as i64, m.bulle_taille[1].round() as i64));
+            ui.buttons(&[(t!("Taille d'origine"), Act::Choix("maki.bulle_taille", format!("{},{}", TAILLE_DEFAUT.0 as i64, TAILLE_DEFAUT.1 as i64)), false)]);
         }
         3 => {
             ui.toggle(t!("Lancer à l'ouverture de session"), cfg.demarrage_auto, Act::Bascule("demarrage_auto"));
@@ -2645,7 +2638,7 @@ fn draw_panel(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
     let bottom = y + h - msg_h - nav_h;
     let mut acts = vec![];
     let start = top - p.scroll * s;
-    let scrollable = p.contenu.get() > 470.0;
+    let scrollable = p.contenu.get() > h / s;
     let cw = if scrollable { w - 12.0 * s } else { w };
     {
         let mut ui = Ui { pm, text, s, x, w: cw, y: start, top, bottom, acts: &mut acts };
@@ -2843,6 +2836,17 @@ pub(crate) mod tests_texte {
     }
 
     #[test]
+    fn taille_de_bulle_bornee() {
+        assert_eq!(borner(10.0, 10.0), TAILLE_MIN);
+        assert_eq!(borner(5000.0, f32::NAN), (TAILLE_MAX.0, TAILLE_DEFAUT.1));
+        assert_eq!(borner(512.4, 640.6), (512.0, 641.0));
+        // Jamais plus grande que la place à l'écran, sans oublier la taille choisie.
+        assert_eq!(limiter((512.0, 641.0), (400.0, 380.0)), (400.0, 380.0));
+        assert_eq!(limiter((512.0, 641.0), TAILLE_MAX), (512.0, 641.0));
+        assert_eq!(limiter((512.0, 641.0), (250.0, 250.0)), (250.0, 250.0));
+    }
+
+    #[test]
     fn emojis_are_drawn_and_invisibles_take_no_room() {
         let t = Text::load().unwrap();
         let sans = t.width(16.0, "KCalc est ouverte.");
@@ -2864,8 +2868,44 @@ pub(crate) mod tests_texte {
 // --- Terminal de la bulle -------------------------------------------------------------------
 
 /// Largeur de la bulle : plus large quand le terminal s'y affiche (une ligne de commande tient).
-pub fn chat_width(chat: &crate::chat::Chat, s: f32) -> f32 {
-    if console_visible(chat) { 600.0 * s } else { 400.0 * s }
+pub fn chat_width(_chat: &crate::chat::Chat, s: f32) -> f32 {
+    taille_bulle().0 * s
+}
+
+/// Taille de la bulle à l'ouverture, et ses bornes (px logiques, avant l'échelle du texte).
+pub const TAILLE_DEFAUT: (f32, f32) = (420.0, 500.0);
+const TAILLE_MIN: (f32, f32) = (340.0, 300.0);
+const TAILLE_MAX: (f32, f32) = (1100.0, 1000.0);
+
+/// (taille choisie, place libre à l'écran) : une seule taille pour toutes les sections ; la
+/// personne la change en tirant un bord de la bulle (mascot/mod.rs).
+static TAILLE: std::sync::Mutex<((f32, f32), (f32, f32))> = std::sync::Mutex::new((TAILLE_DEFAUT, TAILLE_MAX));
+
+/// Taille de la bulle, jamais plus grande que l'écran.
+pub fn taille_bulle() -> (f32, f32) {
+    let (t, place) = *TAILLE.lock().unwrap_or_else(|e| e.into_inner());
+    limiter(t, place)
+}
+
+fn limiter(t: (f32, f32), place: (f32, f32)) -> (f32, f32) {
+    (t.0.min(place.0).max(TAILLE_MIN.0.min(place.0)), t.1.min(place.1).max(TAILLE_MIN.1.min(place.1)))
+}
+
+fn borner(w: f32, h: f32) -> (f32, f32) {
+    let (w, h) = (if w.is_finite() { w } else { TAILLE_DEFAUT.0 }, if h.is_finite() { h } else { TAILLE_DEFAUT.1 });
+    (w.clamp(TAILLE_MIN.0, TAILLE_MAX.0).round(), h.clamp(TAILLE_MIN.1, TAILLE_MAX.1).round())
+}
+
+/// Nouvelle taille (bornée) ; renvoie celle qui est gardée.
+pub fn regler_taille(w: f32, h: f32) -> (f32, f32) {
+    let mut t = TAILLE.lock().unwrap_or_else(|e| e.into_inner());
+    t.0 = borner(w, h);
+    t.0
+}
+
+/// Place libre à l'écran (mêmes unités) : la bulle s'y limite sans oublier la taille choisie.
+pub fn regler_place(w: f32, h: f32) {
+    TAILLE.lock().unwrap_or_else(|e| e.into_inner()).1 = (w.max(200.0), h.max(200.0));
 }
 
 /// La carte du terminal occupe la place de l'historique.
@@ -2885,8 +2925,15 @@ fn console_case(text: &Text, s: f32) -> f32 {
 
 /// Colonnes qui tiennent dans la carte (le terminal de la commande prend cette largeur).
 pub fn console_cols(text: &Text, s: f32) -> usize {
-    let inner = 600.0 * s - 24.0 * s;
+    let inner = taille_bulle().0 * s - 24.0 * s;
     ((inner - 20.0 * s) / console_case(text, s)).floor().max(20.0) as usize
+}
+
+/// Lignes du terminal qui tiennent dans le milieu de la bulle.
+pub fn console_lignes(text: &Text, s: f32) -> usize {
+    let lh = police(text, St::Code).line_height(console_taille(s)).max(1.0);
+    let milieu = taille_bulle().1 * s - cadre_h(s);
+    ((milieu - (CONSOLE_TETE + 16.0 + CONSOLE_PIED) * s) / lh).floor().clamp(4.0, 80.0) as usize
 }
 
 const CONSOLE_TETE: f32 = 30.0;

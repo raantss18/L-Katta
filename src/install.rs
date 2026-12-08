@@ -298,6 +298,7 @@ pub fn preview_console(out: &str) -> Result<(), String> {
         chat.toggle();
         chat.entries = vec![crate::chat::Entry::User("Mets le système à jour".into()), crate::chat::Entry::Maki("C'est lancé dans le terminal de la bulle.".into())];
         let mut c = crate::console::Console::ouvrir(&d, draw::console_cols(&text, u));
+        c.redimensionner(draw::console_cols(&text, u), draw::console_lignes(&text, u));
         c.reduite = reduite;
         if i == 1 {
             c.envoyer(b"abcdef");

@@ -144,6 +144,8 @@ pub const T: &[(&str, &str)] = &[
     ("Partout", "Everywhere"),
     ("Passe d'un écran à l'autre", "Moves between screens"),
     ("Te suit sur l'écran où tu travailles", "Follows you to the screen you use"),
+    ("Bulle de discussion : {} × {}. Tire un de ses bords pour la redimensionner ; elle garde la même taille dans toutes les sections.", "Chat bubble: {} × {}. Drag one of its edges to resize it; it keeps the same size in every section."),
+    ("Taille d'origine", "Default size"),
     ("Lancer à l'ouverture de session", "Start at login"),
     ("Mises à jour", "Updates"),
     ("Me demander", "Ask me"),

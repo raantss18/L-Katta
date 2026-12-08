@@ -78,6 +78,34 @@ struct Press {
     on_maki: bool,
 }
 
+/// Un bord de la bulle tiré à la souris : point de départ, taille de départ, sens (−1, 0, +1).
+struct Redim {
+    at: (f32, f32),
+    taille: (f32, f32),
+    sens: (f32, f32),
+}
+
+/// Bord de la bulle sous le pointeur (px de l'image) : gauche ou droite, et le bord libre (en
+/// haut si la bulle est au-dessus du maki, sinon en bas). Le bord du côté du maki ne bouge pas.
+fn bord_bulle(l: &draw::ChatLayout, p: (f32, f32), marge: f32) -> Option<(f32, f32)> {
+    let (x, y, w, h) = l.rect;
+    if p.0 < x || p.0 > x + w || p.1 < y || p.1 > y + h {
+        return None;
+    }
+    let sx = if p.0 < x + marge { -1.0 } else if p.0 > x + w - marge { 1.0 } else { 0.0 };
+    let sy = if l.dessus && p.1 < y + marge { -1.0 } else if !l.dessus && p.1 > y + h - marge { 1.0 } else { 0.0 };
+    (sx != 0.0 || sy != 0.0).then_some((sx, sy))
+}
+
+fn curseur_bord(sens: (f32, f32)) -> CursorIcon {
+    match (sens.0 != 0.0, sens.1 != 0.0) {
+        (true, false) => CursorIcon::EwResize,
+        (false, true) => CursorIcon::NsResize,
+        _ if sens.0 * sens.1 > 0.0 => CursorIcon::NwseResize,
+        _ => CursorIcon::NeswResize,
+    }
+}
+
 /// Un écran, quel que soit l'affichage : sortie Wayland, ou écran X11 (RandR, numéro).
 #[derive(Debug, Clone, PartialEq)]
 enum Sortie {
@@ -172,6 +200,8 @@ struct App {
     capture: bool,
     cursor: CursorIcon,
     press: Option<Press>,
+    /// Redimensionnement de la bulle en cours.
+    redim: Option<Redim>,
     dragging: bool,
     last_drag: Instant,
     /// Dernière touche tapée : une demande d'accord qui surgit en pleine frappe n'est pas
@@ -409,6 +439,7 @@ impl App {
             capture: false,
             cursor: CursorIcon::Default,
             press: None,
+            redim: None,
             dragging: false,
             last_drag: Instant::now(),
             derniere_touche: Instant::now(),
@@ -821,9 +852,17 @@ impl App {
 
     fn message_menu(l: &[crate::notifs::Notif], dits: &[crate::notifs::Point], discret: bool) -> Message {
         let titre = if l.is_empty() { t!("Aucune notification ces dernières 24 heures.").to_string() } else { t!("{} notifications en 24 h ({})", l.len(), crate::notifs::compte(l)) };
-        // Le dernier point ou la dernière alerte, pour mémoire.
-        let texte = dits.first().map(|_| t!("Dernier point : {}", crate::notifs::texte_points(dits, 1).trim_start_matches("• "))).unwrap_or_default();
-        let texte = if texte.chars().count() > 280 { format!("{}…", texte.chars().take(280).collect::<String>().trim_end()) } else { texte };
+        // Les derniers résumés et alertes dits par le maki (trois au plus, chacun raccourci) : le
+        // clic droit sert à les relire ; « En discuter » donne tout au modèle.
+        let texte = if dits.is_empty() {
+            String::new()
+        } else {
+            let lignes: Vec<String> = crate::notifs::texte_points(dits, 3)
+                .lines()
+                .map(|l| if l.chars().count() > 150 { format!("{}…", l.chars().take(150).collect::<String>().trim_end()) } else { l.to_string() })
+                .collect();
+            format!("{}\n{}", t!("Derniers résumés :"), lignes.join("\n"))
+        };
         Message::new(Kind::Info, titre, texte).with_link(if discret { "menu:bavard" } else { "menu:discret" })
     }
 
@@ -1283,7 +1322,11 @@ impl App {
         let mut chat_box = None;
         if !cache {
             if let (true, Some(text)) = (self.chat.open, &self.text) {
+                // Une seule taille pour toutes les sections, jamais plus grande que l'écran.
+                draw::regler_taille(self.cfg.maki.bulle_taille[0], self.cfg.maki.bulle_taille[1]);
+                draw::regler_place((w - 12.0) / u, (h - 60.0 * s.min(1.0) - 40.0) / u);
                 self.chat.console_cols = draw::console_cols(text, u);
+                self.chat.console_lignes = draw::console_lignes(text, u);
                 let bh = draw::chat_height(text, &self.chat, u) + 16.0 * u;
                 let bw = draw::chat_width(&self.chat, u);
                 // La bulle passe au-dessus du haut du personnage (oreilles comprises).
@@ -1294,8 +1337,10 @@ impl App {
                 let bx = (head.0 - bw * 0.45).clamp(6.0, (w - bw - 6.0).max(6.0));
                 chat_box = Some((bx, by, above, bw, bh));
                 grow((bx, if above { by - bh } else { by }, bw, bh));
-            } else if self.maki.bubble.is_some() {
-                grow(((head.0 - 140.0 * u).max(0.0), r_maki.1 + 20.0 * s - 250.0 * u, 420.0 * u, 250.0 * u));
+            } else if let Some(b) = &self.maki.bubble {
+                // Bulle du clic droit (derniers résumés) : plus grande que les autres.
+                let (bw, bh) = if b.msg.link.as_deref().is_some_and(|l| l.starts_with("menu:")) { (500.0, 400.0) } else { (420.0, 250.0) };
+                grow(((head.0 - bw / 3.0 * u).max(0.0), r_maki.1 + 20.0 * s - bh * u, bw * u, bh * u));
             }
         }
         // La surface s'agrandit (ou se réduit) pour tout contenir : rien n'est coupé.
@@ -2324,6 +2369,18 @@ impl App {
                     self.fermer_bulle_auto();
                 }
                 self.drag_left = None;
+                // Un bord de la bulle est tiré : elle suit le pointeur (elle est centrée sur le
+                // maki, d'où les facteurs en largeur).
+                if let Some(r) = &self.redim {
+                    let u = self.cfg.maki.texte.clamp(0.8, 2.2);
+                    let dw = (world.0 - r.at.0) * r.sens.0 / if r.sens.0 > 0.0 { 0.55 } else { 0.45 };
+                    let dh = (world.1 - r.at.1) * r.sens.1;
+                    let (nw, nh) = draw::regler_taille(r.taille.0 + dw / u, r.taille.1 + dh / u);
+                    self.cfg.maki.bulle_taille = [nw, nh];
+                    let c = curseur_bord(r.sens);
+                    self.set_cursor(c);
+                    return true;
+                }
                 self.pointer_world = Some(world);
                 self.hovered = on_maki && !self.dragging;
                 if let Some(p) = &self.press {
@@ -2345,6 +2402,8 @@ impl App {
                     CursorIcon::Grabbing
                 } else if on_maki {
                     CursorIcon::Grab
+                } else if let Some(b) = self.chat_layout.as_ref().and_then(|l| bord_bulle(l, dl, 6.0 * self.dpr as f32)) {
+                    curseur_bord(b)
                 } else if self.chat_layout.as_ref().is_some_and(|l| sur_bouton(l, dl)) || self.bubble_layout.as_ref().is_some_and(|l| hit(l.close, dl) || l.actions.iter().any(|r| hit(*r, dl))) {
                     CursorIcon::Pointer
                 } else if self.chat_layout.as_ref().is_some_and(|l| hit(l.input, dl) || l.histo_champ.is_some_and(|r| hit(r, dl))) {
@@ -2375,9 +2434,22 @@ impl App {
                 }
             }
             PointerEventKind::Press { button, .. } => {
+                let bord = self.chat_layout.as_ref().filter(|_| button == BTN_LEFT && !on_maki).and_then(|l| bord_bulle(l, dl, 6.0 * self.dpr as f32));
+                if let Some(sens) = bord {
+                    let t = draw::taille_bulle();
+                    self.redim = Some(Redim { at: world, taille: t, sens });
+                    return false;
+                }
                 self.press = Some(Press { button, at: world, on_maki });
             }
             PointerEventKind::Release { button, .. } => {
+                if self.redim.take().is_some() {
+                    // Taille gardée pour les prochaines fois.
+                    let mut cfg = Config::load();
+                    cfg.maki.bulle_taille = self.cfg.maki.bulle_taille;
+                    let _ = cfg.save();
+                    return true;
+                }
                 let press = self.press.take();
                 if self.dragging {
                     self.dragging = false;
@@ -2465,9 +2537,36 @@ mod tests_scene {
         assert!(m.title.contains("Signal ×2"), "{}", m.title);
         assert!(m.text.ends_with("2 notifications en 10 min — Hery t'attend."), "{}", m.text);
         assert_eq!(App::actions_for(&m), vec!["En discuter", "Mode discret"]);
+        assert!(m.text.starts_with("Derniers résumés :"), "{}", m.text);
+        // Trois résumés au plus, le plus récent d'abord, chacun raccourci.
+        let long = crate::notifs::Point { quand: chrono::Local::now().to_rfc3339(), titre: "Point".into(), texte: "mot ".repeat(100) };
+        let m3 = App::message_menu(&[], &[long.clone(), long.clone(), long.clone(), long], false);
+        assert_eq!(m3.text.lines().count(), 4, "{}", m3.text);
+        assert!(m3.text.lines().all(|l| l.chars().count() <= 151));
         let m = App::message_menu(&[], &[], true);
         assert!(m.text.is_empty());
         assert_eq!(App::actions_for(&m), vec!["En discuter", "Fin du mode discret"]);
+    }
+
+    #[test]
+    fn bords_de_la_bulle() {
+        use super::{bord_bulle, curseur_bord};
+        let mut l = super::draw::ChatLayout { rect: (100.0, 100.0, 400.0, 500.0), dessus: true, ..Default::default() };
+        // Au-dessus du maki : le haut et les côtés se tirent, le bas (côté maki) non.
+        assert_eq!(bord_bulle(&l, (300.0, 102.0), 6.0), Some((0.0, -1.0)));
+        assert_eq!(bord_bulle(&l, (300.0, 598.0), 6.0), None);
+        assert_eq!(bord_bulle(&l, (498.0, 300.0), 6.0), Some((1.0, 0.0)));
+        assert_eq!(bord_bulle(&l, (101.0, 101.0), 6.0), Some((-1.0, -1.0)));
+        assert_eq!(bord_bulle(&l, (300.0, 300.0), 6.0), None);
+        assert_eq!(bord_bulle(&l, (90.0, 300.0), 6.0), None);
+        // Sous le maki : c'est le bas qui se tire.
+        l.dessus = false;
+        assert_eq!(bord_bulle(&l, (300.0, 598.0), 6.0), Some((0.0, 1.0)));
+        assert_eq!(bord_bulle(&l, (300.0, 102.0), 6.0), None);
+        assert_eq!(curseur_bord((1.0, 0.0)), super::CursorIcon::EwResize);
+        assert_eq!(curseur_bord((0.0, -1.0)), super::CursorIcon::NsResize);
+        assert_eq!(curseur_bord((-1.0, -1.0)), super::CursorIcon::NwseResize);
+        assert_eq!(curseur_bord((1.0, -1.0)), super::CursorIcon::NeswResize);
     }
 
     #[test]

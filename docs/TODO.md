@@ -31,13 +31,16 @@ confirmée sur l'appareil où l'on est ; en plus : ronde du maki, envoi de fichi
 presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
 
 1. **Bulle à taille fixe, redimensionnable** — src/mascot/draw.rs, mod.rs
-   - [ ] Une seule taille pour toutes les sections (discussion, réglages, historique, modèles,
-     terminal) ; le contenu défile dedans
-   - [ ] Poignée pour redimensionner à la souris ; taille gardée (`[bulle] largeur`, `hauteur`)
-   - [ ] Le terminal prend la largeur de la bulle (colonnes recalculées)
-   - [ ] X11 : même comportement
+   - [x] Une seule taille pour toutes les sections (discussion, réglages, historique, modèles,
+     terminal) ; le contenu défile dedans (420 × 500 au départ)
+   - [x] Redimensionner en tirant un bord (gauche, droite, bord libre) ; taille gardée
+     (`[maki] bulle_taille`), bouton « Taille d'origine » dans Réglages → Apparence
+   - [x] Le terminal prend la taille de la bulle (colonnes et lignes recalculées)
+   - [ ] Essai à l'écran, à la souris (Wayland et X11 : même code, vérifié par images et tests
+     seulement)
 2. **Clic droit : les résumés de notifications** — src/mascot/mod.rs, src/notifs.rs
-   - [ ] La bulle du clic droit montre les derniers résumés et alertes (plus seulement le dernier)
+   - [x] La bulle du clic droit montre les trois derniers résumés et alertes (bulle plus large)
+   - [ ] Essai à l'écran
 3. **Administration d'un ordinateur** (ici d'abord, puis à distance) — src/admin.rs
    - [ ] 3a. État : processeur, mémoire, disques, température, batterie, durée d'allumage,
      mises à jour en attente (reprend src/sante.rs)

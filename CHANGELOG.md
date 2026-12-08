@@ -2,6 +2,15 @@
 
 Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
+## À venir
+
+- **Bulle à taille fixe** : la bulle de discussion garde la même taille dans toutes les sections
+  (discussion, réglages, historique, modèles, terminal) ; le contenu défile dedans. Elle se
+  redimensionne en tirant un bord, et garde la taille choisie (Réglages → Apparence → « Taille
+  d'origine » pour revenir à 420 × 500). Le terminal prend toute la place de la bulle.
+- Clic droit sur le maki : la bulle montre les trois derniers résumés et alertes de
+  notifications, plus seulement le dernier.
+
 ## 0.3.8 — 2026-12-07
 
 - **Liaison résistante aux ordinateurs quantiques** : l'échange de clés entre appareils liés est

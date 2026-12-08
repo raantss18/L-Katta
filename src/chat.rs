@@ -150,6 +150,8 @@ pub struct Chat {
     console_lu: std::time::Instant,
     /// Largeur du terminal en colonnes (calculée par le dessin selon la taille du texte).
     pub console_cols: usize,
+    /// Lignes du terminal qui tiennent dans la bulle (taille choisie par la personne).
+    pub console_lignes: usize,
     /// Copie de clés en préparation (Réglages → Appareils) : appareil cible, éléments choisis.
     pub copie: Option<(String, Vec<(crate::liaison::Element, bool)>)>,
 }
@@ -251,6 +253,7 @@ impl Chat {
             console_cherchee: false,
             console_lu: std::time::Instant::now(),
             console_cols: crate::console::COLS,
+            console_lignes: crate::console::LIGNES,
             copie: None,
             distant: None,
         }
@@ -1322,7 +1325,7 @@ Modèle local conseillé : {} ({} Go à télécharger).
             self.signals.push(Signal::Console);
         }
         if let Some(c) = &mut self.console {
-            c.redimensionner(self.console_cols);
+            c.redimensionner(self.console_cols, self.console_lignes);
             c.lire();
         }
     }

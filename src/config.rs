@@ -203,6 +203,9 @@ pub struct MakiCfg {
     pub bulle_s: u32,
     /// Raccourci global qui ouvre la bulle (ex. « Meta+K », vide = aucun).
     pub raccourci: String,
+    /// Taille de la bulle de discussion (largeur, hauteur, avant l'échelle du texte) : la même
+    /// pour toutes les sections ; se change en tirant un bord de la bulle.
+    pub bulle_taille: [f32; 2],
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -257,7 +260,7 @@ pub struct PressePapiers {
 
 impl Default for MakiCfg {
     fn default() -> Self {
-        Self { actif: true, texte: 1.2, theme: "auto".into(), espece: "catta".into(), taille: 1.0, acrobaties: true, numeros_min: 15, zone: "bords".into(), ecrans_multiples: true, suivre: true, parole_min: 25, sommeil: [23, 7], conseils_h: 2, bulle_s: 9, raccourci: "Meta+K".into() }
+        Self { actif: true, texte: 1.2, theme: "auto".into(), espece: "catta".into(), taille: 1.0, acrobaties: true, numeros_min: 15, zone: "bords".into(), ecrans_multiples: true, suivre: true, parole_min: 25, sommeil: [23, 7], conseils_h: 2, bulle_s: 9, raccourci: "Meta+K".into(), bulle_taille: [420.0, 500.0] }
     }
 }
 
