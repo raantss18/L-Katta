@@ -54,6 +54,27 @@ pub struct Config {
     pub documents: Documents,
     /// Notifications partagées avec les appareils liés (src/liaison.rs).
     pub liaison: LiaisonCfg,
+    /// Administration de cet ordinateur (src/admin.rs) : services web à sonder.
+    pub admin: AdminCfg,
+}
+
+/// `[admin]` : ce que l'administration de la machine surveille en plus de systemd.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AdminCfg {
+    /// Sonde d'un tableau de bord Sampana sur cette machine : vide = son port habituel
+    /// (127.0.0.1:8089) s'il répond, « non » = jamais, ou une adresse locale.
+    pub sampana: String,
+    /// Services web de cette machine ou du réseau privé, sondés en HTTP :
+    /// `[[admin.services]] nom = "Wiki"  url = "http://127.0.0.1:8080/"`.
+    pub services: Vec<ServiceWeb>,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct ServiceWeb {
+    pub nom: String,
+    pub url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -306,6 +327,7 @@ impl Default for Config {
             sauvegarde: Sauvegarde::default(),
             documents: Documents::default(),
             liaison: LiaisonCfg::default(),
+            admin: AdminCfg::default(),
         }
     }
 }

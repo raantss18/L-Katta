@@ -70,6 +70,10 @@ pub const HORS_DISTANCE: [&str; 8] = ["taper", "touches", "aller_bureau", "fenet
 /// appareils liés (l'appareil qui demande le suit et y tape, mot de passe compris).
 pub const OUTILS_TERMINAL: [&str; 3] = ["terminal_executer", "terminal_ecrire", "mise_a_jour_systeme"];
 
+/// Actions d'administration (src/admin.rs) : pas depuis un appareil lié tant que l'étape
+/// « administration à distance » et son réglage `[liaison] administration` n'existent pas.
+pub const OUTILS_ADMIN: [&str; 3] = ["service_agir", "alimentation", "arreter_processus"];
+
 const COTE_DISCUSSION: &str = "\n\n## Côté Discussion\n\
 Tu es du côté Discussion de la bulle : questions, idées, rédaction, web, mails, agenda, rappels. \
 Tu peux regarder (chercher ou lire un fichier, l'état de la machine) mais pas modifier de fichier ni lancer de commande : \
@@ -138,7 +142,7 @@ impl Brain {
 
     /// Outil interdit ici (question venue d'un appareil lié) ?
     fn interdit_a_distance(&self, nom: &str) -> bool {
-        self.distant.is_some() && (HORS_DISTANCE.contains(&nom) || (!self.terminal_partage && OUTILS_TERMINAL.contains(&nom)))
+        self.distant.is_some() && (HORS_DISTANCE.contains(&nom) || OUTILS_ADMIN.contains(&nom) || (!self.terminal_partage && OUTILS_TERMINAL.contains(&nom)))
     }
 
     pub fn with_mode(mut self, mode: Mode) -> Self {

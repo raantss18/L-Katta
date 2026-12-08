@@ -944,6 +944,8 @@ impl Chat {
             "/clipboard" => "/presse",
             "/status" => "/etat",
             "/health" => "/sante",
+            "/logs" | "/log" => "/journal",
+            "/processes" | "/top" => "/processus",
             "/engines" => "/moteurs",
             "/set" => "/regle",
             "/welcome" | "/setup" => "/accueil",
@@ -952,7 +954,7 @@ impl Chat {
         };
         Some(match cmd {
             "/aide" => Entry::Info(
-                t!("/discussion · /code (côtés) · /dossier <chemin> (projet du côté Code) · /fils (historique) · /nouveau (nouveau fil) · /historique <mots> · /mails · /agenda · /modeles (choisir le modèle) · /reglages · /regle · /especes · /moteurs · /maj · /rappels · /afaire [chose] (liste à faire) · /trouve <mots> (fichiers par leur contenu) · /inventaire · /machine (bureau et applications) · /gnome (extension pour GNOME) · /presse · /etat · /sante · /apps · /retiens <fait> · /accueil (premiers réglages) · /cherche [question] (recherche approfondie) · /lis [question] (texte de la fenêtre active) · /ecran [question] (capture de l'écran) · /notifs · /traduis /resume /corrige /explique (texte copié) · /souvenirs · /oublie <mot> · /local (modèle hors ligne). Trombone ou Ctrl+O = joindre des fichiers. Clic sur une réponse = copiée. Flèches, Maj, Ctrl+A/C/X/V dans la saisie. Échap = arrêter (pendant une réponse) ou fermer.")
+                t!("/discussion · /code (côtés) · /dossier <chemin> (projet du côté Code) · /fils (historique) · /nouveau (nouveau fil) · /historique <mots> · /mails · /agenda · /modeles (choisir le modèle) · /reglages · /regle · /especes · /moteurs · /maj · /rappels · /afaire [chose] (liste à faire) · /trouve <mots> (fichiers par leur contenu) · /inventaire · /machine (bureau et applications) · /gnome (extension pour GNOME) · /presse · /etat · /services [nom] · /journal · /processus · /sante · /apps · /retiens <fait> · /accueil (premiers réglages) · /cherche [question] (recherche approfondie) · /lis [question] (texte de la fenêtre active) · /ecran [question] (capture de l'écran) · /notifs · /traduis /resume /corrige /explique (texte copié) · /souvenirs · /oublie <mot> · /local (modèle hors ligne). Trombone ou Ctrl+O = joindre des fichiers. Clic sur une réponse = copiée. Flèches, Maj, Ctrl+A/C/X/V dans la saisie. Échap = arrêter (pendant une réponse) ou fermer.")
                     .into(),
             ),
             "/rappels" => Entry::Maki(tools::list_reminders()),
@@ -1057,7 +1059,17 @@ Modèle local conseillé : {} ({} Go à télécharger).
                     l.iter().take(8).map(|e| format!("• {}", e.texte.chars().take(80).collect::<String>().replace('\n', " "))).collect::<Vec<_>>().join("\n")
                 })
             }
-            "/etat" => Entry::Maki(tools::system_status()),
+            // Administration de la machine (src/admin.rs) : lecture seule, hors du fil d'affichage.
+            "/etat" => self.background(|| Entry::Maki(crate::admin::resume())),
+            "/services" => {
+                let filtre = rest.trim().to_string();
+                self.background(move || Entry::Maki(crate::admin::texte(&crate::admin::voir(&json!({"quoi": "services", "filtre": filtre})))))
+            }
+            "/journal" => {
+                let lignes = rest.trim().parse::<u64>().unwrap_or(15);
+                self.background(move || Entry::Maki(crate::admin::texte(&crate::admin::voir(&json!({"quoi": "journal", "lignes": lignes})))))
+            }
+            "/processus" => self.background(|| Entry::Maki(crate::admin::texte(&crate::admin::voir(&json!({"quoi": "processus"}))))),
             "/sante" => Entry::Maki(crate::sante::bilan_texte()),
             "/apps" => Entry::Maki(crate::apps::list_text()),
             "/moteurs" => {
