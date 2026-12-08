@@ -2,6 +2,15 @@
 
 Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
+## À venir
+
+- **Administration de l'ordinateur** : état chiffré (`/etat`), services systemd et services web
+  sondés (`/services`), dernières erreurs du journal (`/journal`), programmes gourmands
+  (`/processus`). Le maki peut démarrer, arrêter ou relancer un service, verrouiller, mettre en
+  veille, redémarrer, éteindre, et demander à un programme de s'arrêter : toujours après ton
+  accord ; pour un service du système, tu tapes ton mot de passe toi-même dans le terminal de la
+  bulle (rien n'est installé). Détails : docs/ADMIN.md.
+
 ## 0.3.8 — 2026-12-07
 
 - **Liaison résistante aux ordinateurs quantiques** : l'échange de clés entre appareils liés est
