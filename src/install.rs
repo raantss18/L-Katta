@@ -289,7 +289,7 @@ pub fn preview_console(out: &str) -> Result<(), String> {
     ];
     // Le deuxième est le terminal d'un appareil lié, recopié ici, qui attend son mot de passe.
     let distant = &etats[1].1;
-    let _ = std::fs::write(distant.join("titre"), "dell-inspiron · Mise à jour du système");
+    let _ = std::fs::write(distant.join("titre"), "portable-salon · Mise à jour du système");
     for f in ["distant", "vu", "mdp"] {
         let _ = std::fs::write(distant.join(f), "");
     }
@@ -323,7 +323,7 @@ pub fn preview_appareils(out: &str) -> Result<(), String> {
     let mut pm = Pixmap::new(1600, 1000).unwrap();
     pm.fill(tiny_skia::Color::from_rgba8(36, 38, 44, 255));
     let l = crate::liaison::pour_apercu();
-    *l.ecoute.lock().unwrap() = vec!["100.81.100.67:47830".parse().unwrap()];
+    *l.ecoute.lock().unwrap() = vec!["100.64.0.11:47830".parse().unwrap()];
     for (i, theme) in ["clair", "sombre"].iter().enumerate() {
         draw::set_theme(theme);
         let el = |g: &str, id: &str, nom: &str| crate::liaison::Element { genre: g.into(), id: id.into(), nom: nom.into(), compte: None };
@@ -332,7 +332,7 @@ pub fn preview_appareils(out: &str) -> Result<(), String> {
             // Copie proposée par un autre appareil, en attente d'accord ici.
             l.etat_apercu(crate::liaison::Etat::Rien);
             l.offre_apercu(Some(crate::liaison::Offre {
-                de: "dell-inspiron".into(),
+                de: "portable-salon".into(),
                 elements: vec![el("cle", "openrouter", "OpenRouter"), el("cle", "groq", "Groq"), el("mail", "moi@exemple.org", "compte mail moi@exemple.org")],
                 remplace: vec!["Groq".into()],
                 expire: std::time::Instant::now() + std::time::Duration::from_secs(97),

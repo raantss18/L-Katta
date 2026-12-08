@@ -1800,6 +1800,14 @@ mod tests {
         // Le numéro ne désigne plus le programme que la personne a vu.
         let enfant = crate::hote::commande("sleep").arg("30").spawn();
         if let Ok(mut enfant) = enfant {
+            // Juste après le lancement, le processus porte encore le nom de son parent : on
+            // attend qu'il soit devenu « sleep » (au plus 2 s).
+            for _ in 0..200 {
+                if nom_processus(enfant.id()).as_deref() == Some("sleep") {
+                    break;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
             let a = Action::Arreter { pid: enfant.id(), nom: "pas-ce-nom".into() };
             assert!(a.valide().unwrap_err().contains("pas-ce-nom"));
             // Notre propre enfant, sous son vrai nom : accepté (et arrêté ici par le test lui-même).

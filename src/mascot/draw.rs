@@ -1297,7 +1297,7 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
             g.draw(pm, fz, fx, fy, &projet, th().acc);
             fx += g.width(fz, &projet) + 8.0 * s;
         }
-        // Qui répond : « sur : ici » ou « sur : dell » (appareils liés seulement) ; un clic
+        // Qui répond : « sur : ici » ou « sur : portable » (appareils liés seulement) ; un clic
         // passe à l'appareil suivant, puis revient ici.
         let mut droite = x + pad + inner;
         if chat.distant.is_some() || !crate::liaison::noms_appareils().is_empty() {
@@ -2388,7 +2388,7 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
                 ui.note(t!("Tes appareils en ligne sur Tailscale :"));
                 ui.buttons(&b);
             }
-            ui.field(chat, Champ::LierAdresse, t!("Adresse de l'autre appareil (ex. 100.81.100.67)"), None);
+            ui.field(chat, Champ::LierAdresse, t!("Adresse de l'autre appareil (ex. 100.64.0.11)"), None);
             ui.field(chat, Champ::LierCode, t!("Code affiché sur l'autre appareil (ex. K7QM-2XRA)"), Some(t!("Rejoindre")));
         }
     }

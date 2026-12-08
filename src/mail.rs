@@ -753,7 +753,7 @@ mod tests {
 
     #[test]
     fn guesses_servers() {
-        let g = Compte::guess("raantss@gmail.com");
+        let g = Compte::guess("moi@gmail.com");
         assert_eq!((g.imap.as_str(), g.smtp.as_str(), g.nom.as_str()), ("imaps://imap.gmail.com", "smtps://smtp.gmail.com:465", "Gmail"));
         assert_eq!(Compte::guess("a@univ-antananarivo.mg").imap, "imaps://imap.univ-antananarivo.mg");
         assert_eq!(host_of("smtps://smtp.gmail.com:465"), "smtp.gmail.com");

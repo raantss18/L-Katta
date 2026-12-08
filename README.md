@@ -37,8 +37,18 @@ pour chaque demande, **sans compte ni clé** ; les outils de maintenance viennen
   lève la patte, s'inquiète, bondit de joie). Une caresse de la souris le rend content.
 - **Discuter dans sa bulle** : clic sur lui. Le trombone (ou Ctrl+O), ou un fichier glissé sur lui, joint des fichiers à ta question. Fichiers, bilan de santé, applications,
   Internet, actualités, rappels, presse-papiers, bureaux virtuels…
-- **Ton terminal** : il lance une commande dans un onglet Konsole visible (pour `sudo`,
-  c'est toi qui tapes le mot de passe), lit ce qu'affiche ton terminal, y écrit.
+- **Une bulle à ta taille** : la même dans toutes les sections ; tire un de ses bords pour la
+  redimensionner. Les réponses y sont mises en forme (titres, listes, code, **tableaux**).
+- **Ton terminal, dans la bulle** : les commandes qu'il lance (mise à jour du système, commande
+  acceptée) s'y affichent et s'y pilotent ; pour `sudo`, c'est toi qui tapes le mot de passe,
+  dans un champ à points, jamais gardé.
+- **Il administre ton ordinateur** : état chiffré (`/etat`), services systemd et services web
+  sondés (`/services`), dernières erreurs du journal (`/journal`), programmes gourmands
+  (`/processus`). Il relance un service, verrouille, met en veille, redémarre, éteint : toujours
+  après ton accord.
+- **Il s'occupe des notifications** (au choix) : il coupe les popups du bureau, dit tout de suite
+  ce qui est urgent avec quoi faire, et résume le reste toutes les dix minutes. Clic droit sur lui
+  pour relire les derniers résumés et en discuter.
 - **Mails, agenda, contacts** : mails IMAP (non lus résumés, lecture sans les marquer lus),
   réponses et brouillons rangés sur le serveur, pièces jointes (envoyer, enregistrer), envoi
   après validation du texte complet ; agenda iCal où il ajoute tes rendez-vous (et te
@@ -51,9 +61,19 @@ pour chaque demande, **sans compte ni clé** ; les outils de maintenance viennen
   « d'après mes notes… » ; il lit les bons passages de tes fichiers et cite ses sources
   (fichier et page, cliquables). Recherche par le sens en plus si un modèle d'embedding tourne
   dans Ollama ; tout reste sur la machine et s'adapte à sa taille.
+- **Tes ordinateurs reliés** : appairage par code QR ou code à usage unique, canal chiffré de
+  bout en bout et résistant aux ordinateurs quantiques, par Tailscale ou le réseau local, sans
+  aucun serveur. Notifications partagées, clés et comptes mail copiés avec ton accord, parler au
+  maki de l'autre ordinateur, suivre son terminal, l'**administrer à distance** (`/etat portable`,
+  « relance tel service sur le portable »), tableau de bord (`/appareils`), ronde qui te prévient
+  d'une panne, réveil par le réseau, envoi de fichiers et du texte copié (`/envoie portable`).
+  Détails : [docs/LIAISON.md](docs/LIAISON.md), [docs/ADMIN.md](docs/ADMIN.md).
+- **Il demande avant d'agir, pas avant de regarder** : lire, chercher, créer un fichier neuf se
+  font sans question ; supprimer, remplacer, modifier le système, envoyer quoi que ce soit
+  demandent toujours ton accord.
 - **Règles strictes** pour la machine et pour chaque utilisateur, appliquées par le code.
 - **Se met à jour tout seul** (après accord ; chaque version est signée et vérifiée) et **démarre avec la session** (réglable).
-- **Léger** : un seul binaire, ~15 Mo de mémoire, aucune IA locale exigée.
+- **Léger** : un seul fichier, aucune IA locale exigée.
 
 <p align="center"><img src="docs/bulles.png" alt="Les bulles et les réactions" width="760"></p>
 
@@ -108,7 +128,8 @@ Dans la bulle : `/cherche <question>` (recherche approfondie, sources citées), 
 | clic | ouvre / ferme la bulle de discussion |
 | glisser-lâcher | l'attraper et le lancer |
 | laisser la souris dessus | il est content |
-| clic droit | notifications (« En discuter ») et mode discret |
+| clic droit | derniers résumés de notifications, « En discuter », mode discret |
+| tirer un bord de la bulle | la redimensionner |
 | clic molette | un numéro au hasard |
 
 Dans la bulle, clique dans le champ pour écrire : elle ne prend jamais le clavier d'elle-même.
@@ -134,6 +155,8 @@ chaque demande et bascule tout seul s'il est saturé. `lkatta catalogue` rafraî
 | Démarrage | lancer à l'ouverture de session, mises à jour, heures de sommeil |
 | Mails | ajouter, tester, retirer un compte ; agenda ; contacts |
 | Modèles d'IA | modèle local conseillé (Ollama) ; clés gratuites : OpenRouter, Groq, Gemini, Mistral, Cerebras, GitHub Models, SambaNova, NVIDIA, Together, Hugging Face ; payantes : Anthropic, OpenAI, DeepSeek, xAI |
+| À propos | version, contact, liens |
+| Appareils | relier un ordinateur ou une tablette ; notifications partagées, copie des clés, administration à distance (voir et agir, voir seulement, non), ronde, fichiers et texte reçus |
 
 Les mots de passe et les clés vont dans le trousseau du bureau, jamais dans un fichier.
 
@@ -183,14 +206,21 @@ lkatta rappel 18h30 appeler Hery          lkatta arbre | teleporter | grimper | 
 lkatta discret on              lkatta etat | actualites | profil | quitter
 lkatta maj                     lkatta demarrage on|off       lkatta catalogue
 lkatta trouve budget 2026      lkatta afaire "rendre le TP"   lkatta inventaire
+lkatta liaison lier | rejoindre | appareils | tableau | admin portable etat | envoyer portable f.pdf
 ```
+
+Dans la bulle, `/aide` donne toutes les commandes.
 
 ## Versions
 
 L Katta parle français et anglais (réglage `langue = auto | fr | en`, onglet Assistant).
 
 Chaque chiffre va de 0 à 9 : 0.0.9 → 0.1.0, 0.9.9 → 1.0.0.
-Feuille de route : [docs/TODO.md](docs/TODO.md) · analyse : [docs/ANALYSE.md](docs/ANALYSE.md).
+Feuille de route : [docs/TODO.md](docs/TODO.md) · analyse : [docs/ANALYSE.md](docs/ANALYSE.md)
+· sécurité : [docs/SECURITE.md](docs/SECURITE.md) · journal des versions : [CHANGELOG.md](CHANGELOG.md).
+
+**À venir** : une app Android qui est un assistant à part entière, avec la même bulle que sur
+l'ordinateur ([docs/ANDROID.md](docs/ANDROID.md)).
 
 ## Contact
 

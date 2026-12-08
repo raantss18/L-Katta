@@ -141,7 +141,7 @@ le modèle :
 
 ## Usage réel : presse-papiers, mises à jour, échéances, Vivaldi Mail (2026-11-29)
 
-- **Presse-papiers** (src/clipboard.rs) : constaté chez Antsa, deux mots de passe et une quinzaine
+- **Presse-papiers** (src/clipboard.rs) : constaté à l'usage, des mots de passe et une quinzaine
   de clés d'API gardés en clair dans l'historique, et un jeton envoyé à un modèle « pour
   résumer ». `clipboard::secret` reconnaît mots de passe, clés (sk-, ghp_, hf_, AIza, AQ.,
   JWT…), clés privées, « password = … » et codes de récupération : jamais enregistrés, jamais

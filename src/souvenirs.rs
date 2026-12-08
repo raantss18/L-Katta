@@ -384,7 +384,7 @@ mod tests {
             "du -h 2>/dev/null ~ | sort -rh ; ls Screenshot_20261110_205301.png 2>&1 | head",
             "adresses IPv6 2607:6bc0::10 ; journalctl -9 ; sha a3f5c2e1b4d6f7089a1b2c3d4e5f60718293a4b5",
             "https://x.com/a/status/1858263942357770240?s=19 ; fd -t f 'Screenshot_20261110_205301' ; ps : 0.1  0.0 2112460 123456 ?",
-            "fichier seance1_intro_rv.pdf, Derivation.pdf ; antsa-nitroanv1541 kernel: [whatsapp]",
+            "fichier seance1_intro_rv.pdf, Derivation.pdf ; mon-pc kernel: [whatsapp]",
         ] {
             assert_eq!(masquer(t), t);
         }

@@ -1257,16 +1257,16 @@ mod tests {
 
     #[test]
     fn bulles_et_boutons() {
-        let a = Attente { id: 7, de: "dell".into(), nom: "rapport.pdf".into(), taille: 2_516_582, expire: Instant::now() };
+        let a = Attente { id: 7, de: "portable".into(), nom: "rapport.pdf".into(), taille: 2_516_582, expire: Instant::now() };
         let m = bulle(&Evenement::Offre(a));
-        assert!(m.title.contains("dell") && m.text.contains("rapport.pdf") && m.text.contains("2,4 Mo"), "{m:?}");
+        assert!(m.title.contains("portable") && m.text.contains("rapport.pdf") && m.text.contains("2,4 Mo"), "{m:?}");
         assert_eq!(m.link.as_deref(), Some("envoi:fichier:7"));
         assert_eq!(boutons("envoi:fichier:7"), vec!["Accepter", "Refuser"]);
         assert_eq!(duree_bulle(&m), Some(ACCORD.as_secs_f32()));
-        let m = bulle(&Evenement::Texte { id: 9, de: "dell".into(), apercu: "bonjour".into() });
+        let m = bulle(&Evenement::Texte { id: 9, de: "portable".into(), apercu: "bonjour".into() });
         assert_eq!(boutons(m.link.as_deref().unwrap()), vec!["Copier", "OK"]);
         assert_eq!(duree_bulle(&m), None);
-        let m = bulle(&Evenement::Recu { id: 3, de: "dell".into(), nom: "rapport.pdf".into(), dossier: PathBuf::from("/tmp/x") });
+        let m = bulle(&Evenement::Recu { id: 3, de: "portable".into(), nom: "rapport.pdf".into(), dossier: PathBuf::from("/tmp/x") });
         assert_eq!(boutons(m.link.as_deref().unwrap()), vec!["Ouvrir le dossier", "OK"]);
         assert!(boutons("envoi:autre:1").is_empty() && boutons("maj:1").is_empty());
         // Numéro inconnu ou bouton sans effet : rien ne se passe (ni copie ni ouverture).

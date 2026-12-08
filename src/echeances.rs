@@ -309,7 +309,7 @@ mod tests {
         assert!(bruit("Added 1 game", "Tap to launch & boost speed"));
         assert!(bruit("Turned on Battery saver", "Turn off when device is 50% or fully charged"));
         assert!(bruit("That item you loved? Still here", "New mail from AliExpress"));
-        assert!(!bruit("Xiaomi Pad 7", "Missed call from Hervé"));
+        assert!(!bruit("Tablette du salon", "Missed call from Hervé"));
         assert!(bruit("Last Chance: Black Friday Deals on Amazon End Tomorrow", ""));
         assert!(detecter("Last Chance: Black Friday Deals on Amazon End Tomorrow", "Due tomorrow", le(2026, 11, 28, 9)).is_none(), "une pub n'est pas une échéance");
         assert!(!bruit("UE2 Pédagogie 2 - Travail intermédiaire temps 2", "Nov 30, Tomorrow"));

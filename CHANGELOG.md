@@ -22,9 +22,9 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   veille, redémarrer, éteindre, et demander à un programme de s'arrêter : toujours après ton
   accord ; pour un service du système, tu tapes ton mot de passe toi-même dans le terminal de la
   bulle (rien n'est installé). Détails : docs/ADMIN.md.
-- **Administration à distance** : la même chose sur un ordinateur lié. `/etat dell`, `/services
-  dell`, `/journal dell`, `/processus dell`, ou en langage courant (« comment va le Dell ? »,
-  « relance tel service sur le Dell », « éteins le Dell »). Tu acceptes chaque action sur
+- **Administration à distance** : la même chose sur un ordinateur lié. `/etat portable`, `/services
+  portable`, `/journal portable`, `/processus portable`, ou en langage courant (« comment va le portable ? »,
+  « relance tel service sur le portable », « éteins le portable »). Tu acceptes chaque action sur
   l'appareil où tu es ; l'ordinateur visé refait tous les contrôles, la note dans son journal et la
   montre à son écran. Les droits d'administrateur passent par son terminal, qui s'ouvre chez toi
   pour y taper le mot de passe. Réglages → Appareils : « Voir et agir », « Voir seulement » ou
@@ -32,7 +32,7 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 - **Tableau de bord** (`/appareils`) : tous tes ordinateurs d'un coup d'œil, état et services en
   panne. **Ronde du maki** : il te prévient si un ordinateur lié ne répond plus depuis longtemps,
   si un service y tombe, si son disque se remplit ou s'il chauffe. **Réveil par le réseau** :
-  `/reveille dell` (même réseau local, Wake-on-LAN activé sur l'appareil).
+  `/reveille portable` (même réseau local, Wake-on-LAN activé sur l'appareil).
 - **Tableaux** : un tableau Markdown dans une réponse s'affiche en colonnes alignées (en-tête en
   gras, cellules repliées dans leur colonne) au lieu de lignes de « | » ; les filets « --- » ne
   s'affichent plus.
@@ -112,20 +112,20 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   disque. Jamais vers une tablette ou un téléphone. Un appareil retiré rappelle ce qu'il avait
   reçu, pour le changer s'il est perdu. En ligne de commande : `lkatta liaison copier`.
 - **Parler au maki d'un autre appareil** (étape 4, première partie) : Réglages → Appareils →
-  « Lui parler », ou `/sur dell` dans la bulle. Une pastille « → dell × » en haut rappelle à qui
+  « Lui parler », ou `/sur portable` dans la bulle. Une pastille « → portable × » en haut rappelle à qui
   vont les questions (un clic, ou `/ici`, revient au maki d'ici). Le maki de là-bas répond avec
   ses modèles, ses fichiers et ses outils ; chaque action qu'il veut y faire t'est demandée ici,
   en « Oui / Non ». Il n'a ni le clavier, ni les fenêtres, ni le presse-papiers, ni la capture
   d'écran, ni le terminal de là-bas, et une bulle y signale qui lui parle. Réglages → Appareils
   → « Le maki d'ici leur répond » pour couper. En ligne de commande :
-  `lkatta liaison demander dell [--code] question`.
+  `lkatta liaison demander portable [--code] question`.
 - **Terminal partagé entre appareils liés** (étape 4, suite) : Réglages → Appareils → « Son
-  terminal », ou `/terminal dell`, affiche ici le terminal de la bulle de l'autre ordinateur, en
+  terminal », ou `/terminal portable`, affiche ici le terminal de la bulle de l'autre ordinateur, en
   direct ; on y répond (« [O/n] », Ctrl+C) et le mot de passe de sudo se tape ici, dans le champ à
   points : il passe chiffré, sans écho, n'est gardé nulle part. Quand le maki de là-bas lance une
   commande ou la mise à jour du système à ta demande, son terminal s'ouvre tout seul ici. L'écran
   de là-bas signale qui le suit ; Réglages → Appareils → « Partager le terminal de la bulle » pour
-  couper. En ligne de commande : `lkatta liaison terminal dell`.
+  couper. En ligne de commande : `lkatta liaison terminal portable`.
 - **Choisir à qui parler d'un clic** : la pastille « sur : ici » en haut de la bulle passe à
   chaque appareil lié, puis revient ici.
 - Les huit onglets des réglages tiennent sur une ligne (« Appareils » passait à la ligne en

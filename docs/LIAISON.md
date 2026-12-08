@@ -37,7 +37,7 @@ Choix d'Antsa :
    même s'il connaît le code d'invitation, ne peut donc pas essayer des clés jusqu'à obtenir le
    même code des deux côtés : il n'a qu'une chance sur un million.
 5. **Les secrets ne voyagent que sur demande, et seulement entre ordinateurs.** « Copier mes clés
-   vers le Dell » : liste des clés et comptes choisis, accord sur l'appareil source **et** sur
+   vers le portable » : liste des clés et comptes choisis, accord sur l'appareil source **et** sur
    l'appareil cible, envoi dans le canal Noise, rangement direct au trousseau de la cible, rien
    sur disque. **La tablette ne reçoit jamais de clé ni de mot de passe** : elle demande au maki
    d'un ordinateur, qui garde ses secrets.

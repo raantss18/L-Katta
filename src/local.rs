@@ -194,7 +194,7 @@ mod tests {
     #[test]
     fn advice_fits_the_machine() {
         let m = |ram: f32, gpu: Option<f32>| Machine { ram_go: ram, gpu: gpu.map(|g| ("GPU".to_string(), g)) };
-        assert_eq!(conseil(&m(8.0, Some(2.0))).tag, "qwen3:1.7b"); // MX250 : tient dans la carte
+        assert_eq!(conseil(&m(8.0, Some(2.0))).tag, "qwen3:1.7b"); // petite carte de 2 Go : il tient dedans
         assert_eq!(conseil(&m(8.0, None)).tag, "qwen3:1.7b");
         assert_eq!(conseil(&m(16.0, None)).tag, "qwen3:4b");
         assert_eq!(conseil(&m(4.0, None)).tag, "qwen3:1.7b");

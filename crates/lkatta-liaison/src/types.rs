@@ -104,7 +104,7 @@ impl Notif {
 
 // --- Adresses ---------------------------------------------------------------------------------
 
-/// « 100.81.100.67 », « 100.81.100.67:47830 », « [fd7a::1]:47830 » ou un nom.
+/// « 100.64.0.11 », « 100.64.0.11:47830 », « [fd7a::1]:47830 » ou un nom.
 pub fn adresse_complete(a: &str) -> Result<SocketAddr, Erreur> {
     let a = a.trim();
     if let Ok(s) = a.parse::<SocketAddr>() {

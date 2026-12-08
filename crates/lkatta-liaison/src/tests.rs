@@ -339,13 +339,13 @@ fn mauvais_code_et_refus() {
 
 #[test]
 fn adresses_et_codes() {
-    assert!(privee(&"100.81.100.67".parse().unwrap()));
-    assert!(privee(&"192.168.1.23".parse().unwrap()));
+    assert!(privee(&"100.64.0.11".parse().unwrap()));
+    assert!(privee(&"192.168.1.50".parse().unwrap()));
     assert!(!privee(&"8.8.8.8".parse().unwrap()));
     assert!(tailscale(&"fd7a:115c:a1e0::3835:1".parse().unwrap()) && privee(&"fd7a:115c:a1e0::3835:1".parse().unwrap()));
-    assert!(!tailscale(&"fd00::1".parse().unwrap()) && !tailscale(&"2001:db8::1".parse().unwrap()) && !tailscale(&"192.168.1.23".parse().unwrap()));
+    assert!(!tailscale(&"fd00::1".parse().unwrap()) && !tailscale(&"2001:db8::1".parse().unwrap()) && !tailscale(&"192.168.1.50".parse().unwrap()));
     assert_eq!(adresse_complete("[fd7a:115c:a1e0::1]:47830").unwrap().port(), PORT);
-    assert_eq!(adresse_complete("100.81.100.67").unwrap().port(), PORT);
+    assert_eq!(adresse_complete("100.64.0.11").unwrap().port(), PORT);
     assert_eq!(psk("abcd-efgh"), psk("ABCDEFGH"));
     assert_ne!(psk("ABCDEFGH"), psk("ABCDEFGJ"));
     assert_eq!(verification(&[0, 1, 226, 64, 9]), "123 456");
@@ -481,7 +481,7 @@ fn pair_sans_genre_comme_la_0_3_8() {
     let empreinte_poignee = h.get_handshake_hash().to_vec();
     let mut c = Canal { flux: f, noise: h.into_transport_mode().unwrap(), distante, pair: NULLE_PART, coupe: Default::default() };
     let alea = [0x5au8; 32];
-    c.envoyer(&json!({"nom": "dell", "port": 47831, "version": "0.3.8", "engagement": B64.encode(engagement(&alea))})).unwrap();
+    c.envoyer(&json!({"nom": "portable", "port": 47831, "version": "0.3.8", "engagement": B64.encode(engagement(&alea))})).unwrap();
     let lui = c.recevoir().unwrap();
     // Ce que la 0.3.8 lit : nom, port, engagement. Le champ « genre » en plus ne la gêne pas.
     assert_eq!((lui["nom"].as_str(), lui["genre"].as_str()), (Some("pc-a"), Some("ordinateur")));
@@ -491,13 +491,13 @@ fn pair_sans_genre_comme_la_0_3_8() {
     assert_eq!(engagement(&son_alea), son_engagement);
     let secret = secret_de_paire(&alea, &son_alea, &empreinte_poignee);
     let Etat::Verifier { code: vu, nom } = attendre(&a, |e| matches!(e, Etat::Verifier { .. })) else { panic!("vérification attendue") };
-    assert_eq!(nom, "dell");
+    assert_eq!(nom, "portable");
     assert_eq!(vu, verification(&condense(&[b"lkatta-verification", &empreinte_poignee, &alea, &son_alea])));
     a.decider(true);
     c.envoyer(&json!({"ok": true})).unwrap();
     assert_eq!(c.recevoir().unwrap()["ok"], true);
     ta.join().unwrap();
-    assert_eq!(a.etat(), Etat::Lie { nom: "dell".into() });
+    assert_eq!(a.etat(), Etat::Lie { nom: "portable".into() });
     let lie = a.appareils().pop().unwrap();
     assert_eq!(lie.genre, Genre::Ordinateur, "sans genre annoncé : un ordinateur");
     assert!(lie.adresse.ends_with(":47831"));
@@ -523,7 +523,7 @@ fn pair_sans_genre_comme_la_0_3_8() {
 #[test]
 fn genre_absent_ou_inconnu() {
     // Fichier écrit par la 0.3.8 : pas de genre → ordinateur ; réécrit sans le champ.
-    let ancien = r#"{"nom": "dell", "cle": "AAAA", "adresse": "100.81.100.67:47830", "ajoute": "2026-12-01T10:00:00+03:00"}"#;
+    let ancien = r#"{"nom": "portable", "cle": "AAAA", "adresse": "100.64.0.11:47830", "ajoute": "2026-12-01T10:00:00+03:00"}"#;
     let a: Appareil = serde_json::from_str(ancien).unwrap();
     assert_eq!(a.genre, Genre::Ordinateur);
     assert!(!serde_json::to_string(&a).unwrap().contains("genre"));

@@ -1663,7 +1663,7 @@ pub fn ask_cli(question: &str, mode: brain::Mode) -> Result<(), String> {
     Ok(())
 }
 
-/// `reste` désigne-t-il cet appareil lié ? (nom entier, ou son début : « dell » pour « dell-inspiron »)
+/// `reste` désigne-t-il cet appareil lié ? (nom entier, ou son début : « portable » pour « portable-salon »)
 fn appareil_nomme(nom: &str, reste: &str) -> bool {
     let (n, r) = (nom.to_lowercase(), reste.trim().to_lowercase());
     !r.is_empty() && (n == r || n.starts_with(&r))

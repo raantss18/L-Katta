@@ -60,18 +60,18 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
 4. **Étape 5a** (en parallèle, branche `liaison-crate`) : crate `lkatta-liaison`
    - [x] Fusionné dans main le 2026-12-08 ; appairage et canal essayés contre l'AppImage 0.3.8
      publiée, dans les deux sens, entre deux profils de ce PC
-   - [ ] Essai réel avec le Dell ; construction Flatpak et AUR avec l'espace de travail (à la
+   - [ ] Essai réel avec le portable ; construction Flatpak et AUR avec l'espace de travail (à la
      prochaine publication)
 5. **Administration à distance** — src/distance.rs, message `admin` de la liaison ✔ (2026-12-08)
    - [x] 5.1 Voir l'état, les services, le journal, les processus d'un appareil lié
-     (`/etat dell`, `/services dell`…, outils du modèle avec `appareil`, `lkatta liaison admin`)
+     (`/etat portable`, `/services portable`…, outils du modèle avec `appareil`, `lkatta liaison admin`)
    - [x] 5.2 Agir à distance, accord sur l'appareil qui demande ; tout est recontrôlé sur la cible
      (réglage `[liaison] administration` : `agir` par défaut, `voir`, `non` ; règles strictes) ;
      droits d'administrateur par le terminal partagé
-   - [x] 5.3 Réveil par le réseau : adresses MAC gardées quand l'appareil est vu (`/reveille dell`)
+   - [x] 5.3 Réveil par le réseau : adresses MAC gardées quand l'appareil est vu (`/reveille portable`)
    - [x] 5.4 Chaque action faite à distance est notée au journal de la liaison et montrée sur la cible
    - [x] Essayé entre deux profils de ce PC (vues, action refusée et acceptée, niveaux voir / non)
-   - [ ] Essai réel avec le Dell : relancer un service système avec le mot de passe tapé ici,
+   - [ ] Essai réel avec le portable : relancer un service système avec le mot de passe tapé ici,
      veille, extinction, réveil par le réseau (jamais essayés pour de vrai)
    - [ ] Réglage par appareil (aujourd'hui : le même pour tous les appareils liés)
 6. **Tableau de bord** (`/appareils`, outil `appareils_lies`, `lkatta liaison tableau`)
@@ -79,7 +79,7 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
    - [ ] Vue dessinée dans la bulle (cartes par appareil, boutons d'action)
 7. **Ronde du maki** ✔ : toutes les 15 min ; ne répond plus depuis 36 h, service tombé, disque à
    90 %, plus de 95 °C ; chaque souci dit une fois (`[liaison] ronde`)
-   - [ ] Essai sur la durée avec le Dell
+   - [ ] Essai sur la durée avec le portable
 8. **Envoyer un fichier** à un appareil lié (glisser sur la bulle, accord à l'arrivée) — src/envoi.rs
    - [x] Fichiers joints à la bulle (trombone, glisser-déposer) puis `/envoie <appareil>` ; outil
      `envoyer_fichier` (accord Oui / Non, règles de chemins des autres outils, liens résolus) ;
@@ -94,7 +94,7 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
    - [ ] Essai réel entre deux machines, et clics dans la bulle (vérifié par essais automatiques seulement)
    - [ ] Plusieurs fichiers : un accord par fichier pour l'instant (un accord pour le lot à étudier) ;
      `/envoie` ajouté à `/aide` à la fusion
-9. **Presse-papiers à la demande** (« envoie ce que j'ai copié au Dell » ; jamais de secrets) — src/envoi.rs
+9. **Presse-papiers à la demande** (« envoie ce que j'ai copié au portable » ; jamais de secrets) — src/envoi.rs
    - [x] `/envoie <appareil>` sans fichier joint ; outil `envoyer_presse_papiers` (accord avec le
      début du texte) ; jamais automatique, 256 Kio au plus, texte seulement
    - [x] Jamais un secret : `clipboard::secret`, `souvenirs::masquer` et l'indice des gestionnaires
@@ -165,7 +165,7 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
 
 ## À vérifier en conditions réelles
 
-- [ ] Fluidité et mémoire sur le Dell (8 Go, MX250) : `LKATTA_PERF=1 lkatta`
+- [ ] Fluidité et mémoire sur un ordinateur modeste (8 Go, petite carte graphique) : `LKATTA_PERF=1 lkatta`
 - [ ] Suivi d'écran et glisser entre écrans, à la souris
 - [ ] Un vrai compte Gmail et un vrai agenda branchés ; alerte avant un rendez-vous
 - [ ] Konsole : lancer, lire, écrire ; une commande sudo tapée dans le terminal
@@ -321,35 +321,35 @@ Choix d'Antsa : Tailscale + chiffrement de bout en bout (Noise) ; clés d'API, c
 notifications en direct, outils à distance ; app Android légère (Rust egui).
 - [x] 1. Identité au trousseau, appairage (QR + code, vérification à 6 chiffres des deux côtés),
   canal Noise, appareils liés et révocation, écoute sur Tailscale seulement — src/liaison.rs,
-  Réglages → Appareils, `lkatta liaison` ; essayé entre deux profils (pas encore entre ce PC et le Dell)
-- [ ] 1b. Essai réel entre ce PC et le Dell par Tailscale (pare-feu : port 47830 sur tailscale0)
+  Réglages → Appareils, `lkatta liaison` ; essayé entre deux profils (pas encore entre ce PC et le portable)
+- [ ] 1b. Essai réel entre ce PC et le portable par Tailscale (pare-feu : port 47830 sur tailscale0)
 - [x] 2. Notifications en direct entre ordinateurs — rappels, rendez-vous, mails, système ;
   file d'une heure pour un appareil éteint ; filtres [liaison] ; pas de doublon si la source est
-  suivie des deux côtés ; essayé entre deux profils (2026-12-02), pas encore avec le Dell
+  suivie des deux côtés ; essayé entre deux profils (2026-12-02), pas encore avec le portable
 - [x] 3. Copie des clés et comptes mail entre ordinateurs (accord des deux côtés ; jamais vers la
   tablette) — offre sans valeurs, accord sur la cible (2 min), rangement direct au trousseau ;
   essai du refus entre deux profils (2026-12-04) ; l'acceptation n'est essayée qu'en test (le
-  trousseau de la machine est commun aux deux profils) : à faire pour de vrai avec le Dell
+  trousseau de la machine est commun aux deux profils) : à faire pour de vrai avec le portable
 - [x] Onglets des réglages en français : « Appareils » passait à la ligne (resserrés, 2026-12-06)
 - [x] 4a. Parler au maki d'un autre appareil, accords renvoyés au demandeur (2026-12-06) — bouton
   « Lui parler », `/sur` et `/ici`, pastille en haut ; outils d'écran, de presse-papiers et de
   terminal retirés à distance ; réglage `[liaison] demandes` ; essayé entre deux profils avec
   qwen3.5:9b (question et réponse) ; l'accord d'une action n'est essayé qu'en test (le 9b
-  demande en texte au lieu d'appeler l'outil, en local aussi) : à refaire avec le Dell
+  demande en texte au lieu d'appeler l'outil, en local aussi) : à refaire avec le portable
 - [x] 4b. Terminal partagé (2026-12-06) — « Son terminal », `/terminal`, ouverture automatique
   quand le maki de là-bas lance une commande ; touches et mot de passe renvoyés ; réglage
   `[liaison] terminal` ; essayé entre deux profils avec une vraie commande sous `script`
   (réponse « o » et mot de passe arrivés, mot de passe dans aucun journal) ; pas encore essayé
-  avec une vraie mise à jour du système ni avec le Dell
+  avec une vraie mise à jour du système ni avec le portable
 - [x] 4c. Pastille « sur : ici » dans l'en-tête de la bulle : un clic passe à l'appareil suivant
-- [ ] 4d. Essai complet avec le Dell : question, accord d'une action, mise à jour du système
+- [ ] 4d. Essai complet avec le portable : question, accord d'une action, mise à jour du système
   lancée depuis l'autre ordinateur et suivie ici
 - [ ] 5. App Android — conception du 2026-12-08 dans docs/ANDROID.md (jamais de clé copiée ;
   l'appareil appelle, n'écoute jamais)
   - [x] 5a. Crate `lkatta-liaison` (crates/lkatta-liaison : protocole seul, `Canal` sur tout
     flux, trait `Coffre`, `genre` à l'appairage, compatible avec la 0.3.8) ; bureau inchangé,
     tests verts (2026-12-08, branche `liaison-crate`)
-  - [ ] 5a bis. Essai réel avec le Dell (appairage et canal entre cette version et la 0.3.8),
+  - [ ] 5a bis. Essai réel avec le portable (appairage et canal entre cette version et la 0.3.8),
     bouton « Copier mes clés » à cacher pour une tablette (la copie est déjà refusée)
   - 5b à 5g : repris dans les étapes 6a à 6j (section « En cours », point 10), depuis que
     l'app Android est un assistant à part entière et plus une télécommande
@@ -384,7 +384,7 @@ Tailscale reste le transport hors de la maison (pas de relais ni de serveur).
   `secret-tool`) ne sont pas couvertes
 - [ ] Essai réel : identité relue du trousseau avec `identite.pub` absent ; écoute IPv6 Tailscale
 - [ ] Audit par un cryptographe avant de présenter la liaison comme sûre (`ml-kem` sans audit publié)
-- [ ] Essai réel avec le Dell (avec 4d)
+- [ ] Essai réel avec le portable (avec 4d)
 
 ## Le maki s'occupe des notifications (demandé par Antsa le 2026-12-06) — src/tri.rs, src/silence.rs
 - [x] Capture par zbus (urgence, identifiant de l'application, applications GNOME), repli `dbus-monitor`

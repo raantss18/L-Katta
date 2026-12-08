@@ -1579,8 +1579,8 @@ mod tests {
         // Bulle : nom de l'appareil, âge si elle a attendu, jamais de lien.
         let mut vieille = n.clone();
         vieille.quand -= 25 * 60;
-        let m = bulle("Dell", &vieille, chrono::Local::now().timestamp());
-        assert!(m.title.starts_with("Dell · ") && m.text.contains("25") && m.link.is_none());
+        let m = bulle("portable", &vieille, chrono::Local::now().timestamp());
+        assert!(m.title.starts_with("portable · ") && m.text.contains("25") && m.link.is_none());
         assert_eq!(m.kind, crate::conseils::Kind::Reminder);
         // Secrets masqués avant le départ.
         let s = nouvelle_notif("mail", "Nouveau mail", concat!("mot de passe : ", "Xq7-essai-Lk42"), vec![]);
@@ -1989,7 +1989,7 @@ mod tests {
         }
         // Lié par la 0.3.8 (pas de genre dans le fichier) : un ordinateur, la copie est tentée
         // (ici elle échoue plus loin : cet appareil d'essai n'a pas de secret de paire).
-        let ancien: Appareil = serde_json::from_value(json!({"nom": "dell", "cle": B64.encode([7u8; 32]), "adresse": ecoute.local_addr().unwrap().to_string(), "ajoute": ""})).unwrap();
+        let ancien: Appareil = serde_json::from_value(json!({"nom": "portable", "cle": B64.encode([7u8; 32]), "adresse": ecoute.local_addr().unwrap().to_string(), "ajoute": ""})).unwrap();
         assert_eq!(ancien.genre, Genre::Ordinateur);
         let e = b.copier_avec(&ancien, std::slice::from_ref(&groq), &lire).unwrap_err();
         assert!(e.contains("relie-le"), "{e}");
@@ -2001,7 +2001,7 @@ mod tests {
     /// protocole garde sa traduction anglaise (les littéraux de `traduire` sont dans src/lang).
     #[test]
     fn erreurs_du_protocole_traduites() {
-        let n = || "dell".to_string();
+        let n = || "portable".to_string();
         let toutes = [
             Erreur::TropAncien,
             Erreur::PoigneeRefusee,
@@ -2030,7 +2030,7 @@ mod tests {
 
     #[test]
     fn voisins_tailscale() {
-        let st = "100.81.100.67    pc-a  antsa@  linux  -\n100.110.95.106   dell  antsa@  linux  offline, last seen 8d ago\n100.82.37.99     pad   antsa@  android  -\n";
-        assert_eq!(voisins_de(st), vec![("pad".to_string(), "100.82.37.99".to_string())]);
+        let st = "100.64.0.11    pc-a  antsa@  linux  -\n100.64.0.12   portable  antsa@  linux  offline, last seen 8d ago\n100.64.0.13     pad   antsa@  android  -\n";
+        assert_eq!(voisins_de(st), vec![("pad".to_string(), "100.64.0.13".to_string())]);
     }
 }

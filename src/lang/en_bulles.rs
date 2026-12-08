@@ -272,7 +272,7 @@ pub const T: &[(&str, &str)] = &[
     ("Texte du terminal plus petit", "Smaller terminal text"),
     // Liaison entre appareils (liaison.rs)
     ("{} refuse la connexion (retiré de ses appareils liés ?) : {}", "{} refuses the connection (removed from its linked devices?): {}"),
-    ("Adresse de l'autre appareil (ex. 100.81.100.67)", "Other device's address (e.g. 100.81.100.67)"),
+    ("Adresse de l'autre appareil (ex. 100.64.0.11)", "Other device's address (e.g. 100.64.0.11)"),
     ("adresse de l'autre appareil (ou texte du code QR) manquante", "the other device's address (or QR code text) is missing"),
     ("adresse inconnue : {}", "unknown address: {}"),
     ("À l'écoute sur {} (chiffré de bout en bout).", "Listening on {} (end-to-end encrypted)."),

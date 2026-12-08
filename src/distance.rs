@@ -122,7 +122,7 @@ fn appareil(nom: &str) -> Result<(Arc<Liaison>, Appareil), String> {
     let l = liaison::locale()?;
     let n = nom.trim().to_lowercase();
     let tous = l.appareils();
-    // Nom exact, sinon début du nom (« dell » pour « dell-inspiron ») s'il n'y en a qu'un.
+    // Nom exact, sinon début du nom (« portable » pour « portable-salon ») s'il n'y en a qu'un.
     let a = tous.iter().find(|a| a.nom.to_lowercase() == n).cloned().or_else(|| {
         let v: Vec<&Appareil> = tous.iter().filter(|a| !n.is_empty() && a.nom.to_lowercase().starts_with(&n)).collect();
         (v.len() == 1).then(|| v[0].clone())
@@ -471,34 +471,34 @@ mod tests {
         let sans_regle = |_: &Action| None;
         let agir = json!({"type": "admin", "agir": {"action": "service", "nom": "essai-inexistant.service", "portee": "utilisateur", "verbe": "relancer"}});
         // Coupé : ni voir ni agir.
-        assert_eq!(servir(&l, "dell", &json!({"type": "admin", "voir": {"quoi": "processus"}}), Niveau::Non, &sans_regle, &faire)["type"], "refus");
+        assert_eq!(servir(&l, "portable", &json!({"type": "admin", "voir": {"quoi": "processus"}}), Niveau::Non, &sans_regle, &faire)["type"], "refus");
         // Voir seulement : la vue passe, l'action non.
-        let r = servir(&l, "dell", &json!({"type": "admin", "voir": {"quoi": "inconnu"}}), Niveau::Voir, &sans_regle, &faire);
+        let r = servir(&l, "portable", &json!({"type": "admin", "voir": {"quoi": "inconnu"}}), Niveau::Voir, &sans_regle, &faire);
         assert_eq!(r["type"], "admin");
         assert!(r["vue"].is_object());
-        assert_eq!(servir(&l, "dell", &agir, Niveau::Voir, &sans_regle, &faire)["type"], "refus");
+        assert_eq!(servir(&l, "portable", &agir, Niveau::Voir, &sans_regle, &faire)["type"], "refus");
         assert!(faits.lock().unwrap().is_empty());
         // Agir : l'action validée est faite et notée au journal.
-        let r = servir(&l, "dell", &agir, Niveau::Agir, &sans_regle, &faire);
+        let r = servir(&l, "portable", &agir, Niveau::Agir, &sans_regle, &faire);
         assert_eq!(r["fait"], "ok", "{r}");
         assert_eq!(faits.lock().unwrap().len(), 1);
         let journal = std::fs::read_to_string(d.join("journal.txt")).unwrap_or_default();
-        assert!(journal.contains("dell : systemctl --user") && journal.contains("essai-inexistant.service"), "{journal}");
+        assert!(journal.contains("portable : systemctl --user") && journal.contains("essai-inexistant.service"), "{journal}");
         // Nom d'unité forgé, action inconnue, règle stricte : refus, rien n'est fait.
         for mauvais in [
             json!({"action": "service", "nom": "x; rm -rf ~.service", "portee": "utilisateur", "verbe": "relancer"}),
             json!({"action": "formater", "disque": "/dev/sda"}),
             json!({"action": "arreter", "pid": 1, "nom": "systemd"}),
         ] {
-            assert_eq!(servir(&l, "dell", &json!({"type": "admin", "agir": mauvais}), Niveau::Agir, &sans_regle, &faire)["type"], "refus");
+            assert_eq!(servir(&l, "portable", &json!({"type": "admin", "agir": mauvais}), Niveau::Agir, &sans_regle, &faire)["type"], "refus");
         }
         let regle = |_: &Action| Some("interdit par les règles".to_string());
-        assert_eq!(servir(&l, "dell", &agir, Niveau::Agir, &regle, &faire)["raison"], "interdit par les règles");
+        assert_eq!(servir(&l, "portable", &agir, Niveau::Agir, &regle, &faire)["raison"], "interdit par les règles");
         assert_eq!(faits.lock().unwrap().len(), 1);
         // Droits d'administrateur : la réponse annonce le terminal.
         let terminal = |_: &Action| Ok(Suite::Terminal(PathBuf::from("/tmp/x")));
         let sys = json!({"type": "admin", "agir": {"action": "service", "nom": "essai-inexistant.service", "portee": "systeme", "verbe": "relancer"}});
-        assert_eq!(servir(&l, "dell", &sys, Niveau::Agir, &sans_regle, &terminal)["terminal"], true);
+        assert_eq!(servir(&l, "portable", &sys, Niveau::Agir, &sans_regle, &terminal)["terminal"], true);
         let _ = std::fs::remove_dir_all(&d);
     }
 
@@ -527,19 +527,19 @@ mod tests {
         let ok = json!({});
         let panne = json!({"systeme": {"services": [{"nom": "a.service", "etat": "failed"}]}});
         let mut vu = Vu::default();
-        assert!(constats("dell", &mut vu, Ok((&bon, &ok)), 1000).is_empty());
+        assert!(constats("portable", &mut vu, Ok((&bon, &ok)), 1000).is_empty());
         // Un souci nouveau est dit, puis plus répété.
-        let c = constats("dell", &mut vu, Ok((&plein, &panne)), 2000);
+        let c = constats("portable", &mut vu, Ok((&plein, &panne)), 2000);
         assert_eq!(c.len(), 2, "{c:?}");
-        assert!(constats("dell", &mut vu, Ok((&plein, &panne)), 3000).is_empty());
+        assert!(constats("portable", &mut vu, Ok((&plein, &panne)), 3000).is_empty());
         // Réglé puis revenu : redit.
-        assert!(constats("dell", &mut vu, Ok((&bon, &ok)), 4000).is_empty());
-        assert_eq!(constats("dell", &mut vu, Ok((&plein, &ok)), 5000).len(), 1);
+        assert!(constats("portable", &mut vu, Ok((&bon, &ok)), 4000).is_empty());
+        assert_eq!(constats("portable", &mut vu, Ok((&plein, &ok)), 5000).len(), 1);
         // Absent : rien avant le délai, une fois après, puis le retour est annoncé.
-        assert!(constats("dell", &mut vu, Err(()), 5000 + 3600).is_empty());
-        assert_eq!(constats("dell", &mut vu, Err(()), 5000 + ABSENCE + 1).len(), 1);
-        assert!(constats("dell", &mut vu, Err(()), 5000 + ABSENCE + 9999).is_empty());
-        let retour = constats("dell", &mut vu, Ok((&bon, &ok)), 5000 + ABSENCE + 20000);
+        assert!(constats("portable", &mut vu, Err(()), 5000 + 3600).is_empty());
+        assert_eq!(constats("portable", &mut vu, Err(()), 5000 + ABSENCE + 1).len(), 1);
+        assert!(constats("portable", &mut vu, Err(()), 5000 + ABSENCE + 9999).is_empty());
+        let retour = constats("portable", &mut vu, Ok((&bon, &ok)), 5000 + ABSENCE + 20000);
         assert_eq!(retour.len(), 1);
         // Jamais vu : pas d'alerte d'absence.
         let mut neuf = Vu::default();
@@ -571,9 +571,9 @@ mod tests {
         }
         let c = cartes(&d);
         assert_eq!(c, vec![json!({"nom": "enp3s0", "mac": "a0:b1:c2:d3:e4:f5"}), json!({"nom": "wlan0", "mac": "a0:b1:c2:d3:e4:f6"})]);
-        garder_cartes(&d, "dell", &json!(c));
+        garder_cartes(&d, "portable", &json!(c));
         let t = std::fs::read_to_string(fichier_cartes(&d)).unwrap();
-        assert!(t.contains("a0:b1:c2:d3:e4:f5") && t.contains("dell"));
+        assert!(t.contains("a0:b1:c2:d3:e4:f5") && t.contains("portable"));
         let _ = std::fs::remove_dir_all(&d);
     }
 }

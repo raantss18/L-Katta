@@ -700,7 +700,7 @@ mod tests {
         assert_eq!(q.defaut_oui, Some(false));
         assert!(question("Is this ok [y/N]: ").is_some());
         assert!(question("Téléchargement des paquets…").is_none());
-        assert!(invite_mot_de_passe("[sudo] Mot de passe de raantss : "));
+        assert!(invite_mot_de_passe("[sudo] Mot de passe de camille : "));
         assert!(invite_mot_de_passe("[sudo] password for antsa:"));
         assert!(!invite_mot_de_passe("Changer le mot de passe du wifi ? [o/N]"));
     }
