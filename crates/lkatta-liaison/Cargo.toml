@@ -1,0 +1,25 @@
+[package]
+name = "lkatta-liaison"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+description = "Liaison entre appareils de L Katta : le protocole seul (trames, appairage, canal chiffré), partagé par le maki de bureau et l'app Android."
+repository = "https://github.com/raantss18/L-Katta"
+authors = ["RANIRIAMANJAKA Antsa"]
+publish = false
+
+[dependencies]
+# Ni Wayland, ni trousseau, ni moteur : seulement le protocole (docs/ANDROID.md).
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+snow = "0.10.0"
+qrcode = { version = "0.15.0", default-features = false }
+blake2 = "0.10"
+getrandom = "0.3"
+ml-kem = { version = "0.3", features = ["getrandom"] }
+spake2 = "0.4"
+zeroize = "1"
+curve25519-dalek = "4"

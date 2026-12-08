@@ -1336,23 +1336,19 @@ dependencies = [
  "base64 0.22.1",
  "blake2",
  "chrono",
- "curve25519-dalek",
  "ed25519-compact",
  "fastrand",
  "futures-lite",
  "getrandom 0.3.4",
  "libc",
- "ml-kem",
+ "lkatta-liaison",
  "notify-rust",
- "qrcode",
  "regex-lite",
  "roxmltree",
  "rusqlite",
  "serde",
  "serde_json",
  "smithay-client-toolkit",
- "snow",
- "spake2",
  "tiny-skia",
  "toml",
  "ureq",
@@ -1363,6 +1359,24 @@ dependencies = [
  "x11rb",
  "xkbcommon",
  "zbus 6.2.1",
+ "zeroize",
+]
+
+[[package]]
+name = "lkatta-liaison"
+version = "0.1.0"
+dependencies = [
+ "base64 0.22.1",
+ "blake2",
+ "chrono",
+ "curve25519-dalek",
+ "getrandom 0.3.4",
+ "ml-kem",
+ "qrcode",
+ "serde",
+ "serde_json",
+ "snow",
+ "spake2",
  "zeroize",
 ]
 

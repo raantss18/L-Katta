@@ -9,6 +9,12 @@ repository = "https://github.com/raantss18/L-Katta"
 authors = ["RANIRIAMANJAKA Antsa"]
 readme = "README.md"
 
+# Espace de travail : le maki de bureau (ce paquet) et le protocole de liaison partagé avec
+# l'app Android (docs/ANDROID.md). `cargo build` et `cargo test` couvrent les deux.
+[workspace]
+members = [".", "crates/*"]
+default-members = [".", "crates/*"]
+
 [[bin]]
 name = "lkatta"
 path = "src/main.rs"
@@ -43,14 +49,11 @@ xkbcommon = { version = "0.8", default-features = false }
 alacritty_terminal = "0.26.0"
 accesskit = "0.25"
 accesskit_unix = "0.24.1"
-snow = "0.10.0"
-qrcode = { version = "0.15.0", default-features = false }
+# Liaison entre appareils : le protocole (Noise, ML-KEM, SPAKE2) vit dans crates/lkatta-liaison.
+lkatta-liaison = { path = "crates/lkatta-liaison" }
 blake2 = "0.10"
 getrandom = "0.3"
-ml-kem = { version = "0.3", features = ["getrandom"] }
-spake2 = "0.4"
 zeroize = "1"
-curve25519-dalek = "4"
 
 [profile.dev.package."*"]
 opt-level = 2
