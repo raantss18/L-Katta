@@ -3,6 +3,7 @@
 #[macro_use]
 mod lang;
 mod liaison;
+mod envoi;
 
 mod apropos;
 mod autonomie;

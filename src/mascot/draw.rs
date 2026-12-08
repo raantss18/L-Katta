@@ -2451,6 +2451,10 @@ fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
         ui.note(t!("État, services, journal, programmes ; relancer un service, veille, redémarrage, extinction. Chaque action est acceptée sur l'appareil qui la demande, contrôlée et montrée ici ; les droits d'administrateur passent par le terminal partagé."));
         ui.toggle(t!("Ronde : le maki d'ici veille sur les autres"), c.ronde, Act::Bascule("liaison.ronde"));
         ui.note(t!("Il prévient si un ordinateur lié ne répond plus depuis longtemps, si un de ses services tombe ou si son disque se remplit. /appareils : le tableau de bord."));
+        ui.section(t!("Fichiers et texte copié"));
+        ui.toggle(t!("Recevoir leurs fichiers"), c.fichiers, Act::Bascule("liaison.fichiers"));
+        ui.toggle(t!("Recevoir le texte qu'ils copient pour moi"), c.presse_papiers, Act::Bascule("liaison.presse_papiers"));
+        ui.note(t!("Chaque fichier est demandé ici avant d'arriver, puis rangé dans le dossier de téléchargement, sous « L Katta », sans être ouvert. Le texte reçu va dans /presse ; ton presse-papiers ne change pas. Pour envoyer : /envoie <appareil> (fichiers joints, sinon le texte copié)."));
     }
 }
 

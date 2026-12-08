@@ -385,6 +385,13 @@ pub fn repondre(l: &Liaison, mut c: Canal) {
                 }
                 continue;
             }
+            // Fichier ou texte copié envoyés à la demande : src/envoi.rs.
+            Some("fichier?") | Some("texte") => {
+                if crate::envoi::accueillir(l, &m, &mut c).is_err() {
+                    break;
+                }
+                continue;
+            }
             Some("terminal") => {
                 let de = l.connu(&c.distante).map(|a| a.nom).unwrap_or_else(|| t!("appareil").into());
                 let permis = crate::config::Config::load().liaison.terminal;
@@ -479,6 +486,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
                 Avis::Admin(de, quoi) => println!("{}\n  {quoi}", t!("« {} » agit sur cet ordinateur", de)),
                 Avis::Offre(..) => {}
             });
+            crate::envoi::ecouter_cli();
             let a = demarrer()?;
             let l = locale()?;
             println!("{}", t!("À l'écoute sur {} (chiffré de bout en bout). Ctrl+C pour arrêter.", a.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
@@ -496,6 +504,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
                     let _ = std::io::stdin().read_line(&mut r);
                     l.decider_copie(matches!(r.trim(), "o" | "O" | "oui" | "y" | "yes"));
                 }
+                crate::envoi::demander_cli();
                 std::thread::sleep(Duration::from_millis(200));
             }
         }
@@ -569,6 +578,8 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             println!("{}", l.copier(&a, &choix)?);
             Ok(())
         }
+        // lkatta liaison envoyer <appareil> <fichier>… : accord demandé là-bas pour chaque fichier.
+        "envoyer" => crate::envoi::cli(&args[1..]),
         "demander" => {
             // lkatta liaison demander <appareil> question… : le maki de là-bas répond ici.
             let code = args.iter().any(|a| a == "--code");

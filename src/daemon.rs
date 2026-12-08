@@ -80,6 +80,16 @@ pub fn run() -> Result<(), String> {
         });
     }
 
+    // Fichier proposé ou reçu, texte copié reçu d'un appareil lié (src/envoi.rs) : une bulle.
+    {
+        let tx = std::sync::Mutex::new(tx.clone());
+        crate::envoi::sur_evenement(move |e| {
+            if let Ok(t) = tx.lock() {
+                let _ = t.send(Msg::Bubble(crate::envoi::bulle(&e), true));
+            }
+        });
+    }
+
     // Socket de commande.
     {
         let tx = tx.clone();

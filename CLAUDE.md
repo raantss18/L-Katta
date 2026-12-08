@@ -158,6 +158,12 @@
   service de notification, `choisir`). Tant que `silence::actif()`, `bureau::ne_pas_deranger` ne
   doit pas prendre notre coupure pour celle de la personne. Essais réels (popups coupés deux
   secondes) : `XDG_DATA_HOME=<scratch> cargo test silence_reel -- --ignored` et `ecoute_reelle`.
+- Envoi à la demande (src/envoi.rs, docs/LIAISON.md) : fichier (`fichier?` sans contenu → accord là-bas →
+  `morceau`… `fin` → `recu`, condensé BLAKE2s) et texte copié (`texte`, jamais un secret, des deux côtés).
+  `liaison::repondre` délègue à `envoi::accueillir` ; réception injectable (`Reception` : dossier, limite,
+  place libre ; `ranger` pour le texte) : les essais n'écrivent que dans un dossier temporaire et ne touchent
+  ni au presse-papiers ni à l'historique. Bulle : liens `envoi:fichier|dossier|texte:<n>` (`boutons`,
+  `action_bulle`), `/envoie`, `/accepte`, `/refuse`. Jamais d'ouverture d'un fichier reçu, jamais d'écrasement.
 - Liaison post-quantique : `kem_initiateur` / `kem_repondeur` (ML-KEM-768, crate `ml-kem`) avant
   chaque poignée de main, secret en `psk0`, prologue v2 + condensé. Jamais de repli vers un échange
   sans ML-KEM, jamais d'algorithme maison : seulement des primitives normalisées.

@@ -80,8 +80,28 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
 7. **Ronde du maki** ✔ : toutes les 15 min ; ne répond plus depuis 36 h, service tombé, disque à
    90 %, plus de 95 °C ; chaque souci dit une fois (`[liaison] ronde`)
    - [ ] Essai sur la durée avec le Dell
-8. **Envoyer un fichier** à un appareil lié (glisser sur la bulle, accord à l'arrivée)
-9. **Presse-papiers à la demande** (« envoie ce que j'ai copié au Dell » ; jamais de secrets)
+8. **Envoyer un fichier** à un appareil lié (glisser sur la bulle, accord à l'arrivée) — src/envoi.rs
+   - [x] Fichiers joints à la bulle (trombone, glisser-déposer) puis `/envoie <appareil>` ; outil
+     `envoyer_fichier` (accord Oui / Non, règles de chemins des autres outils, liens résolus) ;
+     `lkatta liaison envoyer <appareil> <fichier>…`
+   - [x] Offre sans contenu (nom, taille, condensé BLAKE2s), accord à l'arrivée (2 minutes : bulle
+     « Accepter / Refuser », `/accepte`, `/refuse`, ou au clavier avec `lkatta liaison ecouter`),
+     morceaux de 192 Kio, taille et condensé vérifiés
+   - [x] À l'arrivée : téléchargements → « L Katta », nom nettoyé, jamais écrasé (« (2) »), fichier
+     `.part` puis posé, droits 644, limite `[liaison] fichier_max_mo` (2 Go), place libre vérifiée,
+     partiel effacé (refus, coupure, délai), un transfert à la fois par appareil, réglage
+     `[liaison] fichiers` ; jamais ouvert, bulle avec « Ouvrir le dossier »
+   - [ ] Essai réel entre deux machines, et clics dans la bulle (vérifié par essais automatiques seulement)
+   - [ ] Plusieurs fichiers : un accord par fichier pour l'instant (un accord pour le lot à étudier) ;
+     `/envoie` ajouté à `/aide` à la fusion
+9. **Presse-papiers à la demande** (« envoie ce que j'ai copié au Dell » ; jamais de secrets) — src/envoi.rs
+   - [x] `/envoie <appareil>` sans fichier joint ; outil `envoyer_presse_papiers` (accord avec le
+     début du texte) ; jamais automatique, 256 Kio au plus, texte seulement
+   - [x] Jamais un secret : `clipboard::secret`, `souvenirs::masquer` et l'indice des gestionnaires
+     de mots de passe, au départ ; revérifié à l'arrivée
+   - [x] À l'arrivée : réglage `[liaison] presse_papiers`, texte rangé dans l'historique (/presse),
+     bulle « Texte reçu de … » avec « Copier » ; le presse-papiers n'est jamais remplacé en silence
+   - [ ] Essai réel entre deux machines
 11. **Tableaux Markdown** ✔ (2026-12-08) : colonnes alignées dans la bulle, filets ignorés
 12. **Accords** ✔ (2026-12-08, demande d'Antsa) : lire, lister, ouvrir et créer du neuf sans
     question ; supprimer, remplacer, modifier le système : toujours demandé

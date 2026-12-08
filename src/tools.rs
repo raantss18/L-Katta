@@ -143,6 +143,8 @@ pub fn schemas() -> Value {
         tool("rappel_supprimer", "Supprime un rappel par son numéro.", json!({"id": {"type": "integer"}}), &["id"]),
         tool("presse_papiers", "Historique récent du presse-papiers (texte).", json!({"nombre": {"type": "integer"}}), &[]),
         tool("copier", "Place un texte dans le presse-papiers.", json!({"texte": s("texte")}), &["texte"]),
+        tool("envoyer_fichier", "Envoie un fichier à un appareil lié (accord demandé ici, puis sur l'autre appareil).", json!({"appareil": s("nom de l'appareil lié"), "chemin": s("chemin du fichier")}), &["appareil", "chemin"]),
+        tool("envoyer_presse_papiers", "Envoie le texte copié en ce moment à un appareil lié (jamais un mot de passe ni une clé).", json!({"appareil": s("nom de l'appareil lié")}), &["appareil"]),
         tool("sante_machine", "Bilan de santé : disques, mémoire, services en échec, mises à jour, erreurs du journal ; avec conseils et commandes.", json!({}), &[]),
         tool("etat_machine", "État CHIFFRÉ de cet ordinateur, court et sûr : nom, système, durée d'allumage, charge, processeur, mémoire, disques, températures, batterie, mises à jour en attente, redémarrage conseillé. À préférer pour « comment va l'ordinateur ? ». Avec appareil : l'état d'un autre ordinateur lié.", json!({"appareil": s("nom d'un appareil lié (optionnel) : sans lui, cet ordinateur")}), &[]),
         tool("services", "Services de cet ordinateur : systemd (système et session ; en panne d'abord, puis en marche) et services web déclarés, sondés en HTTP. filtre : retrouve aussi un service arrêté par un bout de son nom.",
@@ -281,7 +283,7 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
     if let Some(e) = ["commande", "texte"].iter().filter(|k| matches!(name, "commande" | "terminal_executer" | "terminal_ecrire") && !arg(a, k).is_empty()).find_map(|k| regles.command_refusal(arg(a, k))) {
         return format!("REFUSÉ : {e}");
     }
-    let side_effects = matches!(name, "menage" | "sauvegarde" | "mise_a_jour_systeme" | "service_agir" | "alimentation" | "arreter_processus" | "creer_fichier" | "commande" | "terminal_executer" | "terminal_ecrire" | "mail_envoyer" | "mail_repondre" | "mail_pieces_jointes" | "agenda_retirer" | "fenetre" | "taper" | "touches" | "son" | "lecteur" | "luminosite");
+    let side_effects = matches!(name, "menage" | "envoyer_fichier" | "envoyer_presse_papiers" | "sauvegarde" | "mise_a_jour_systeme" | "service_agir" | "alimentation" | "arreter_processus" | "creer_fichier" | "commande" | "terminal_executer" | "terminal_ecrire" | "mail_envoyer" | "mail_repondre" | "mail_pieces_jointes" | "agenda_retirer" | "fenetre" | "taper" | "touches" | "son" | "lecteur" | "luminosite");
     if regles.confirmer_tout && !side_effects && !host.confirm(&t!("Autoriser : {} ?", summary)) {
         return "Refusé par l'utilisateur.".into();
     }
@@ -426,6 +428,7 @@ pub fn execute(name: &str, a: &Value, cfg: &Config, host: &mut dyn Host) -> Stri
             }
         }
         "copier" => clipboard::copy(arg(a, "texte")).map(|_| "Copié.".into()).map_err(|e| e.to_string()),
+        "envoyer_fichier" | "envoyer_presse_papiers" => crate::envoi::outil(name, a, host),
         "notifier" => notify(arg(a, "titre"), arg(a, "texte")).map(|_| "Notification affichée.".into()),
         "bureaux" => Ok(format!("## Bureaux virtuels\n{}\n\n## Écrans\n{}", crate::kde::desktops_text(), crate::kde::screens_text())),
         "aller_bureau" => crate::kde::switch(arg(a, "bureau")),
