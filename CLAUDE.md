@@ -210,3 +210,17 @@
   `Vue::onglet` / `Vue::etape_accueil`. Toute méthode de `Vue` se met en scope par
   `use lkatta_bulle::vue::Vue`. Après un changement du dessin, comparer les aperçus avant/après
   (`apercu-fils` et `apercu-appareils` varient avec l'heure et l'empreinte tirée au hasard).
+- App Android (étape 6b) : crate `apps/lkatta-android` (cdylib `liblkatta_android.so` + rlib pour
+  les essais) : `discussion.rs` (`Discussion` implémente `Vue` : questions, Oui/Non, arrêt, choix
+  du modèle, historique ; côté Discussion seulement), `ecran.rs` (image, maki, appuis, glisser,
+  clavier), `hote.rs` (`hote::Android` : dossiers de l'app, pas de programmes, pas encore de
+  trousseau), `sorties.rs` (ce que Java doit faire : ouvrir, copier, clavier, fermer ; Java les
+  relève après chaque image, Rust n'appelle jamais Java), `jni.rs` (fonctions de
+  `io.github.raantss18.lkatta.Natif`). Coquille Java (pas de Kotlin ni de Gradle sur la machine) :
+  android/ (manifeste, `Principale`, `BulleVue`, `Natif`) ; pas de lambda (android.jar n'a pas
+  LambdaMetafactory pour javac). APK : `tool/android-apk.sh` (arm64 + x86_64, icône par
+  `lkatta icone`, clé de débogage d'Android) → target/android/apk/. Essais : AVD `lkatta_tab`
+  (Pixel Tablet, android-36), port 5570, sans fenêtre (`emulator -avd lkatta_tab -port 5570
+  -no-window`) ; jamais les AVD des autres projets. Aperçu sans émulateur :
+  `LKATTA_APERCU=/chemin.png cargo test -p lkatta-android dessine`. Essais du crate : hôte dans un
+  dossier temporaire (`essai::hote()`), jamais les données de la personne.

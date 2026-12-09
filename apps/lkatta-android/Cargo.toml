@@ -1,0 +1,26 @@
+[package]
+name = "lkatta-android"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+description = "L Katta sur Android : la bulle du bureau dessinée dans l'app, la discussion, l'hôte Android (appelé par la coquille Java par JNI)."
+repository = "https://github.com/raantss18/L-Katta"
+authors = ["RANIRIAMANJAKA Antsa"]
+publish = false
+
+[lib]
+name = "lkatta_android"
+# cdylib : la bibliothèque chargée par l'app (liblkatta_android.so) ; rlib : les essais.
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+lkatta-coeur = { path = "../../crates/lkatta-coeur" }
+lkatta-bulle = { path = "../../crates/lkatta-bulle" }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
+serde_json = "1"
+fastrand = "2"
+jni = { version = "0.21", default-features = false }
+
+[dev-dependencies]
+lkatta-coeur = { path = "../../crates/lkatta-coeur", features = ["essais"] }

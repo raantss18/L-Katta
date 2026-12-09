@@ -12,8 +12,8 @@ readme = "README.md"
 # Espace de travail : le maki de bureau (ce paquet) et le protocole de liaison partagé avec
 # l'app Android (docs/ANDROID.md). `cargo build` et `cargo test` couvrent les deux.
 [workspace]
-members = [".", "crates/*"]
-default-members = [".", "crates/*"]
+members = [".", "crates/*", "apps/lkatta-android"]
+default-members = [".", "crates/*", "apps/lkatta-android"]
 
 [[bin]]
 name = "lkatta"

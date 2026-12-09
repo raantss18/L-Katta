@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Coquille Android de L Katta (docs/ANDROID.md, étape 6b). Construite sans Gradle par
+     tool/android-apk.sh ; versionCode et versionName y sont remplis. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.raantss18.lkatta">
+
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
+
+    <!-- Le moteur gratuit est en ligne. Rien d'autre pour l'instant : chaque permission
+         arrivera avec l'outil qui s'en sert (docs/ANDROID.md, Sécurité 4). -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
+    <application
+        android:label="L Katta"
+        android:icon="@mipmap/icone"
+        android:allowBackup="false"
+        android:extractNativeLibs="false"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <activity
+            android:name=".Principale"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize|stateHidden"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|uiMode|density|locale|layoutDirection">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>

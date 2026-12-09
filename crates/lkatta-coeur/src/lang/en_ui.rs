@@ -489,4 +489,10 @@ pub const T: &[(&str, &str)] = &[
     ("pas de serveur X ({})", "no X server ({})"),
     ("le serveur X n'a pas de visuel 32 bits (transparence impossible)", "the X server has no 32-bit visual (no transparency)"),
     ("le serveur X n'a pas l'extension SHAPE", "the X server lacks the SHAPE extension"),
+    // --- App Android (apps/lkatta-android) ---
+    ("Le côté Code travaille sur les fichiers d'un ordinateur : il viendra avec la liaison.", "The Code side works on a computer's files: it will come with device linking."),
+    ("Les réglages arrivent sur Android dans la prochaine version.", "Settings come to Android in the next version."),
+    ("Salut {} Pose-moi une question : je réponds avec un modèle d'IA gratuit, sans compte.", "Hi {} Ask me anything: I answer with a free AI model, no account needed."),
+    ("Sur Android : /nouveau (nouveau fil), /cherche question (recherche approfondie). Le reste arrive avec les prochaines versions.", "On Android: /new (new thread), /research question (deep research). The rest comes in the next versions."),
+    ("Pas encore de trousseau sur Android.", "No keyring on Android yet."),
 ];

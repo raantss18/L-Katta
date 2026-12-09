@@ -131,10 +131,20 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         trait `Vue` (la `Chat` du bureau l'implémente) et le terminal par le trait `Terminal` ;
         onglets propres au bureau dans src/mascot/onglets.rs. Aperçus comparés avant/après : rendu
         identique (seules l'heure et l'empreinte tirée au hasard varient, comme avant)
-      - [ ] 6a-5 (avec 6b) : la logique de la bulle (envoi au cerveau, /commandes, actions du
-        panneau) reste dans src/chat.rs ; Android écrira son contrôleur qui implémente `Vue`, et
-        ce qui se révèle commun remontera dans lkatta-bulle à ce moment-là
+      - [x] 6a-5 (avec 6b-1) : Android a son contrôleur (`apps/lkatta-android/src/discussion.rs`,
+        qui implémente `Vue`) ; la logique du bureau reste dans src/chat.rs. Ce qui se révélera
+        commun aux deux remontera dans lkatta-bulle quand Android aura ses réglages (6b-2)
     - [ ] 6b. Coquille Android, maki au bord de l'écran, bulle du bureau, moteur gratuit (AVD `lkatta_tab`)
+      - [x] 6b-1 (2026-12-09) : APK sans Gradle (`tool/android-apk.sh`), coquille Java, la bulle du
+        bureau en plein écran avec le maki en bas, clavier d'Android, glisser, discussion avec le
+        moteur gratuit, accord Oui/Non, arrêt, choix du modèle, historique des fils, thème sombre
+        d'Android. Essayé sur l'AVD `lkatta_tab` (tablette). Le moteur rafraîchit maintenant son
+        catalogue avant la première question (il restait sur la liste embarquée, périmée, hors
+        démon : `lkatta demander` et Android)
+      - [ ] 6b-2 : le maki flottant au bord de l'écran (permission de superposition), la bulle en
+        feuille du bas sur téléphone, les réglages d'Android (prénom, langue, thème, espèce,
+        modèles, À propos), le texte « Touche ici pour écrire » au lieu de « Clique ici »,
+        le trombone (joindre un fichier) ; essai sur la tablette
     - [ ] 6c. Liaison : appairage, Keystore, ordinateurs (parler, administrer, terminal, fichiers), `abonner`
     - [ ] 6d. Notifications d'Android : écoute, tri, résumés
     - [ ] 6e. Messages : répondre aux notifications, SMS, message préparé, contacts (accord à chaque envoi)

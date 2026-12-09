@@ -119,10 +119,10 @@ mod tests {
     fn litteraux() -> Vec<(String, String)> {
         let re = regex_lite::Regex::new(r#"(?:^|[^A-Za-z0-9_])t!\(\s*"((?:[^"\\]|\\.)*)""#).unwrap();
         let mut out = vec![];
-        // Tout l'espace de travail : le bureau (src/) et les crates partagés.
+        // Tout l'espace de travail : le bureau (src/), les crates partagés et l'app Android.
         let racine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
         let tables = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lang").canonicalize().unwrap();
-        let mut pile = vec![racine.join("src"), racine.join("crates")];
+        let mut pile = vec![racine.join("src"), racine.join("crates"), racine.join("apps")];
         while let Some(d) = pile.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {
                 let p = e.path();

@@ -1,0 +1,48 @@
+//! Ce que la partie Rust demande à la coquille Java (ouvrir une adresse, copier, montrer ou
+//! cacher le clavier, passer en arrière-plan). Java les relève après chaque image : Rust
+//! n'appelle jamais Java depuis ses fils.
+
+use std::sync::Mutex;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Sortie {
+    Ouvrir(String),
+    Copier(String),
+    Clavier(bool),
+    Fermer,
+}
+
+static FILE: Mutex<Vec<Sortie>> = Mutex::new(vec![]);
+
+pub fn pousser(s: Sortie) {
+    FILE.lock().unwrap_or_else(|e| e.into_inner()).push(s);
+}
+
+pub fn prendre() -> Vec<Sortie> {
+    std::mem::take(&mut *FILE.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Pour Java : une sortie par enregistrement, séparés par \u{1} ; type et valeur par \u{2}.
+pub fn encoder(v: &[Sortie]) -> String {
+    v.iter()
+        .map(|s| match s {
+            Sortie::Ouvrir(u) => format!("ouvrir\u{2}{u}"),
+            Sortie::Copier(t) => format!("copier\u{2}{t}"),
+            Sortie::Clavier(o) => format!("clavier\u{2}{}", if *o { "1" } else { "0" }),
+            Sortie::Fermer => "fermer\u{2}".to_string(),
+        })
+        .collect::<Vec<_>>()
+        .join("\u{1}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn encode_pour_java() {
+        let v = [Sortie::Ouvrir("https://exemple.org".into()), Sortie::Clavier(true), Sortie::Fermer];
+        assert_eq!(encoder(&v), "ouvrir\u{2}https://exemple.org\u{1}clavier\u{2}1\u{1}fermer\u{2}");
+        assert_eq!(encoder(&[]), "");
+    }
+}

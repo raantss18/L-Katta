@@ -12,6 +12,12 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   trousseau ; puis `lkatta-bulle` : le maki lui-même (comportement, dessin), la saisie de
   texte et le dessin de la bulle de discussion, qui lit l'état par le trait `Vue`. Rien ne
   change pour le maki de bureau : les aperçus sont identiques avant et après.
+- Première app Android (étape 6b-1, pas encore publiée) : la bulle du bureau en plein écran,
+  le maki en bas, la discussion avec le moteur gratuit, l'historique des fils et le choix du
+  modèle ; construite par `tool/android-apk.sh`, essayée sur émulateur.
+- Moteur intégré : la première question d'un profil neuf rafraîchit d'abord la liste des
+  modèles gratuits. Sans le démon (`lkatta demander` seul), le moteur gardait la liste
+  embarquée, dont les fournisseurs ont retiré la plupart des modèles : aucun ne répondait.
 
 ## 0.3.9 — 2026-12-08
 

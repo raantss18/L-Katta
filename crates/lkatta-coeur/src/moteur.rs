@@ -533,7 +533,13 @@ impl Default for Options {
 /// Complète la conversation ; le texte arrive au fil de l'eau dans `on_delta` (une chaîne
 /// vide veut dire « on recommence avec un autre modèle »).
 pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Options, on_delta: &mut dyn FnMut(&str)) -> Result<(Value, String), String> {
-    let cat_ = catalogue();
+    let mut cat_ = catalogue();
+    // Jamais rafraîchi (premier lancement, `lkatta demander` sans démon, app Android) : la
+    // liste embarquée vieillit vite, les fournisseurs retirent leurs modèles. On la rafraîchit
+    // avant de choisir (quelques secondes, une seule fois ; sans réseau, on garde le secours).
+    if cat_.mis_a_jour == 0.0 && refresh().is_ok() {
+        cat_ = catalogue();
+    }
     let last_user = messages.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
     let cat = classify(last_user);
     let mut chain = if opts.vision { route_vision(&cat_, opts.payants) } else { route(cat, preferred, &cat_, opts.payants) };

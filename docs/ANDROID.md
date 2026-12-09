@@ -133,7 +133,7 @@ L-Katta/
                            événements (appui, glisser, texte, molette) en entrée
   src/                     le bureau : Wayland / X11, outils Linux, `Hote` pour Linux
   apps/lkatta-android/     cdylib : `Hote` pour Android (JNI), boucle de la bulle
-  android/                 coquille Kotlin : fenêtre flottante, écoute des notifications, SMS,
+  android/                 coquille Java : fenêtre flottante, écoute des notifications, SMS,
                            réglages, fichiers, Keystore, tuile, assistant, partage
 ```
 
@@ -145,7 +145,7 @@ L-Katta/
   (`repondre_notification`, `sms`, `message_prepare`, `reglage`, `fichiers_chercher`,
   `alarme`, `contacts`, `agenda`, `etat_appareil`, `ecran_appuyer`…). Les outils communs
   (web, rappels, mémoire, liaison, administration des ordinateurs) vivent dans le cœur.
-- **Coquille Kotlin** mince : chaque capacité d'Android est une petite classe appelée par JNI,
+- **Coquille Java** mince : chaque capacité d'Android est une petite classe appelée par JNI,
   avec une seule responsabilité, testable sur l'émulateur.
 
 ## Étapes
@@ -166,6 +166,11 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
 - **6b. Coquille Android et bulle flottante** : APK qui montre le maki au bord et la bulle du
   bureau, discussion avec le moteur gratuit, réglages, historique. Émulateur `lkatta_tab`, puis
   tablette. *(deux sessions)*
+  Fait (6b-1) : `apps/lkatta-android` (discussion qui implémente `Vue`, écran, hôte, JNI) et la
+  coquille dans android/, en **Java** plutôt qu'en Kotlin (ni Kotlin ni Gradle sur la machine,
+  rien à télécharger) ; APK par `tool/android-apk.sh` (sdk build-tools : aapt2, d8, zipalign,
+  apksigner). La bulle est en plein écran avec le maki dessous ; le maki flottant et les
+  réglages sont pour 6b-2.
 - **6c. Liaison** : appairage (QR ou code), identité au Keystore, parler aux ordinateurs, les
   administrer, terminal, fichiers, `abonner` pour leurs notifications (ancien 5b à 5f).
 - **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.
