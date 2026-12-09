@@ -119,13 +119,16 @@ mod tests {
     fn litteraux() -> Vec<(String, String)> {
         let re = regex_lite::Regex::new(r#"(?:^|[^A-Za-z0-9_])t!\(\s*"((?:[^"\\]|\\.)*)""#).unwrap();
         let mut out = vec![];
-        let mut pile = vec![std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/src"))];
+        // Tout l'espace de travail : le bureau (src/) et les crates partagés.
+        let racine = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+        let tables = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lang").canonicalize().unwrap();
+        let mut pile = vec![racine.join("src"), racine.join("crates")];
         while let Some(d) = pile.pop() {
             for e in std::fs::read_dir(&d).unwrap().flatten() {
                 let p = e.path();
-                if p.is_dir() {
+                if p.is_dir() && p.file_name().is_some_and(|n| n != "target") {
                     pile.push(p);
-                } else if p.extension().is_some_and(|x| x == "rs") && !p.starts_with(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lang")) {
+                } else if p.is_file() && p.extension().is_some_and(|x| x == "rs") && !p.starts_with(&tables) {
                     let src = std::fs::read_to_string(&p).unwrap();
                     for c in re.captures_iter(&src) {
                         let s = c[1].replace("\\n", "\n").replace("\\\"", "\"").replace("\\\\", "\\");

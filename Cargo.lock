@@ -1341,6 +1341,7 @@ dependencies = [
  "futures-lite",
  "getrandom 0.3.4",
  "libc",
+ "lkatta-coeur",
  "lkatta-liaison",
  "notify-rust",
  "regex-lite",
@@ -1360,6 +1361,20 @@ dependencies = [
  "xkbcommon",
  "zbus 6.2.1",
  "zeroize",
+]
+
+[[package]]
+name = "lkatta-coeur"
+version = "0.1.0"
+dependencies = [
+ "chrono",
+ "fastrand",
+ "libc",
+ "regex-lite",
+ "roxmltree",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]

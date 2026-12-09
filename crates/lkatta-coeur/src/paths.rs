@@ -1,8 +1,11 @@
-//! Emplacements des fichiers de L Katta (XDG).
+//! Emplacements des fichiers de L Katta : ceux de l'hôte s'il y en a un (Android), sinon XDG.
 
 use std::path::PathBuf;
 
 fn home() -> PathBuf {
+    if let Some(h) = crate::hote::actuel() {
+        return h.dossier_personnel();
+    }
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
 }
 
@@ -18,16 +21,25 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
 
 /// `~/.config/lkatta`
 pub fn config_dir() -> PathBuf {
+    if let Some(h) = crate::hote::actuel() {
+        return h.dossier_config();
+    }
     xdg("XDG_CONFIG_HOME", ".config").join("lkatta")
 }
 
 /// `~/.local/share/lkatta`
 pub fn data_dir() -> PathBuf {
+    if let Some(h) = crate::hote::actuel() {
+        return h.dossier_donnees();
+    }
     xdg("XDG_DATA_HOME", ".local/share").join("lkatta")
 }
 
 /// Dossier d'exécution (socket, verrous). Repli sur le dossier de données.
 pub fn runtime_dir() -> PathBuf {
+    if let Some(h) = crate::hote::actuel() {
+        return h.dossier_execution();
+    }
     // Flatpak : seul $XDG_RUNTIME_DIR/app/<id> est commun aux instances (maki et `flatpak run … dire`).
     let flatpak = std::env::var("FLATPAK_ID").ok().filter(|_| std::path::Path::new("/.flatpak-info").exists());
     std::env::var_os("XDG_RUNTIME_DIR")

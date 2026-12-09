@@ -155,6 +155,8 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
 - **6a. Cœur et bulle partagés** : sortir `lkatta-coeur` et `lkatta-bulle` du bureau, trait
   `Hote`. Bureau inchangé pour l'utilisateur, tests verts. *(la plus grosse étape : plusieurs sessions,
   module par module, le bureau restant publiable à chaque pas)*
+  Fait (6a-1) : `lkatta-coeur` et `Hote` ; langues, Markdown, chemins, dates, rappels, à-faire,
+  échéances, web, agenda, conseils. `tool/android-coeur.sh` vérifie qu'il se construit pour Android.
 - **6b. Coquille Android et bulle flottante** : APK qui montre le maki au bord et la bulle du
   bureau, discussion avec le moteur gratuit, réglages, historique. Émulateur `lkatta_tab`, puis
   tablette. *(deux sessions)*

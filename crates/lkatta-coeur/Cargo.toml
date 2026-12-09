@@ -1,0 +1,23 @@
+[package]
+name = "lkatta-coeur"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+description = "Cœur de L Katta partagé par le maki de bureau et l'app Android : langues, Markdown, emplacements des données, trait Hote."
+repository = "https://github.com/raantss18/L-Katta"
+authors = ["RANIRIAMANJAKA Antsa"]
+publish = false
+
+[dependencies]
+# Ni Wayland, ni X11, ni D-Bus : seulement ce qui tourne aussi sur Android (docs/ANDROID.md).
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+fastrand = "2"
+ureq = { version = "3", features = ["json"] }
+roxmltree = "0.21"
+
+[dev-dependencies]
+regex-lite = "0.1"

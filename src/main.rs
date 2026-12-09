@@ -1,14 +1,16 @@
 //! L Katta (Lemur Kata) — un petit maki assistant de bureau pour Linux/KDE.
 
 #[macro_use]
+extern crate lkatta_coeur;
 mod lang;
+// Modules du cœur partagé avec Android (crates/lkatta-coeur), sous leurs anciens noms.
+use lkatta_coeur::{afaire, agenda, conseils, echeances, fr, markdown, paths, reminders, semantique, web};
 mod liaison;
 mod envoi;
 
 mod apropos;
 mod autonomie;
 mod briefing;
-mod echeances;
 mod majsys;
 mod vivaldi;
 mod menage;
@@ -24,7 +26,6 @@ mod acces;
 mod clipboard;
 mod console;
 mod config;
-mod conseils;
 mod daemon;
 mod environnement;
 mod fichiers;
@@ -33,32 +34,25 @@ mod fils;
 mod index;
 mod inventaire;
 mod flux;
-mod fr;
 mod install;
 mod ipc;
 mod kde;
 mod mail;
 mod maj;
-mod markdown;
 mod mascot;
 mod admin;
 mod distance;
-mod afaire;
-mod agenda;
 mod apps;
 mod atspi;
 mod memoire;
 mod moteur;
 mod saisie;
 mod sante;
-mod paths;
 mod profile;
 mod regles;
 mod recherche;
 mod rag;
-mod semantique;
 mod souvenirs;
-mod reminders;
 mod local;
 mod ecran;
 mod controle;
@@ -69,7 +63,6 @@ mod terminal;
 mod tools;
 mod toplevels;
 mod gnome;
-mod web;
 
 /// Aide (texte source français ; traduite par `t!` à l'affichage).
 fn aide() -> &'static str {

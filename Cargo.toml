@@ -51,6 +51,8 @@ accesskit = "0.25"
 accesskit_unix = "0.24.1"
 # Liaison entre appareils : le protocole (Noise, ML-KEM, SPAKE2) vit dans crates/lkatta-liaison.
 lkatta-liaison = { path = "crates/lkatta-liaison" }
+# Cœur partagé avec l'app Android : langues, Markdown, emplacements, trait Hote (docs/ANDROID.md, 6a).
+lkatta-coeur = { path = "crates/lkatta-coeur" }
 blake2 = "0.10"
 getrandom = "0.3"
 zeroize = "1"

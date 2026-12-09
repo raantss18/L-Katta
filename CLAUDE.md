@@ -11,10 +11,10 @@
 - Discrétion avant tout (docs/ANALYSE.md §3) : il reste sur les bords, mouvements sobres,
   il s'arrête et s'assoit dès qu'une bulle s'affiche (`Maki::hush`). Cible : machine 8 Go.
 - Espèces : src/mascot/especes.rs (palette, morphologie, démarche, numéro) ; le dessin lit
-  l'espèce via `draw::set_species`. Bulles typées : src/conseils.rs (`Kind`, `Message`).
+  l'espèce via `draw::set_species`. Bulles typées : crates/lkatta-coeur/src/conseils.rs (`Kind`, `Message`).
 - Règles strictes : src/regles.rs (machine /etc/lkatta + utilisateur), vérifiées dans
   `tools::execute`. Konsole : src/terminal.rs. Mails : src/mail.rs (curl, trousseau).
-  Agenda/contacts : src/agenda.rs. Mise à jour : src/maj.rs (releases GitHub, SHA-256).
+  Agenda/contacts : crates/lkatta-coeur/src/agenda.rs. Mise à jour : src/maj.rs (releases GitHub, SHA-256).
 - Moteur d'IA intégré : src/moteur.rs (porté de Tontolo, catalogue assets/seed.json) ;
   moteur « integre » en premier, Tontolo optionnel. AppImage : scripts/appimage.sh.
 - Tester l'AppImage avec APPIMAGELAUNCHER_DISABLE=1 et un HOME de test : sinon
@@ -36,7 +36,7 @@
   la danse ralentit aux cadences lentes) ; la cadence ne descend jamais sous 4 × le coût moyen
   d'une image (`cout_image`), pour tenir sur une machine 8 Go / 2 Go de carte graphique.
 - Index des fichiers : src/index.rs (SQLite FTS5 via rusqlite « bundled », fil nice 19 + E/S idle,
-  base ~/.local/share/lkatta/index.db). Inventaire : src/inventaire.rs. À faire : src/afaire.rs.
+  base ~/.local/share/lkatta/index.db). Inventaire : src/inventaire.rs. À faire : crates/lkatta-coeur/src/afaire.rs.
   Agenda et carnet locaux (ce que L Katta crée) : agenda.ics / contacts.vcf dans le dossier de
   données, lus avec les sources configurées. Tout doit marcher sur n'importe quelle distribution :
   chaque outil externe (lspci, pdftotext, xdg-user-dir, kscreen-doctor…) est facultatif.
@@ -46,7 +46,7 @@
 - Mises à jour du SYSTÈME : src/majsys.rs (gestionnaire, compte, lancement dans un terminal visible
   par `script`, suivi par fichiers dans ~/.local/share/lkatta/majsys/, bilan). Presse-papiers :
   `clipboard::secret` filtre mots de passe et jetons (jamais gardés ni envoyés à un modèle).
-- Échéances : src/echeances.rs (notifications via `notifs::ecouter(callback)`, mails Vivaldi dans
+- Échéances : crates/lkatta-coeur/src/echeances.rs (notifications via `notifs::ecouter(callback)`, mails Vivaldi dans
   `watch_once`). Vivaldi Mail : src/vivaldi.rs (.eml lus en place ; `~/.config/vivaldi` reste
   interdit aux outils du modèle). Essais sur les vraies données : tests `#[ignore]` temporaires,
   en lecture seule, retirés avant le commit.
@@ -107,7 +107,7 @@
 - GNOME : extension pont dans assets/gnome/<uuid>/ (embarquée par include_str!, src/gnome.rs),
   ES modules GNOME 45+. Elle envoie la fenêtre active à org.lkatta.Maki (comme le script KWin)
   et offre /org/lkatta/Gnome chez org.gnome.Shell. Toute chaîne nouvelle passe par t!() ET
-  src/lang/en_*.rs (test every_text_has_an_english_translation). Sous GNOME, « Ne pas
+  crates/lkatta-coeur/src/lang/en_*.rs (test every_text_has_an_english_translation). Sous GNOME, « Ne pas
   déranger », raccourci global (raccourci personnalisé → `lkatta raccourci`) et échelle
   (champs sw/sh de l'extension, `facteur_scene`) passent par src/gnome.rs et on_fenetre.
 - RAG : src/rag.rs (passages, vecteurs Ollama facultatifs, contexte joint, sources `source:`) sur
@@ -183,3 +183,10 @@
   (demandeur), `tableau`, `ronde` + `constats` (pur, testé), `reveiller`. Essai réel entre deux
   profils : `lkatta liaison ecouter` d'un côté, `lkatta liaison admin|tableau|agir` de l'autre ;
   jamais d'action d'alimentation dans un essai.
+- Cœur partagé avec Android : crate `lkatta-coeur` (crates/lkatta-coeur) : `t!` et tables anglaises
+  (`lang`), markdown, paths, fr, reminders, afaire, echeances, web, agenda, conseils, semantique,
+  trait `hote::Hote` (`installer` une fois ; sans hôte, chemins XDG). Le bureau les réexporte sous
+  les mêmes noms (`use lkatta_coeur::{…}` dans main.rs, `#[macro_use] extern crate lkatta_coeur`) ;
+  src/lang.rs garde seulement `regler` muet pendant les essais. Le test des traductions parcourt
+  tout l'espace de travail. Rien dans ce crate ne doit dépendre de Wayland, X11, D-Bus ni du
+  bureau : `tool/android-coeur.sh` doit rester vert. Prochains : docs/TODO.md, étape 6a-2.

@@ -113,6 +113,14 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
     liés ; mails par les notifications et par un ordinateur lié ; pouvoir par paliers
     - [ ] 6a. Crates `lkatta-coeur` (cerveau, moteur, tri…) et `lkatta-bulle` (chat, dessin),
       trait `Hote` ; bureau inchangé
+      - [x] 6a-1 (2026-12-09) : crate `lkatta-coeur` avec le trait `Hote` (chemins de l'hôte, sinon
+        XDG) ; y vivent langues (`t!` et tables), Markdown, chemins, dates, rappels, à-faire,
+        échéances, web, agenda, conseils, sémantique. Se construit pour Android
+        (`tool/android-coeur.sh`).
+      - [ ] 6a-2 : configuration (`config.rs` sans le mascotte ni le mail), mémoire, souvenirs
+      - [ ] 6a-3 : cerveau, moteur, flux, contrôle des demandes, tri des notifications
+        (`Hote` : outils, accord, presse-papiers, trousseau)
+      - [ ] 6a-4 : crate `lkatta-bulle` (état de la discussion, dessin de la bulle et du maki)
     - [ ] 6b. Coquille Android, maki au bord de l'écran, bulle du bureau, moteur gratuit (AVD `lkatta_tab`)
     - [ ] 6c. Liaison : appairage, Keystore, ordinateurs (parler, administrer, terminal, fichiers), `abonner`
     - [ ] 6d. Notifications d'Android : écoute, tri, résumés
