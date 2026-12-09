@@ -2,7 +2,7 @@
 
 Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
-## À venir
+## 0.4.0 — 2026-12-09
 
 - **Commandes accordées une fois pour toutes** : ce qui ne supprime ni ne remplace rien
   (`pdftotext` vers l'écran, `unzip` sans écraser ou dans un dossier neuf, `tar` qui n'écrase
