@@ -1,0 +1,19 @@
+[package]
+name = "lkatta-bulle"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "Apache-2.0"
+description = "Le maki de L Katta (comportement, dessin) et sa saisie de texte, partagés par le bureau et l'app Android : image en sortie, événements en entrée."
+repository = "https://github.com/raantss18/L-Katta"
+authors = ["RANIRIAMANJAKA Antsa"]
+publish = false
+
+[dependencies]
+# Ni Wayland, ni X11 : un dessin dans une image tiny-skia, que chaque plateforme affiche.
+lkatta-coeur = { path = "../lkatta-coeur" }
+tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
+fastrand = "2"
+
+[dev-dependencies]
+lkatta-coeur = { path = "../lkatta-coeur", features = ["essais"] }

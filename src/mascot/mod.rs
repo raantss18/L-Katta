@@ -5,9 +5,9 @@
 //! marges. Seuls le maki et ses bulles reçoivent les clics ; la bulle de discussion
 //! prend le clavier le temps de taper.
 
-pub mod behavior;
 pub mod draw;
-pub mod dessin;
+// Le maki partagé avec Android (crates/lkatta-bulle).
+pub use lkatta_bulle::{behavior, dessin};
 pub use lkatta_coeur::especes;
 pub mod x11;
 

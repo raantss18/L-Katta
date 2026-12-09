@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Vérifie que les crates partagés avec l'app Android (lkatta-coeur, lkatta-liaison) se
+# Vérifie que les crates partagés avec l'app Android (lkatta-coeur, lkatta-bulle, lkatta-liaison) se
 # construisent pour Android (arm64 par défaut). Il faut la chaîne Rust de rustup (cible
 # installée par `rustup target add aarch64-linux-android`) et le NDK d'Android Studio.
 # Usage : tool/android-coeur.sh [cible] (aarch64-linux-android, x86_64-linux-android…)
@@ -15,4 +15,4 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-target/android}"
 export "CC_$var=$clang" "AR_$var=$bin/llvm-ar"
 export "CARGO_TARGET_${var^^}_LINKER=$clang"
 cd "$(dirname "$0")/.."
-cargo build -p lkatta-coeur -p lkatta-liaison --target "$cible"
+cargo build -p lkatta-coeur -p lkatta-bulle -p lkatta-liaison --target "$cible"

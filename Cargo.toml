@@ -53,6 +53,8 @@ accesskit_unix = "0.24.1"
 lkatta-liaison = { path = "crates/lkatta-liaison" }
 # Cœur partagé avec l'app Android : langues, Markdown, emplacements, trait Hote (docs/ANDROID.md, 6a).
 lkatta-coeur = { path = "crates/lkatta-coeur" }
+# Le maki (comportement, dessin) et la saisie, partagés avec Android (6a-4).
+lkatta-bulle = { path = "crates/lkatta-bulle" }
 blake2 = "0.10"
 getrandom = "0.3"
 zeroize = "1"

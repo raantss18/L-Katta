@@ -697,7 +697,7 @@ pub fn maki(pm: &mut Pixmap, base: Transform, p: &Pose, pal: &Pal, att: Attitude
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::mascot::especes::Espece;
+    use crate::especes::Espece;
 
     /// Coût du dessin (pas un vrai test) : `cargo test --release cout_dessin -- --ignored --nocapture`.
     #[test]

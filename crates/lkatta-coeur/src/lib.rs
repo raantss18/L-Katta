@@ -18,6 +18,7 @@ pub mod conseils;
 pub mod demandes;
 pub mod echeances;
 pub mod especes;
+pub mod fils;
 pub mod flux;
 pub mod fr;
 pub mod hote;

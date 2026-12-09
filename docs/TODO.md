@@ -124,7 +124,19 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         recherche approfondie, tri et stockage des notifications, clés ; `Hote` donne les outils,
         les consignes, les commandes et le trousseau de la plateforme ; essai réel : le cerveau du
         cœur lit un fichier par l'outil Linux du bureau (Ollama local)
-      - [ ] 6a-4 : crate `lkatta-bulle` (état de la discussion, dessin de la bulle et du maki)
+      - [x] 6a-4a (2026-12-09) : crate `lkatta-bulle` avec le maki (comportement, dessin) et la
+        saisie de texte ; fils de discussion et `Entry` dans le cœur ; construit pour Android
+      - [ ] 6a-4b : la bulle de discussion. Ce qui bloque, à faire dans l'ordre :
+        1. Trait `Plateforme` (dans lkatta-bulle) pour ce que les panneaux lisent du bureau :
+           modèles locaux (`local::etat`, `rag::*`), mise à jour (`maj`), appareils liés
+           (`liaison::voisins`, `qr_modules`, `empreinte`, `noms_appareils`), gestionnaire de
+           paquets, environnement, À propos
+        2. Terminal : `console::Console` derrière un trait (grille de cellules à dessiner, écrire,
+           taille), alacritty_terminal reste au bureau ; `liaison::Element` en type simple
+        3. Couper `Chat` : état (champs, défilement, sélecteurs, historique) dans lkatta-bulle ;
+           actions (`/commandes`, liaison, admin, mails, console) au bureau par la `Plateforme`
+        4. Déplacer draw.rs, puis vérifier les aperçus (`lkatta apercu-fils`, `apercu-appareils`,
+           `apercu-terminal`) image par image avant et après
     - [ ] 6b. Coquille Android, maki au bord de l'écran, bulle du bureau, moteur gratuit (AVD `lkatta_tab`)
     - [ ] 6c. Liaison : appairage, Keystore, ordinateurs (parler, administrer, terminal, fichiers), `abonner`
     - [ ] 6d. Notifications d'Android : écoute, tri, résumés

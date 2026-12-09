@@ -2,7 +2,7 @@
 
 - Rust 2024, binaire unique `lkatta` (src/main.rs). `cargo test` doit rester vert.
 - Surcouche Wayland dans src/mascot (mod.rs : surfaces layer-shell, une sonde par écran ;
-  behavior.rs : physique et comportement, testable ; draw.rs : dessin tiny-skia).
+  crates/lkatta-bulle/src/behavior.rs : physique et comportement, testable ; draw.rs : dessin de la bulle).
 - Pas de fenêtre : la discussion est une bulle (src/chat.rs). Ne JAMAIS passer la surface en
   `KeyboardInteractivity::Exclusive` : la bulle volerait le clavier de l'utilisateur.
 - Cerveau (crates/lkatta-coeur/src/brain.rs) : API compatible OpenAI, moteur Tontolo d'abord (~/GitHub/TONTOLO).
@@ -22,10 +22,10 @@
 - Ne pas tester en changeant de bureau virtuel ni en injectant des touches : l'utilisateur
   travaille sur cette machine pendant les essais.
 - Versions : chaque chiffre 0..9 (0.0.9 → 0.1.0), toujours par `tool/version.py --bump`. Feuille de route : docs/TODO.md.
-- `lkatta apercu fichier.png` dessine les poses. Dessin du maki : src/mascot/dessin.rs ; pas de
+- `lkatta apercu fichier.png` dessine les poses. Dessin du maki : crates/lkatta-bulle/src/dessin.rs ; pas de
   dégradé tiny-skia (calculés pixel par pixel, ils doublaient le coût) : le volume se fait par
-  ovales unis superposés (`volume`). Coût : `cargo test --release cout_dessin -- --ignored --nocapture`.
-- Côtés et fils (src/fils.rs) : côté Discussion (sans outils d'écriture, `brain::OUTILS_CODE`)
+  ovales unis superposés (`volume`). Coût : `cargo test --release -p lkatta-bulle cout_dessin -- --ignored --nocapture`.
+- Côtés et fils (crates/lkatta-coeur/src/fils.rs, avec `Entry`) : côté Discussion (sans outils d'écriture, `brain::OUTILS_CODE`)
   et côté Code (agent, dossier de projet via `paths::set_travail`). Un fichier par fil dans
   ~/.local/share/lkatta/fils/, index léger ; la bulle ne garde que le fil ouvert.
 - Arrêt : `demandes::nouvelle_demande()` (cœur ; réexporté par controle) numérote chaque demande, le fil de travail fait
@@ -197,4 +197,7 @@
   essais du crate. Langue figée pendant les essais par la fonction `essais` (dev-dependency du
   bureau), jamais dans une construction normale. Le test des traductions parcourt tout l'espace de
   travail. Rien dans ce crate ne doit dépendre de Wayland, X11, D-Bus ni du bureau :
-  `tool/android-coeur.sh` doit rester vert. Suite : docs/TODO.md, 6a-4 (la bulle).
+  `tool/android-coeur.sh` doit rester vert.
+- Maki partagé : crate `lkatta-bulle` (crates/lkatta-bulle) : behavior, dessin, saisie (sans t!,
+  sans Wayland), réexportés par `mascot` (`pub use lkatta_bulle::{behavior, dessin}`) et main.rs.
+  La bulle de discussion (chat.rs, draw.rs) reste au bureau : suite dans docs/TODO.md, 6a-4b.

@@ -1341,6 +1341,7 @@ dependencies = [
  "futures-lite",
  "getrandom 0.3.4",
  "libc",
+ "lkatta-bulle",
  "lkatta-coeur",
  "lkatta-liaison",
  "notify-rust",
@@ -1361,6 +1362,15 @@ dependencies = [
  "xkbcommon",
  "zbus 6.2.1",
  "zeroize",
+]
+
+[[package]]
+name = "lkatta-bulle"
+version = "0.1.0"
+dependencies = [
+ "fastrand",
+ "lkatta-coeur",
+ "tiny-skia",
 ]
 
 [[package]]

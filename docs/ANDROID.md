@@ -159,7 +159,9 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   Fait (6a-1) : `lkatta-coeur` et `Hote` ; langues, Markdown, chemins, dates, rappels, à-faire,
   échéances, web, agenda, conseils ; (6a-2) configuration et espèces du maki ;
   (6a-3) cerveau, moteur, flux, mémoire, souvenirs, recherche, tri et stockage des notifications,
-  clés, numéro des demandes ; outils et consignes de la plateforme par `Hote`. `tool/android-coeur.sh` vérifie qu'il se construit pour Android.
+  clés, numéro des demandes ; outils et consignes de la plateforme par `Hote` ; (6a-4a)
+  `lkatta-bulle` : le maki (comportement, dessin) et la saisie ; fils de discussion dans le cœur.
+  Reste (6a-4b) : la bulle de discussion, derrière un trait `Plateforme` (docs/TODO.md). `tool/android-coeur.sh` vérifie qu'il se construit pour Android.
 - **6b. Coquille Android et bulle flottante** : APK qui montre le maki au bord et la bulle du
   bureau, discussion avec le moteur gratuit, réglages, historique. Émulateur `lkatta_tab`, puis
   tablette. *(deux sessions)*

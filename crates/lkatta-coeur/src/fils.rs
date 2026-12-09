@@ -15,11 +15,19 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use crate::chat::Entry;
 use crate::paths;
 
-/// Côté de la bulle (défini dans le cerveau du cœur partagé).
+/// Côté de la bulle (défini dans le cerveau).
 pub use crate::brain::Cote;
+
+/// Une ligne de la discussion.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum Entry {
+    User(String),
+    Maki(String),
+    Info(String),
+    Error(String),
+}
 
 /// Un fil complet (celui qui est ouvert).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

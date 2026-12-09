@@ -1723,7 +1723,7 @@ mod tests {
     #[test]
     fn yawns_when_waking_up_and_watches_the_pointer() {
         let mut m = Maki::new(800.0, 1.0, 13);
-        m.sp = crate::mascot::especes::Espece::Catta;
+        m.sp = crate::especes::Espece::Catta;
         m.mode = Mode::Sit;
         m.pos = (800.0, 900.0);
         m.set(Mode::Sleep);
@@ -1981,7 +1981,7 @@ mod tests_ecrans {
 #[cfg(test)]
 mod tests_especes {
     use super::*;
-    use crate::mascot::especes::Espece;
+    use crate::especes::Espece;
 
     fn ctx() -> Ctx {
         Ctx {

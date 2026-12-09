@@ -10,13 +10,8 @@ use crate::config::Config;
 use crate::fils::{self, Cote};
 use crate::{clipboard, memoire, tools};
 
-#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
-pub enum Entry {
-    User(String),
-    Maki(String),
-    Info(String),
-    Error(String),
-}
+// Une ligne de la discussion : dans le cœur partagé (fils.rs), avec les fils qui la gardent.
+pub use crate::fils::Entry;
 
 enum Work {
     Ev(Event),
