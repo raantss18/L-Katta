@@ -139,7 +139,8 @@ L-Katta/
 
 - **Trait `Hote`** : ce que le cerveau demande à la machine (lancer un outil, demander un
   accord, lire le presse-papiers, ouvrir une adresse, dossier des données, trousseau). Le bureau
-  l'a déjà en partie (`brain::Host`, `hote.rs`) ; Android le remplit par JNI.
+  est dans `lkatta-coeur` (`hote.rs`) : dossiers, programmes, trousseau, consignes, outils ;
+  le bureau installe `hote::Bureau`, Android remplira le sien par JNI.
 - **Outils par plateforme** : `tools.rs` garde ses outils Linux ; Android déclare les siens
   (`repondre_notification`, `sms`, `message_prepare`, `reglage`, `fichiers_chercher`,
   `alarme`, `contacts`, `agenda`, `etat_appareil`, `ecran_appuyer`…). Les outils communs
@@ -156,7 +157,9 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   `Hote`. Bureau inchangé pour l'utilisateur, tests verts. *(la plus grosse étape : plusieurs sessions,
   module par module, le bureau restant publiable à chaque pas)*
   Fait (6a-1) : `lkatta-coeur` et `Hote` ; langues, Markdown, chemins, dates, rappels, à-faire,
-  échéances, web, agenda, conseils ; (6a-2) configuration et espèces du maki. `tool/android-coeur.sh` vérifie qu'il se construit pour Android.
+  échéances, web, agenda, conseils ; (6a-2) configuration et espèces du maki ;
+  (6a-3) cerveau, moteur, flux, mémoire, souvenirs, recherche, tri et stockage des notifications,
+  clés, numéro des demandes ; outils et consignes de la plateforme par `Hote`. `tool/android-coeur.sh` vérifie qu'il se construit pour Android.
 - **6b. Coquille Android et bulle flottante** : APK qui montre le maki au bord et la bulle du
   bureau, discussion avec le moteur gratuit, réglages, historique. Émulateur `lkatta_tab`, puis
   tablette. *(deux sessions)*

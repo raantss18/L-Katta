@@ -18,14 +18,8 @@ use serde_json::{Value, json};
 use crate::chat::Entry;
 use crate::paths;
 
-/// Côté de la bulle.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Cote {
-    #[default]
-    Discussion,
-    Code,
-}
+/// Côté de la bulle (défini dans le cerveau du cœur partagé).
+pub use crate::brain::Cote;
 
 /// Un fil complet (celui qui est ouvert).
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

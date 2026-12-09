@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use crate::{config::{Config, Moteur}, paths, profile, tools};
+use crate::{config::{Config, Moteur}, paths};
 
 /// Ce que le cerveau signale pendant son travail.
 #[derive(Debug, Clone)]
@@ -26,6 +26,15 @@ pub trait Host {
     /// Demande l'accord de l'utilisateur pour une action qui modifie la machine.
     fn confirm(&mut self, question: &str) -> bool;
     fn event(&mut self, e: Event);
+}
+
+/// Côté de la bulle : Discussion (sans outils d'écriture) ou Code (agent, dossier de projet).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Cote {
+    #[default]
+    Discussion,
+    Code,
 }
 
 /// Façon de travailler sur une demande.
@@ -51,7 +60,7 @@ pub struct Brain {
     /// Passages des documents de l'utilisateur joints à cette question (src/rag.rs).
     pub documents: String,
     /// Côté de la bulle et dossier du projet (côté Code).
-    pub cote: crate::fils::Cote,
+    pub cote: Cote,
     pub dossier: Option<String>,
     /// Question venue d'un appareil lié (son nom) : outils de la session d'ici retirés.
     pub distant: Option<String>,
@@ -115,7 +124,7 @@ impl Brain {
         Self { cfg, agent, preferred: 0, mode: Mode::Discussion, fiche: String::new(), documents: String::new(), cote: Default::default(), dossier: None, distant: None, terminal_partage: false, admin_distant: false }
     }
 
-    pub fn with_cote(mut self, cote: crate::fils::Cote, dossier: Option<String>) -> Self {
+    pub fn with_cote(mut self, cote: Cote, dossier: Option<String>) -> Self {
         self.cote = cote;
         self.dossier = dossier;
         self
@@ -124,8 +133,8 @@ impl Brain {
     /// Consignes propres au côté (dossier du projet compris).
     fn consignes_cote(&self) -> String {
         match self.cote {
-            crate::fils::Cote::Discussion => COTE_DISCUSSION.to_string(),
-            crate::fils::Cote::Code => {
+            Cote::Discussion => COTE_DISCUSSION.to_string(),
+            Cote::Code => {
                 let d = self.dossier.clone().unwrap_or_else(|| "~".into());
                 format!(
                     "\n\n## Côté Code\nTu es du côté Code de la bulle : tu manipules les fichiers et le système de l'utilisateur. \
@@ -140,7 +149,7 @@ impl Brain {
     pub fn with_distant(mut self, de: &str, terminal_partage: bool) -> Self {
         self.distant = Some(de.to_string());
         self.terminal_partage = terminal_partage;
-        self.admin_distant = crate::distance::Niveau::lire(&self.cfg.liaison.administration) == crate::distance::Niveau::Agir;
+        self.admin_distant = crate::config::Niveau::lire(&self.cfg.liaison.administration) == crate::config::Niveau::Agir;
         self
     }
 
@@ -208,17 +217,17 @@ impl Brain {
         if self.mode == Mode::Recherche {
             return crate::recherche::approfondie(self, history, host);
         }
-        let mut schemas = tools::schemas();
+        let mut schemas = crate::hote::hote().outils();
         if let Some(a) = schemas.as_array_mut() {
-            let disc = self.cote == crate::fils::Cote::Discussion;
+            let disc = self.cote == Cote::Discussion;
             a.retain(|t| {
                 let n = t["function"]["name"].as_str().unwrap_or("");
                 !(disc && OUTILS_CODE.contains(&n)) && !self.interdit_a_distance(n)
             });
         }
         // Côté Code : commandes et chemins relatifs partent du dossier du projet (pour ce fil).
-        crate::paths::set_travail(if self.cote == crate::fils::Cote::Code { self.dossier.as_deref().map(crate::paths::expand) } else { None });
-        let mut system = profile::system_prompt(&self.cfg);
+        crate::paths::set_travail(if self.cote == Cote::Code { self.dossier.as_deref().map(crate::paths::expand) } else { None });
+        let mut system = crate::hote::hote().consignes(&self.cfg);
         system.push_str(&self.consignes_cote());
         if let Some(de) = &self.distant {
             system.push_str(&format!(
@@ -244,7 +253,7 @@ impl Brain {
         // Appels déjà faits pendant cette question (nom + arguments → résultat) : jamais refaits.
         let mut faits: std::collections::HashMap<String, String> = std::collections::HashMap::new();
         for step in 0..steps {
-            if crate::controle::arrete() && step > 0 {
+            if crate::demandes::arrete() && step > 0 {
                 let t = t!("Arrêté à ta demande.").to_string();
                 history.push(json!({"role": "assistant", "content": t}));
                 return Ok(t);
@@ -296,22 +305,22 @@ impl Brain {
                     Some(v @ Value::Object(_)) => v.clone(),
                     _ => json!({}),
                 };
-                if crate::controle::arrete() {
-                    return Err(crate::controle::ARRETE.into());
+                if crate::demandes::arrete() {
+                    return Err(crate::demandes::ARRETE.into());
                 }
                 let cle = format!("{name} {args}");
                 let out = match faits.get(&cle) {
                     Some(o) => format!("(déjà fait plus haut, même résultat)\n{o}"),
                     // Le côté Discussion n'a pas ces outils dans sa liste ; un appel quand même
                     // (modèle qui invente, texte injecté) est refusé ici.
-                    None if self.cote == crate::fils::Cote::Discussion && OUTILS_CODE.contains(&name.as_str()) => {
+                    None if self.cote == Cote::Discussion && OUTILS_CODE.contains(&name.as_str()) => {
                         "REFUSÉ : cet outil n'existe que du côté Code (interrupteur Discussion · Code en haut de la bulle).".to_string()
                     }
                     None if self.interdit_a_distance(&name) => {
                         "REFUSÉ : cet outil agit sur l'écran ou le terminal de cet ordinateur ; il n'est pas disponible depuis un appareil lié.".to_string()
                     }
                     None => {
-                        let mut o = tools::execute(&name, &args, &self.cfg, host);
+                        let mut o = crate::hote::hote().executer_outil(&name, &args, &self.cfg, host);
                         if o.chars().count() > SORTIE_MAX {
                             o = format!("{}\n…(sortie tronquée)", o.chars().take(SORTIE_MAX).collect::<String>());
                         }
@@ -330,8 +339,8 @@ impl Brain {
     pub(crate) fn complete(&mut self, messages: &[Value], schemas: &Value, host: &mut dyn Host) -> Result<Value, String> {
         let mut errors = vec![];
         for (idx, m) in self.engines().into_iter().map(|(i, m)| (i, m.clone())).collect::<Vec<_>>() {
-            if crate::controle::arrete() {
-                return Err(crate::controle::ARRETE.into());
+            if crate::demandes::arrete() {
+                return Err(crate::demandes::ARRETE.into());
             }
             match self.try_engine(&m, messages, schemas, &mut |d: &str| host.event(Event::Delta(d.to_string()))) {
                 Ok((msg, model)) => {
@@ -339,7 +348,7 @@ impl Brain {
                     host.event(Event::Engine(format!("{} · {}", m.nom, model)));
                     return Ok(msg);
                 }
-                Err(e) if crate::controle::est_arret(&e) => return Err(e),
+                Err(e) if crate::demandes::est_arret(&e) => return Err(e),
                 Err(e) => errors.push(format!("{} : {}", m.nom, e)),
             }
         }

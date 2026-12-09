@@ -5,9 +5,9 @@
   behavior.rs : physique et comportement, testable ; draw.rs : dessin tiny-skia).
 - Pas de fenêtre : la discussion est une bulle (src/chat.rs). Ne JAMAIS passer la surface en
   `KeyboardInteractivity::Exclusive` : la bulle volerait le clavier de l'utilisateur.
-- Cerveau (src/brain.rs) : API compatible OpenAI, moteur Tontolo d'abord (~/GitHub/TONTOLO).
+- Cerveau (crates/lkatta-coeur/src/brain.rs) : API compatible OpenAI, moteur Tontolo d'abord (~/GitHub/TONTOLO).
 - Outils dans src/tools.rs : lecture seule directe, sinon `Host::confirm`. Jamais de sudo.
-  Outils portés de mi-saina : src/sante.rs, src/apps.rs, src/memoire.rs. KDE : src/kde.rs.
+  Outils portés de mi-saina : src/sante.rs, src/apps.rs, crates/lkatta-coeur/src/memoire.rs. KDE : src/kde.rs.
 - Discrétion avant tout (docs/ANALYSE.md §3) : il reste sur les bords, mouvements sobres,
   il s'arrête et s'assoit dès qu'une bulle s'affiche (`Maki::hush`). Cible : machine 8 Go.
 - Espèces : crates/lkatta-coeur/src/especes.rs (palette, morphologie, démarche, numéro) ; le dessin lit
@@ -15,7 +15,7 @@
 - Règles strictes : src/regles.rs (machine /etc/lkatta + utilisateur), vérifiées dans
   `tools::execute`. Konsole : src/terminal.rs. Mails : src/mail.rs (curl, trousseau).
   Agenda/contacts : crates/lkatta-coeur/src/agenda.rs. Mise à jour : src/maj.rs (releases GitHub, SHA-256).
-- Moteur d'IA intégré : src/moteur.rs (porté de Tontolo, catalogue assets/seed.json) ;
+- Moteur d'IA intégré : crates/lkatta-coeur/src/moteur.rs (porté de Tontolo, catalogue assets/seed.json) ;
   moteur « integre » en premier, Tontolo optionnel. AppImage : scripts/appimage.sh.
 - Tester l'AppImage avec APPIMAGELAUNCHER_DISABLE=1 et un HOME de test : sinon
   AppImageLauncher ouvre une fenêtre sur l'écran de l'utilisateur.
@@ -28,7 +28,7 @@
 - Côtés et fils (src/fils.rs) : côté Discussion (sans outils d'écriture, `brain::OUTILS_CODE`)
   et côté Code (agent, dossier de projet via `paths::set_travail`). Un fichier par fil dans
   ~/.local/share/lkatta/fils/, index léger ; la bulle ne garde que le fil ouvert.
-- Arrêt : `controle::nouvelle_demande()` numérote chaque demande, le fil de travail fait
+- Arrêt : `demandes::nouvelle_demande()` (cœur ; réexporté par controle) numérote chaque demande, le fil de travail fait
   `controle::adopter(n)` ; `arreter()` n'arrête que la demande en cours (flux, moteur, outils).
 - Mémoire : deux tampons Wayland réutilisés par surface (jamais `create_buffer` à chaque image) ;
   garde-fou src/garde.rs (relance au-delà de 500 Mo). `lkatta apercu-fils x.png` (HOME d'essai).
@@ -153,7 +153,7 @@
   `console::distant` dans `vivante` et `echo_coupe`. Essai réel : vraie commande sous `script` dans
   la racine du profil A (comme `console::lancer`), `lkatta liaison terminal <nom>` depuis B.
 - Notifications gérées par le maki (`[notifs] gerer`, coupé par défaut) : src/notifs.rs écoute le bus
-  (zbus, moniteur), src/tri.rs classe (urgent tout de suite, le reste en un point régulier ; pannes
+  (zbus, moniteur ; stockage et `Notif` dans crates/lkatta-coeur/src/notifs.rs), crates/lkatta-coeur/src/tri.rs classe (urgent tout de suite, le reste en un point régulier ; pannes
   et solutions dans `pannes()`), src/silence.rs coupe et rend les popups du bureau (un moteur par
   service de notification, `choisir`). Tant que `silence::actif()`, `bureau::ne_pas_deranger` ne
   doit pas prendre notre coupure pour celle de la personne. Essais réels (popups coupés deux
@@ -185,11 +185,16 @@
   jamais d'action d'alimentation dans un essai.
 - Cœur partagé avec Android : crate `lkatta-coeur` (crates/lkatta-coeur) : `t!` et tables anglaises
   (`lang`), markdown, paths, fr, reminders, afaire, echeances, web, agenda, conseils, semantique,
-  config (avec `Compte` mail, réexporté par mail.rs), especes (réexporté par mascot), trait
-  `hote::Hote` (méthodes facultatives ; `installer` une fois ; sans réponse : XDG, PATH). Le bureau
-  installe `hote::Bureau` au début de `main` (Flatpak : /etc et programmes de la machine) et
-  réexporte les modules sous les mêmes noms (`use lkatta_coeur::{…}` dans main.rs,
-  `#[macro_use] extern crate lkatta_coeur`). Langue figée pendant les essais par la fonction
-  `essais` (dev-dependency du bureau) : jamais dans une construction normale. Le test des
-  traductions parcourt tout l'espace de travail. Rien dans ce crate ne doit dépendre de Wayland,
-  X11, D-Bus ni du bureau : `tool/android-coeur.sh` doit rester vert. Suite : docs/TODO.md, 6a-3.
+  config (avec `Compte` mail et `Niveau` de la liaison), especes, cles (trousseau par l'hôte,
+  `PREFIXES_JETON`), demandes (numéro et arrêt), notifs (stockage ; l'écoute du bus reste dans
+  src/notifs.rs), brain (avec `Host`, `Cote`), moteur, flux, memoire, souvenirs, recherche, tri.
+  Trait `hote::Hote` : méthodes facultatives (sans réponse : XDG, PATH, secret-tool, aucun outil) ;
+  `hote::hote()` rend l'installé ou le défaut ; `hote::commande` dans le cœur. Le bureau installe
+  `hote::Bureau` au début de `main` : Flatpak, `profile::system_prompt` (consignes),
+  `tools::schemas`/`tools::execute` (outils Linux). Il réexporte les modules sous les mêmes noms
+  (`use lkatta_coeur::{…}` dans main.rs, `#[macro_use] extern crate lkatta_coeur`). Un essai qui
+  installe un hôte vit dans crates/lkatta-coeur/tests/ (un processus à lui) : jamais dans les
+  essais du crate. Langue figée pendant les essais par la fonction `essais` (dev-dependency du
+  bureau), jamais dans une construction normale. Le test des traductions parcourt tout l'espace de
+  travail. Rien dans ce crate ne doit dépendre de Wayland, X11, D-Bus ni du bureau :
+  `tool/android-coeur.sh` doit rester vert. Suite : docs/TODO.md, 6a-4 (la bulle).

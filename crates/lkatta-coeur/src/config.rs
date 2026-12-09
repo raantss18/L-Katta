@@ -773,3 +773,21 @@ impl Compte {
         if self.identifiant.is_empty() { &self.adresse } else { &self.identifiant }
     }
 }
+
+/// Ce qu'un appareil lié peut faire ici (`[liaison] administration`).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum Niveau {
+    Non,
+    Voir,
+    Agir,
+}
+
+impl Niveau {
+    pub fn lire(s: &str) -> Niveau {
+        match s.trim().to_lowercase().as_str() {
+            "non" | "no" | "off" | "false" => Niveau::Non,
+            "voir" | "view" => Niveau::Voir,
+            _ => Niveau::Agir,
+        }
+    }
+}

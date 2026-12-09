@@ -5,7 +5,7 @@
 use serde_json::{Value, json};
 
 use crate::brain::{self, Brain, Event, Host};
-use crate::{profile, web};
+use crate::web;
 
 const MAX_SOURCES: usize = 8;
 const PAR_SOURCE: usize = 3000;
@@ -68,7 +68,7 @@ pub fn approfondie(b: &mut Brain, history: &mut Vec<Value>, host: &mut dyn Host)
         return Err(t!("Recherche impossible : aucune page lisible trouvée (réseau ?).").into());
     }
     // Synthèse, écrite au fil de l'eau dans la bulle.
-    let mut system = profile::system_prompt(&b.cfg);
+    let mut system = crate::hote::hote().consignes(&b.cfg);
     system.push_str(
         "\n\n## Recherche approfondie\nRéponds à la dernière question en t'appuyant sur les sources numérotées fournies, \
          et cite-les ainsi : [1], [2]. Commence par la réponse courte, puis les détails utiles. Signale les désaccords \

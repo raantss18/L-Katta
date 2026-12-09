@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 
 use crate::paths;
 
-const SEED: &str = include_str!("../assets/seed.json");
+const SEED: &str = include_str!("../../../assets/seed.json");
 const REFRESH_SECS: u64 = 12 * 3600;
 
 fn now() -> f64 {
@@ -552,8 +552,8 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
     let debut = std::time::Instant::now();
     let mut hors_ligne = false;
     for m in chain.iter() {
-        if crate::controle::arrete() {
-            return Err(crate::controle::ARRETE.into());
+        if crate::demandes::arrete() {
+            return Err(crate::demandes::ARRETE.into());
         }
         // Trop de temps perdu en échecs : on s'arrête là plutôt que de faire attendre.
         if debut.elapsed() > Duration::from_secs(200) {
@@ -608,7 +608,7 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
                             record(&key, false, status, "réponse vide");
                             errors.push(format!("{} : {}", m.name, t!("réponse vide")));
                         }
-                        Some(Err(e)) if crate::controle::est_arret(&e) => return Err(e),
+                        Some(Err(e)) if crate::demandes::est_arret(&e) => return Err(e),
                         _ => {
                             let err = match lu {
                                 Some(Err(e)) => e,

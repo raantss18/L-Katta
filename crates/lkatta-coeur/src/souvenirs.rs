@@ -100,7 +100,7 @@ pub fn masquer(t: &str) -> String {
 fn jeton(m: &str) -> bool {
     let n = m.chars().count();
     let bas = m.to_lowercase();
-    if crate::clipboard::PREFIXES_JETON
+    if crate::cles::PREFIXES_JETON
         .iter()
         .any(|p| bas.starts_with(p))
         && n >= 16

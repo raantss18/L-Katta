@@ -4,8 +4,6 @@
 //! clé n'est envoyée qu'à l'hôte prévu).
 
 use std::collections::HashMap;
-use std::io::Write;
-use std::process::Stdio;
 use std::sync::{Mutex, OnceLock};
 
 /// Un fournisseur gratuit qui demande une clé.
@@ -52,31 +50,19 @@ fn cache() -> &'static Mutex<HashMap<String, Option<String>>> {
     C.get_or_init(Default::default)
 }
 
-pub(crate) fn lookup(attrs: &[&str]) -> Option<String> {
-    let o = crate::hote::commande("secret-tool").arg("lookup").args(attrs).stderr(Stdio::null()).output().ok()?;
-    let v = String::from_utf8_lossy(&o.stdout).trim_end_matches('\n').to_string();
-    (!v.is_empty()).then_some(v)
+pub fn lookup(attrs: &[&str]) -> Option<String> {
+    crate::hote::hote().secret(attrs)
 }
 
-/// Range un secret dans le trousseau (lu sur l'entrée standard, jamais en argument).
+/// Range un secret dans le trousseau de la plateforme (jamais en argument de commande).
 pub fn store(label: &str, attrs: &[&str], secret: &str) -> Result<(), String> {
-    let mut child = crate::hote::commande("secret-tool")
-        .arg("store")
-        .arg(format!("--label={label}"))
-        .args(attrs)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|_| t!("secret-tool absent (paquet libsecret)").to_string())?;
-    child.stdin.take().ok_or("stdin")?.write_all(secret.as_bytes()).map_err(|e| e.to_string())?;
-    let out = child.wait_with_output().map_err(|e| e.to_string())?;
+    let r = crate::hote::hote().ranger_secret(label, attrs, secret);
     cache().lock().map(|mut c| c.clear()).ok();
-    if out.status.success() { Ok(()) } else { Err(t!("trousseau : {}", String::from_utf8_lossy(&out.stderr).trim())) }
+    r
 }
 
 pub fn clear(attrs: &[&str]) {
-    let _ = crate::hote::commande("secret-tool").arg("clear").args(attrs).status();
+    crate::hote::hote().effacer_secret(attrs);
     cache().lock().map(|mut c| c.clear()).ok();
 }
 
@@ -162,3 +148,9 @@ mod tests {
         assert!(FOURNISSEURS.iter().any(|f| f.payant) && fournisseur("openrouter").is_some_and(|f| !f.payant));
     }
 }
+
+/// Préfixes de clés et de jetons connus (fournisseurs d'IA, GitHub, Google, Slack, AWS…).
+pub const PREFIXES_JETON: &[&str] = &[
+    "sk-", "sk_live_", "sk_test_", "rk_live_", "pk_live_", "ghp_", "gho_", "ghs_", "ghu_", "github_pat_", "glpat-", "xoxb-", "xoxp-", "xapp-", "akia", "asia", "aiza",
+    "ya29.", "aq.", "hf_", "npm_", "pypi-", "dop_v1_", "shpat_", "sq0atp-", "eyj",
+];

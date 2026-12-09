@@ -19,6 +19,7 @@ fastrand = "2"
 ureq = { version = "3", features = ["json"] }
 roxmltree = "0.21"
 toml = "0.9"
+regex-lite = "0.1"
 
 [features]
 # Pour les essais du bureau (ses dev-dependencies) : ils tournent en parallèle et attendent le
@@ -26,4 +27,3 @@ toml = "0.9"
 essais = []
 
 [dev-dependencies]
-regex-lite = "0.1"

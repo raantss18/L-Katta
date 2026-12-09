@@ -120,9 +120,10 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
       - [x] 6a-2 (2026-12-09) : configuration, espèces du maki et compte mail dans le cœur ;
         `Hote` aux méthodes facultatives (fichiers système, programmes de la machine) ; le bureau
         installe `hote::Bureau` (Flatpak) ; fonction `essais` pour la langue figée des tests
-      - [ ] 6a-3 : cerveau, moteur, flux, contrôle des demandes, mémoire, souvenirs, tri des
-        notifications
-        (`Hote` : outils, accord, presse-papiers, trousseau)
+      - [x] 6a-3 (2026-12-09) : cerveau, moteur, flux, numéro des demandes, mémoire, souvenirs,
+        recherche approfondie, tri et stockage des notifications, clés ; `Hote` donne les outils,
+        les consignes, les commandes et le trousseau de la plateforme ; essai réel : le cerveau du
+        cœur lit un fichier par l'outil Linux du bureau (Ollama local)
       - [ ] 6a-4 : crate `lkatta-bulle` (état de la discussion, dessin de la bulle et du maki)
     - [ ] 6b. Coquille Android, maki au bord de l'écran, bulle du bureau, moteur gratuit (AVD `lkatta_tab`)
     - [ ] 6c. Liaison : appairage, Keystore, ordinateurs (parler, administrer, terminal, fichiers), `abonner`

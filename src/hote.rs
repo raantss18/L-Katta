@@ -55,8 +55,9 @@ pub fn etc(chemin: &str) -> String {
     }
 }
 
-/// Hôte du bureau pour le cœur partagé : seulement ce qui change dans le Flatpak ; le reste
-/// (dossiers XDG, PATH) est déjà ce que le cœur fait seul.
+/// Hôte du bureau pour le cœur partagé : le Flatpak (/etc et programmes de la machine), les
+/// consignes du système (profile.rs) et les outils Linux (tools.rs). Le reste (dossiers XDG,
+/// trousseau par secret-tool) est déjà ce que le cœur fait seul.
 pub struct Bureau;
 
 impl lkatta_coeur::hote::Hote for Bureau {
@@ -65,6 +66,18 @@ impl lkatta_coeur::hote::Hote for Bureau {
     }
     fn existe(&self, programme: &str) -> Option<bool> {
         Some(existe(programme))
+    }
+    fn commande(&self, programme: &OsStr) -> Command {
+        commande(programme)
+    }
+    fn consignes(&self, cfg: &crate::config::Config) -> String {
+        crate::profile::system_prompt(cfg)
+    }
+    fn outils(&self) -> serde_json::Value {
+        crate::tools::schemas()
+    }
+    fn executer_outil(&self, nom: &str, args: &serde_json::Value, cfg: &crate::config::Config, host: &mut dyn crate::brain::Host) -> String {
+        crate::tools::execute(nom, args, cfg, host)
     }
 }
 
@@ -139,5 +152,28 @@ mod tests {
         assert!(super::existe("sh"));
         assert!(super::lanceur_bureau().contains("APPIMAGELAUNCHER_DISABLE=1"));
         assert_eq!(super::etc("/etc/os-release"), "/etc/os-release");
+    }
+
+    /// Le cerveau (dans le cœur) trouve les outils Linux et les consignes par l'hôte du bureau.
+    #[test]
+    fn le_bureau_fournit_ses_outils_au_coeur() {
+        use lkatta_coeur::hote::Hote;
+        struct Muet;
+        impl crate::brain::Host for Muet {
+            fn confirm(&mut self, _: &str) -> bool {
+                false
+            }
+            fn event(&mut self, _: crate::brain::Event) {}
+        }
+        let b = super::Bureau;
+        let noms: Vec<String> = b.outils().as_array().unwrap().iter().filter_map(|t| t["function"]["name"].as_str().map(String::from)).collect();
+        assert!(noms.iter().any(|n| n == "lire_fichier") && noms.len() > 10, "{noms:?}");
+        let f = std::env::temp_dir().join(format!("lkatta-hote-{}.txt", std::process::id()));
+        std::fs::write(&f, "contenu d'essai").unwrap();
+        let cfg = crate::config::Config::default();
+        let o = b.executer_outil("lire_fichier", &serde_json::json!({"chemin": f.to_string_lossy()}), &cfg, &mut Muet);
+        let _ = std::fs::remove_file(&f);
+        assert!(o.contains("contenu d'essai"), "{o}");
+        assert!(b.consignes(&cfg).contains("L Katta"));
     }
 }
