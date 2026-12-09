@@ -10,7 +10,7 @@
   Outils portés de mi-saina : src/sante.rs, src/apps.rs, src/memoire.rs. KDE : src/kde.rs.
 - Discrétion avant tout (docs/ANALYSE.md §3) : il reste sur les bords, mouvements sobres,
   il s'arrête et s'assoit dès qu'une bulle s'affiche (`Maki::hush`). Cible : machine 8 Go.
-- Espèces : src/mascot/especes.rs (palette, morphologie, démarche, numéro) ; le dessin lit
+- Espèces : crates/lkatta-coeur/src/especes.rs (palette, morphologie, démarche, numéro) ; le dessin lit
   l'espèce via `draw::set_species`. Bulles typées : crates/lkatta-coeur/src/conseils.rs (`Kind`, `Message`).
 - Règles strictes : src/regles.rs (machine /etc/lkatta + utilisateur), vérifiées dans
   `tools::execute`. Konsole : src/terminal.rs. Mails : src/mail.rs (curl, trousseau).
@@ -185,8 +185,11 @@
   jamais d'action d'alimentation dans un essai.
 - Cœur partagé avec Android : crate `lkatta-coeur` (crates/lkatta-coeur) : `t!` et tables anglaises
   (`lang`), markdown, paths, fr, reminders, afaire, echeances, web, agenda, conseils, semantique,
-  trait `hote::Hote` (`installer` une fois ; sans hôte, chemins XDG). Le bureau les réexporte sous
-  les mêmes noms (`use lkatta_coeur::{…}` dans main.rs, `#[macro_use] extern crate lkatta_coeur`) ;
-  src/lang.rs garde seulement `regler` muet pendant les essais. Le test des traductions parcourt
-  tout l'espace de travail. Rien dans ce crate ne doit dépendre de Wayland, X11, D-Bus ni du
-  bureau : `tool/android-coeur.sh` doit rester vert. Prochains : docs/TODO.md, étape 6a-2.
+  config (avec `Compte` mail, réexporté par mail.rs), especes (réexporté par mascot), trait
+  `hote::Hote` (méthodes facultatives ; `installer` une fois ; sans réponse : XDG, PATH). Le bureau
+  installe `hote::Bureau` au début de `main` (Flatpak : /etc et programmes de la machine) et
+  réexporte les modules sous les mêmes noms (`use lkatta_coeur::{…}` dans main.rs,
+  `#[macro_use] extern crate lkatta_coeur`). Langue figée pendant les essais par la fonction
+  `essais` (dev-dependency du bureau) : jamais dans une construction normale. Le test des
+  traductions parcourt tout l'espace de travail. Rien dans ce crate ne doit dépendre de Wayland,
+  X11, D-Bus ni du bureau : `tool/android-coeur.sh` doit rester vert. Suite : docs/TODO.md, 6a-3.

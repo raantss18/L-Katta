@@ -3,8 +3,8 @@
 use std::path::PathBuf;
 
 fn home() -> PathBuf {
-    if let Some(h) = crate::hote::actuel() {
-        return h.dossier_personnel();
+    if let Some(d) = crate::hote::actuel().and_then(|h| h.dossier_personnel()) {
+        return d;
     }
     std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| PathBuf::from("/tmp"))
 }
@@ -21,24 +21,24 @@ fn xdg(var: &str, fallback: &str) -> PathBuf {
 
 /// `~/.config/lkatta`
 pub fn config_dir() -> PathBuf {
-    if let Some(h) = crate::hote::actuel() {
-        return h.dossier_config();
+    if let Some(d) = crate::hote::actuel().and_then(|h| h.dossier_config()) {
+        return d;
     }
     xdg("XDG_CONFIG_HOME", ".config").join("lkatta")
 }
 
 /// `~/.local/share/lkatta`
 pub fn data_dir() -> PathBuf {
-    if let Some(h) = crate::hote::actuel() {
-        return h.dossier_donnees();
+    if let Some(d) = crate::hote::actuel().and_then(|h| h.dossier_donnees()) {
+        return d;
     }
     xdg("XDG_DATA_HOME", ".local/share").join("lkatta")
 }
 
 /// Dossier d'exécution (socket, verrous). Repli sur le dossier de données.
 pub fn runtime_dir() -> PathBuf {
-    if let Some(h) = crate::hote::actuel() {
-        return h.dossier_execution();
+    if let Some(d) = crate::hote::actuel().and_then(|h| h.dossier_execution()) {
+        return d;
     }
     // Flatpak : seul $XDG_RUNTIME_DIR/app/<id> est commun aux instances (maki et `flatpak run … dire`).
     let flatpak = std::env::var("FLATPAK_ID").ok().filter(|_| std::path::Path::new("/.flatpak-info").exists());

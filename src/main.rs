@@ -2,9 +2,8 @@
 
 #[macro_use]
 extern crate lkatta_coeur;
-mod lang;
 // Modules du cœur partagé avec Android (crates/lkatta-coeur), sous leurs anciens noms.
-use lkatta_coeur::{afaire, agenda, conseils, echeances, fr, markdown, paths, reminders, semantique, web};
+use lkatta_coeur::{afaire, agenda, config, conseils, echeances, fr, lang, markdown, paths, reminders, semantique, web};
 mod liaison;
 mod envoi;
 
@@ -25,7 +24,6 @@ mod cles;
 mod acces;
 mod clipboard;
 mod console;
-mod config;
 mod daemon;
 mod environnement;
 mod fichiers;
@@ -179,6 +177,8 @@ fn traduire_lignes(s: &str) -> String {
 }
 
 fn main() {
+    // Ce qui change pour le cœur dans le Flatpak (/etc de la machine, programmes de l'hôte).
+    lkatta_coeur::hote::installer(Box::new(hote::Bureau));
     // Langue d'abord (sans créer de config.toml pour une simple commande d'aide).
     lang::regler("auto");
     if paths::config_file().exists() {

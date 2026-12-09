@@ -8,7 +8,7 @@
 pub mod behavior;
 pub mod draw;
 pub mod dessin;
-pub mod especes;
+pub use lkatta_coeur::especes;
 pub mod x11;
 
 use std::time::{Duration, Instant};

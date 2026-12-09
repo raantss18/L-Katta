@@ -8,58 +8,12 @@ use std::io::Write;
 use std::process::Stdio;
 
 use base64::Engine;
-use serde::{Deserialize, Serialize};
 
 use crate::paths;
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(default)]
-pub struct Compte {
-    pub nom: String,
-    pub adresse: String,
-    /// Identifiant de connexion (souvent l'adresse elle-même).
-    pub identifiant: String,
-    /// ex. `imaps://imap.gmail.com`
-    pub imap: String,
-    /// ex. `smtps://smtp.gmail.com:465`
-    pub smtp: String,
-}
+// Le compte (adresse et serveurs, sans mot de passe) vit dans la configuration du cœur.
+pub use crate::config::Compte;
 
-impl Default for Compte {
-    fn default() -> Self {
-        Self { nom: String::new(), adresse: String::new(), identifiant: String::new(), imap: String::new(), smtp: String::new() }
-    }
-}
-
-impl Compte {
-    /// Réglages connus selon le domaine de l'adresse.
-    pub fn guess(adresse: &str) -> Compte {
-        let dom = adresse.rsplit('@').next().unwrap_or("").to_lowercase();
-        let (imap, smtp, nom) = match dom.as_str() {
-            "gmail.com" | "googlemail.com" => ("imaps://imap.gmail.com", "smtps://smtp.gmail.com:465", "Gmail"),
-            "outlook.com" | "hotmail.com" | "hotmail.fr" | "live.com" | "live.fr" | "msn.com" => {
-                ("imaps://outlook.office365.com", "smtp://smtp-mail.outlook.com:587", "Outlook")
-            }
-            "yahoo.com" | "yahoo.fr" => ("imaps://imap.mail.yahoo.com", "smtps://smtp.mail.yahoo.com:465", "Yahoo"),
-            "orange.fr" | "wanadoo.fr" => ("imaps://imap.orange.fr", "smtps://smtp.orange.fr:465", "Orange"),
-            "free.fr" => ("imaps://imap.free.fr", "smtps://smtp.free.fr:465", "Free"),
-            "laposte.net" => ("imaps://imap.laposte.net", "smtps://smtp.laposte.net:465", "La Poste"),
-            _ => ("", "", ""),
-        };
-        let (imap, smtp) = if imap.is_empty() { (format!("imaps://imap.{dom}"), format!("smtps://smtp.{dom}:465")) } else { (imap.into(), smtp.into()) };
-        Compte {
-            nom: if nom.is_empty() { dom.clone() } else { nom.into() },
-            adresse: adresse.into(),
-            identifiant: adresse.into(),
-            imap,
-            smtp,
-        }
-    }
-
-    fn login(&self) -> &str {
-        if self.identifiant.is_empty() { &self.adresse } else { &self.identifiant }
-    }
-}
 
 fn secret(c: &Compte) -> Result<String, String> {
     let o = crate::hote::commande("secret-tool")

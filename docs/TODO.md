@@ -117,8 +117,11 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         XDG) ; y vivent langues (`t!` et tables), Markdown, chemins, dates, rappels, à-faire,
         échéances, web, agenda, conseils, sémantique. Se construit pour Android
         (`tool/android-coeur.sh`).
-      - [ ] 6a-2 : configuration (`config.rs` sans le mascotte ni le mail), mémoire, souvenirs
-      - [ ] 6a-3 : cerveau, moteur, flux, contrôle des demandes, tri des notifications
+      - [x] 6a-2 (2026-12-09) : configuration, espèces du maki et compte mail dans le cœur ;
+        `Hote` aux méthodes facultatives (fichiers système, programmes de la machine) ; le bureau
+        installe `hote::Bureau` (Flatpak) ; fonction `essais` pour la langue figée des tests
+      - [ ] 6a-3 : cerveau, moteur, flux, contrôle des demandes, mémoire, souvenirs, tri des
+        notifications
         (`Hote` : outils, accord, presse-papiers, trousseau)
       - [ ] 6a-4 : crate `lkatta-bulle` (état de la discussion, dessin de la bulle et du maki)
     - [ ] 6b. Coquille Android, maki au bord de l'écran, bulle du bureau, moteur gratuit (AVD `lkatta_tab`)

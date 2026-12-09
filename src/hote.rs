@@ -55,6 +55,19 @@ pub fn etc(chemin: &str) -> String {
     }
 }
 
+/// Hôte du bureau pour le cœur partagé : seulement ce qui change dans le Flatpak ; le reste
+/// (dossiers XDG, PATH) est déjà ce que le cœur fait seul.
+pub struct Bureau;
+
+impl lkatta_coeur::hote::Hote for Bureau {
+    fn fichier_systeme(&self, chemin: &str) -> Option<String> {
+        Some(etc(chemin))
+    }
+    fn existe(&self, programme: &str) -> Option<bool> {
+        Some(existe(programme))
+    }
+}
+
 /// Le programme existe-t-il sur la machine (dans son PATH) ?
 pub fn existe(prog: &str) -> bool {
     if !flatpak() {

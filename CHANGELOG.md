@@ -6,7 +6,7 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 - Préparation de l'app Android (étape 6a, première partie) : le cœur partagé `lkatta-coeur`
   (langues, Markdown, emplacements des données, dates, rappels, à-faire, échéances, recherche
-  web, agenda, conseils) et le trait `Hote`, par lequel chaque plateforme fournit ses dossiers,
+  web, agenda, conseils, configuration, espèces du maki) et le trait `Hote`, par lequel chaque plateforme fournit ses dossiers,
   son presse-papiers et son trousseau. Rien ne change pour le maki de bureau.
 
 ## 0.3.9 — 2026-12-08

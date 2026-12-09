@@ -40,7 +40,7 @@ pub struct Config {
     pub actualites: Actualites,
     pub presse_papiers: PressePapiers,
     /// Comptes mail (mots de passe dans le trousseau : `lkatta compte-mail <adresse>`).
-    pub mail: Vec<crate::mail::Compte>,
+    pub mail: Vec<Compte>,
     /// Agendas : adresses iCal secrètes (Google Agenda › Paramètres) ou fichiers .ics.
     pub agenda: Vec<String>,
     /// Carnets d'adresses : fichiers vCard (.vcf).
@@ -351,7 +351,7 @@ impl Default for Config {
 fn default_prenom() -> String {
     // Champ GECOS de /etc/passwd, sinon $USER.
     let user = std::env::var("USER").unwrap_or_default();
-    if let Ok(passwd) = std::fs::read_to_string(crate::hote::etc("/etc/passwd")) {
+    if let Ok(passwd) = std::fs::read_to_string(crate::hote::fichier_systeme("/etc/passwd")) {
         for line in passwd.lines() {
             let f: Vec<&str> = line.split(':').collect();
             if f.len() > 4 && f[0] == user {
@@ -605,7 +605,7 @@ impl Config {
         self.briefing.matin_h = self.briefing.matin_h.min(23);
         self.briefing.soir_h = self.briefing.soir_h.min(23);
         self.sauvegarde.garder = self.sauvegarde.garder.clamp(1, 100);
-        match crate::mascot::especes::Espece::parse(&self.maki.espece) {
+        match crate::especes::Espece::parse(&self.maki.espece) {
             Some(e) => self.maki.espece = e.id().into(),
             None => self.maki.espece = "catta".into(),
         }
@@ -720,5 +720,56 @@ mod tests {
         assert!(slot(&mut r, "maki.inconnu").is_err());
         c.maki.zone = "nimporte".into();
         assert_eq!(c.normalized().maki.zone, "bords");
+    }
+}
+
+/// Compte mail (adresse et serveurs ; le mot de passe reste dans le trousseau).
+#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub struct Compte {
+    pub nom: String,
+    pub adresse: String,
+    /// Identifiant de connexion (souvent l'adresse elle-même).
+    pub identifiant: String,
+    /// ex. `imaps://imap.gmail.com`
+    pub imap: String,
+    /// ex. `smtps://smtp.gmail.com:465`
+    pub smtp: String,
+}
+
+impl Default for Compte {
+    fn default() -> Self {
+        Self { nom: String::new(), adresse: String::new(), identifiant: String::new(), imap: String::new(), smtp: String::new() }
+    }
+}
+
+impl Compte {
+    /// Réglages connus selon le domaine de l'adresse.
+    pub fn guess(adresse: &str) -> Compte {
+        let dom = adresse.rsplit('@').next().unwrap_or("").to_lowercase();
+        let (imap, smtp, nom) = match dom.as_str() {
+            "gmail.com" | "googlemail.com" => ("imaps://imap.gmail.com", "smtps://smtp.gmail.com:465", "Gmail"),
+            "outlook.com" | "hotmail.com" | "hotmail.fr" | "live.com" | "live.fr" | "msn.com" => {
+                ("imaps://outlook.office365.com", "smtp://smtp-mail.outlook.com:587", "Outlook")
+            }
+            "yahoo.com" | "yahoo.fr" => ("imaps://imap.mail.yahoo.com", "smtps://smtp.mail.yahoo.com:465", "Yahoo"),
+            "orange.fr" | "wanadoo.fr" => ("imaps://imap.orange.fr", "smtps://smtp.orange.fr:465", "Orange"),
+            "free.fr" => ("imaps://imap.free.fr", "smtps://smtp.free.fr:465", "Free"),
+            "laposte.net" => ("imaps://imap.laposte.net", "smtps://smtp.laposte.net:465", "La Poste"),
+            _ => ("", "", ""),
+        };
+        let (imap, smtp) = if imap.is_empty() { (format!("imaps://imap.{dom}"), format!("smtps://smtp.{dom}:465")) } else { (imap.into(), smtp.into()) };
+        Compte {
+            nom: if nom.is_empty() { dom.clone() } else { nom.into() },
+            adresse: adresse.into(),
+            identifiant: adresse.into(),
+            imap,
+            smtp,
+        }
+    }
+
+    /// Identifiant de connexion : l'adresse si aucun n'est donné.
+    pub fn login(&self) -> &str {
+        if self.identifiant.is_empty() { &self.adresse } else { &self.identifiant }
     }
 }

@@ -41,8 +41,8 @@ pub fn systeme() -> &'static str {
 
 /// Applique le réglage : « fr », « en » ou « auto » (langue du système).
 pub fn regler(langue: &str) {
-    // Les tests tournent en parallèle : la langue n'y change que par `tester_en`.
-    if cfg!(test) {
+    // Les essais tournent en parallèle : la langue n'y change que par `tester_en`.
+    if cfg!(any(test, feature = "essais")) {
         return;
     }
     let l = match langue.trim() {
