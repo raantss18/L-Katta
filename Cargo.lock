@@ -1368,8 +1368,11 @@ dependencies = [
 name = "lkatta-bulle"
 version = "0.1.0"
 dependencies = [
+ "ab_glyph",
  "fastrand",
  "lkatta-coeur",
+ "lkatta-liaison",
+ "serde_json",
  "tiny-skia",
 ]
 

@@ -5,12 +5,13 @@
 //! marges. Seuls le maki et ses bulles reçoivent les clics ; la bulle de discussion
 //! prend le clavier le temps de taper.
 
-pub mod draw;
-// Le maki partagé avec Android (crates/lkatta-bulle).
-pub use lkatta_bulle::{behavior, dessin};
+// Le maki et le dessin de la bulle, partagés avec Android (crates/lkatta-bulle).
+pub use lkatta_bulle::{behavior, dessin, draw};
+pub mod onglets;
 pub use lkatta_coeur::especes;
 pub mod x11;
 
+use lkatta_bulle::vue::Vue;
 use std::time::{Duration, Instant};
 
 use smithay_client_toolkit::{

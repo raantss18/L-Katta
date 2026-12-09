@@ -12,6 +12,9 @@ use crate::{clipboard, memoire, tools};
 
 // Une ligne de la discussion : dans le cœur partagé (fils.rs), avec les fils qui la gardent.
 pub use crate::fils::Entry;
+// Sélecteur, historique, panneau de réglages : état partagé avec Android (lkatta-bulle).
+pub use lkatta_bulle::etat::*;
+use lkatta_bulle::vue::Vue;
 
 enum Work {
     Ev(Event),
@@ -30,38 +33,6 @@ pub enum Signal {
     ConfigChanged,
     /// Une commande du maki s'ouvre dans le terminal de la bulle : la bulle s'ouvre.
     Console,
-}
-
-/// Catégories du sélecteur (clé du catalogue de Tontolo, libellé).
-pub const CATS: [(&str, &str); 7] = [
-    ("chat", "Discussion"),
-    ("code", "Code"),
-    ("math", "Maths"),
-    ("writing", "Rédaction"),
-    ("reasoning", "Raisonnement"),
-    ("vision", "Vision"),
-    ("search", "Recherche"),
-];
-
-/// Un clic dans le sélecteur de modèles.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Pick {
-    Open,
-    Close,
-    Engine(usize),
-    Cat(usize),
-    /// `None` = automatique (le moteur choisit).
-    Model(Option<String>),
-}
-
-/// Sélecteur de modèles affiché dans la bulle.
-pub struct Picker {
-    /// Indice du moteur (0 = premier).
-    pub moteur: usize,
-    pub cat: usize,
-    pub scroll: usize,
-    pub models: Option<Result<Vec<crate::brain::ModelInfo>, String>>,
-    rx: Option<Receiver<Result<Vec<crate::brain::ModelInfo>, String>>>,
 }
 
 struct WorkHost(Sender<Work>);
@@ -149,45 +120,6 @@ pub struct Chat {
     pub console_lignes: usize,
     /// Copie de clés en préparation (Réglages → Appareils) : appareil cible, éléments choisis.
     pub copie: Option<(String, Vec<(crate::liaison::Element, bool)>)>,
-}
-
-/// Panneau de l'historique (fils du côté affiché).
-#[derive(Debug, Default)]
-pub struct Histo {
-    /// Recherche tapée (par le sens).
-    pub requete: String,
-    /// La saisie va à la recherche, ou au chemin d'un nouveau projet.
-    pub saisie: HistoSaisie,
-    pub chemin: String,
-    pub scroll: usize,
-    /// Fil dont la suppression attend confirmation.
-    pub supprimer: Option<String>,
-    pub message: Option<(bool, String)>,
-    /// Fils affichés et projets, relus seulement quand la recherche ou les fils changent
-    /// (pas à chaque image).
-    cache: std::cell::RefCell<Option<(String, Vec<fils::Resume>, Vec<String>)>>,
-}
-
-#[derive(Debug, Default, Clone, Copy, PartialEq)]
-pub enum HistoSaisie {
-    #[default]
-    Recherche,
-    Chemin,
-}
-
-/// Un clic dans l'historique.
-#[derive(Debug, Clone, PartialEq)]
-pub enum HistoAct {
-    Ouvrir(String),
-    Nouveau,
-    /// Côté Code : nouveau fil dans un autre projet (dossier déjà connu).
-    Projet(String),
-    /// Champ « autre dossier » : la saisie va au chemin.
-    SaisirChemin,
-    SaisirRecherche,
-    ValiderChemin,
-    Supprimer(String),
-    Confirmer(bool),
 }
 
 impl Chat {
@@ -1251,26 +1183,6 @@ Modèle local conseillé : {} ({} Go à télécharger).
         })
     }
 
-    /// Moteurs actifs (indice dans la configuration, nom court).
-    pub fn engines(&self) -> Vec<(usize, String)> {
-        self.cfg
-            .moteur
-            .iter()
-            .enumerate()
-            .filter(|(_, m)| m.actif)
-            .map(|(i, m)| (i, m.nom.split(" (").next().unwrap_or(&m.nom).to_string()))
-            .collect()
-    }
-
-    pub fn current_model(&self, n: usize) -> String {
-        self.cfg.moteur.get(n).map(|m| m.modele.clone()).unwrap_or_default()
-    }
-
-    /// Le moteur sait-il choisir tout seul (Tontolo) ?
-    pub fn has_auto(&self, n: usize) -> bool {
-        self.cfg.moteur.get(n).is_some_and(|m| m.url == "integre" || m.nom.to_lowercase().contains("tontolo") || m.url.contains(":8765"))
-    }
-
     /// Ouvre le sélecteur sur un moteur et charge sa liste en arrière-plan.
     pub fn open_picker(&mut self, moteur: usize) {
         self.panneau = None;
@@ -1284,23 +1196,6 @@ Modèle local conseillé : {} ({} Go à télécharger).
         }
         self.picker = Some(Picker { moteur, cat, scroll: 0, models: None, rx: Some(rx) });
         self.open = true;
-    }
-
-    /// Modèles du moteur affiché, triés par qualité dans la catégorie choisie.
-    pub fn picker_rows(&self) -> Vec<&crate::brain::ModelInfo> {
-        let Some(p) = &self.picker else { return vec![] };
-        let Some(Ok(list)) = &p.models else { return vec![] };
-        let cat = CATS[p.cat.min(CATS.len() - 1)].0;
-        let mut v: Vec<&crate::brain::ModelInfo> = list.iter().collect();
-        if v.iter().any(|m| !m.quality.is_empty()) {
-            // D'abord ceux qui peuvent agir (outils) et sont disponibles, puis par qualité.
-            v.sort_by(|a, b| {
-                (a.pause.is_some(), !a.tools, -a.score(cat))
-                    .partial_cmp(&(b.pause.is_some(), !b.tools, -b.score(cat)))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
-        }
-        v
     }
 
     pub fn pick(&mut self, action: Pick) {
@@ -1396,11 +1291,6 @@ Modèle local conseillé : {} ({} Go à télécharger).
             Act::Plus => crate::console::zoom(0.1),
             Act::Moins => crate::console::zoom(-0.1),
         }
-    }
-
-    /// Le clavier va au terminal de la bulle.
-    pub fn console_focus(&self) -> bool {
-        self.console.as_ref().is_some_and(|c| c.focus && !c.reduite && c.en_cours() && self.panneau.is_none() && self.picker.is_none() && self.histo.is_none())
     }
 
     pub fn poll(&mut self) -> Vec<Signal> {
@@ -1664,8 +1554,108 @@ fn appareil_nomme(nom: &str, reste: &str) -> bool {
     !r.is_empty() && (n == r || n.starts_with(&r))
 }
 
+/// Ce que le dessin de la bulle (lkatta-bulle) lit de la discussion du bureau.
+impl Vue for Chat {
+    fn cfg(&self) -> &Config {
+        &self.cfg
+    }
+    fn entries(&self) -> &[Entry] {
+        &self.entries
+    }
+    fn scroll(&self) -> usize {
+        self.scroll
+    }
+    fn busy(&self) -> bool {
+        self.busy
+    }
+    fn confirm(&self) -> Option<&str> {
+        self.confirm.as_deref()
+    }
+    fn pieces(&self) -> &[std::path::PathBuf] {
+        &self.pieces
+    }
+    fn depot_survol(&self) -> bool {
+        self.depot_survol
+    }
+    fn engine(&self) -> &str {
+        &self.engine
+    }
+    fn picker(&self) -> Option<&Picker> {
+        self.picker.as_ref()
+    }
+    fn panneau(&self) -> Option<&Panneau> {
+        self.panneau.as_ref()
+    }
+    fn flux(&self) -> &str {
+        &self.flux
+    }
+    fn mode(&self) -> brain::Mode {
+        self.mode
+    }
+    fn cote(&self) -> Cote {
+        self.cote
+    }
+    fn distant(&self) -> Option<&str> {
+        self.distant.as_deref()
+    }
+    fn fil(&self) -> &fils::Fil {
+        &self.fil
+    }
+    fn debut(&self) -> Option<std::time::Instant> {
+        self.debut
+    }
+    fn histo(&self) -> Option<&Histo> {
+        self.histo.as_ref()
+    }
+    fn input(&self) -> &crate::saisie::Saisie {
+        &self.input
+    }
+    fn console(&self) -> Option<&dyn lkatta_bulle::terminal::Terminal> {
+        self.console.as_ref().map(|c| c as &dyn lkatta_bulle::terminal::Terminal)
+    }
+    fn choix_en_cours(&self) -> bool {
+        Chat::choix_en_cours(self)
+    }
+    fn presse_propose(&self) -> Option<String> {
+        Chat::presse_propose(self)
+    }
+    fn histo_fils(&self) -> Vec<fils::Resume> {
+        Chat::histo_fils(self)
+    }
+    fn projets(&self) -> Vec<String> {
+        Chat::projets(self)
+    }
+    fn appareils_lies(&self) -> bool {
+        !crate::liaison::noms_appareils().is_empty()
+    }
+    fn onglet(&self, ui: &mut lkatta_bulle::draw::Ui, n: usize) {
+        crate::mascot::onglets::onglet(ui, self, n);
+    }
+    fn etape_accueil(&self, ui: &mut lkatta_bulle::draw::Ui, e: usize) {
+        crate::mascot::onglets::etape_accueil(ui, self, e);
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    /// Appelé par le test de src/chat.rs qui travaille dans un dossier d'essai (une `Chat`
+    /// lit et migre les fils : jamais sur les vraies données).
+    /// Hauteur prévue = hauteur dessinée (le dessin vit dans lkatta-bulle).
+    fn hauteur_prevue_egale_dessinee(chat: &mut Chat) {
+        use lkatta_bulle::draw::{Text, chat_bubble, chat_height};
+        use tiny_skia::Pixmap;
+        let Some(t) = Text::load() else { return };
+        let long = (0..400).map(|i| format!("ligne {i} du fichier à écrire")).collect::<Vec<_>>().join("\n");
+        for q in [None, Some("Je ferme cette fenêtre ?".to_string()), Some(long)] {
+            chat.confirm = q;
+            let mut pm = Pixmap::new(600, 1400).unwrap();
+            let lay = chat_bubble(&mut pm, &t, &*chat, 300.0, 1300.0, true, 20.0, 1290.0, 1.0, false, false, 0.0);
+            let prevu = chat_height(&t, &*chat, 1.0);
+            assert!((lay.rect.3 - prevu).abs() < 2.0, "dessinée {} ≠ prévue {}", lay.rect.3, prevu);
+            assert!(prevu < 900.0, "bulle trop haute pour un écran : {prevu}");
+        }
+    }
+
     use super::*;
 
     #[test]
@@ -1684,7 +1674,7 @@ mod tests {
         assert!(chat.poll().contains(&Signal::ConfigChanged));
         // La bulle est placée d'après chat_height : même hauteur que dessinée, même pour une
         // question Oui/Non immense (sinon elle part hors de l'écran, pointe seule visible).
-        crate::mascot::draw::tests_texte::hauteur_prevue_egale_dessinee(&mut chat);
+        hauteur_prevue_egale_dessinee(&mut chat);
         // Terminal de la bulle : même hauteur prévue que dessinée, et arbre du lecteur d'écran.
         {
             let d = dir.join("console-essai");
@@ -1696,7 +1686,7 @@ mod tests {
             chat.toggle();
             assert!(chat.open);
             chat.console = Some(crate::console::Console::ouvrir(&d, 70));
-            crate::mascot::draw::tests_texte::hauteur_prevue_egale_dessinee(&mut chat);
+            hauteur_prevue_egale_dessinee(&mut chat);
             let (arbre, boutons) = crate::acces::arbre(&chat, None, (800.0, 600.0), true, "");
             assert!(boutons.contains(&crate::console::Act::Repondre(true)));
             assert_eq!(arbre.focus, accesskit::NodeId(5), "le terminal a le clavier");
@@ -1710,9 +1700,9 @@ mod tests {
             let mdp = arbre.nodes.iter().find(|(_, n)| n.role() == accesskit::Role::PasswordInput).expect("champ du mot de passe");
             assert_eq!(mdp.1.value(), Some("••••••••"));
             assert!(!format!("{arbre:?}").contains("Factice1"));
-            crate::mascot::draw::tests_texte::hauteur_prevue_egale_dessinee(&mut chat);
+            hauteur_prevue_egale_dessinee(&mut chat);
             chat.console.as_mut().unwrap().reduite = true;
-            crate::mascot::draw::tests_texte::hauteur_prevue_egale_dessinee(&mut chat);
+            hauteur_prevue_egale_dessinee(&mut chat);
             chat.console = None;
             chat.toggle();
         }
@@ -1795,102 +1785,6 @@ mod tests {
 }
 
 // --- panneau de réglages ------------------------------------------------------------------
-
-/// Libellés traduits à l'affichage (`crate::lang::trd`).
-pub const ONGLETS: [&str; 8] = ["Assistant", "Bulles", "Apparence", "Démarrage", "Mails", "Modèles d'IA", "À propos", "Appareils"];
-
-/// Champ de saisie du panneau.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub enum Champ {
-    Prenom,
-    MailAdresse,
-    MailPasse,
-    Agenda,
-    Contacts,
-    Cle(&'static str),
-    /// Liaison : adresse de l'autre appareil, et le code qu'il affiche.
-    LierAdresse,
-    LierCode,
-}
-
-impl Champ {
-    pub fn secret(&self) -> bool {
-        matches!(self, Champ::MailPasse | Champ::Cle(_))
-    }
-}
-
-/// Un clic dans le panneau.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Act {
-    Onglet(usize),
-    Fermer,
-    Focus(Champ),
-    /// Bascule un réglage oui/non (chemin du réglage).
-    Bascule(&'static str),
-    /// Ajoute `pas` à un réglage numérique, borné.
-    Pas(&'static str, f64, f64, f64),
-    /// Fixe un réglage à une valeur.
-    Choix(&'static str, String),
-    Enregistrer(Champ),
-    OuvrirFichier(&'static str),
-    ChoisirModele,
-    VerifierMaj,
-    /// Installer la version trouvée (même chemin que le bouton de la bulle : `lkatta maj`).
-    InstallerMaj,
-    TesterMail(usize),
-    RetirerMail(usize),
-    ObtenirCle(&'static str),
-    OuvrirLien(&'static str),
-    /// Ouvre une adresse (mail, WhatsApp, site) sans autre consigne.
-    Ouvrir(&'static str),
-    RetirerCle(&'static str),
-    RafraichirCatalogue,
-    /// Télécharge le modèle local conseillé (Ollama).
-    TelechargerLocal(&'static str),
-    /// Télécharger le modèle d'embedding conseillé (recherche dans les documents par le sens).
-    TelechargerEmbedding(&'static str),
-    /// Assistant de premier lancement : aller à l'étape n.
-    Etape(usize),
-    /// Assistant de premier lancement terminé.
-    FinAccueil,
-    /// Liaison : montrer un code ici, rejoindre un autre appareil, confirmer le code de
-    /// vérification, annuler ; tester ou retirer un appareil lié ; remplir l'adresse.
-    LierInviter,
-    LierDecider(bool),
-    LierAnnuler,
-    TesterAppareil(String),
-    RetirerAppareil(String),
-    /// Copie des clés et comptes mail vers un appareil lié (étape 3).
-    CopierOuvrir(String),
-    /// Parler au maki de cet appareil lié (la bulle repasse à la discussion).
-    ParlerA(String),
-    /// Afficher ici le terminal de la bulle de cet appareil lié.
-    TerminalDe(String),
-    CopierChoix(usize),
-    CopierEnvoyer,
-    CopierAnnuler,
-    /// Accepter ou refuser ici une copie proposée par un autre appareil.
-    CopieDecider(bool),
-    LierAdresse(String),
-}
-
-/// Étapes de l'assistant de premier lancement (libellés traduits à l'affichage).
-pub const ETAPES: [&str; 6] = ["Langue", "Toi", "Personnage", "Discrétion", "Cerveau", "Mails et agenda"];
-
-pub struct Panneau {
-    pub onglet: usize,
-    /// Défilement vertical, en pixels logiques (avant mise à l'échelle).
-    pub scroll: f32,
-    pub champs: std::collections::HashMap<Champ, String>,
-    pub focus: Option<Champ>,
-    /// Dernier message (succès ?, texte).
-    pub message: Option<(bool, String)>,
-    rx: Option<Receiver<(bool, String)>>,
-    /// Hauteur du contenu mesurée au dernier dessin (px logiques) : la bulle s'y ajuste.
-    pub contenu: std::cell::Cell<f32>,
-    /// Assistant de premier lancement : étape affichée (sinon, réglages ordinaires).
-    pub accueil: Option<usize>,
-}
 
 impl Chat {
     pub fn cfg(&self) -> &Config {

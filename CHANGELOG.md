@@ -9,8 +9,9 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   web, agenda, conseils, configuration, espèces du maki, puis le cerveau, le moteur intégré, la
   mémoire, les souvenirs, la recherche approfondie et le tri des notifications) et le trait
   `Hote`, par lequel chaque plateforme fournit ses dossiers, ses outils, ses consignes et son
-  trousseau ; puis `lkatta-bulle`, le maki lui-même (comportement, dessin) et la saisie de
-  texte. Rien ne change pour le maki de bureau.
+  trousseau ; puis `lkatta-bulle` : le maki lui-même (comportement, dessin), la saisie de
+  texte et le dessin de la bulle de discussion, qui lit l'état par le trait `Vue`. Rien ne
+  change pour le maki de bureau : les aperçus sont identiques avant et après.
 
 ## 0.3.9 — 2026-12-08
 

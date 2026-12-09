@@ -2,7 +2,8 @@
 
 - Rust 2024, binaire unique `lkatta` (src/main.rs). `cargo test` doit rester vert.
 - Surcouche Wayland dans src/mascot (mod.rs : surfaces layer-shell, une sonde par écran ;
-  crates/lkatta-bulle/src/behavior.rs : physique et comportement, testable ; draw.rs : dessin de la bulle).
+  crates/lkatta-bulle/src/behavior.rs : physique et comportement, testable ; crates/lkatta-bulle/src/draw.rs :
+  dessin de la bulle, qui lit le trait `Vue`).
 - Pas de fenêtre : la discussion est une bulle (src/chat.rs). Ne JAMAIS passer la surface en
   `KeyboardInteractivity::Exclusive` : la bulle volerait le clavier de l'utilisateur.
 - Cerveau (crates/lkatta-coeur/src/brain.rs) : API compatible OpenAI, moteur Tontolo d'abord (~/GitHub/TONTOLO).
@@ -200,4 +201,12 @@
   `tool/android-coeur.sh` doit rester vert.
 - Maki partagé : crate `lkatta-bulle` (crates/lkatta-bulle) : behavior, dessin, saisie (sans t!,
   sans Wayland), réexportés par `mascot` (`pub use lkatta_bulle::{behavior, dessin}`) et main.rs.
-  La bulle de discussion (chat.rs, draw.rs) reste au bureau : suite dans docs/TODO.md, 6a-4b.
+  Bulle : `draw` (dessin, boîte à outils `Ui` publique), `etat` (Act, Champ, Pick, Picker,
+  Panneau, Histo, ONGLETS, ETAPES, CATS), `vue::Vue` (ce que le dessin lit ; la `Chat` du bureau
+  l'implémente en bas de src/chat.rs, Android aura la sienne), `terminal` (trait `Terminal`, cases,
+  `facteur`/`zoom` ; `console::Console` l'implémente). La logique de la bulle (envoi, /commandes,
+  actions) reste dans src/chat.rs. Onglets propres au bureau (modèles locaux, documents,
+  appareils, démarrage, À propos, assistant) : src/mascot/onglets.rs, appelés par
+  `Vue::onglet` / `Vue::etape_accueil`. Toute méthode de `Vue` se met en scope par
+  `use lkatta_bulle::vue::Vue`. Après un changement du dessin, comparer les aperçus avant/après
+  (`apercu-fils` et `apercu-appareils` varient avec l'heure et l'empreinte tirée au hasard).

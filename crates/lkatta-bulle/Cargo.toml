@@ -14,6 +14,9 @@ publish = false
 lkatta-coeur = { path = "../lkatta-coeur" }
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
 fastrand = "2"
+ab_glyph = "0.2"
+serde_json = "1"
+lkatta-liaison = { path = "../lkatta-liaison" }
 
 [dev-dependencies]
 lkatta-coeur = { path = "../lkatta-coeur", features = ["essais"] }

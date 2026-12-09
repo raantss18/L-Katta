@@ -126,17 +126,14 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         cœur lit un fichier par l'outil Linux du bureau (Ollama local)
       - [x] 6a-4a (2026-12-09) : crate `lkatta-bulle` avec le maki (comportement, dessin) et la
         saisie de texte ; fils de discussion et `Entry` dans le cœur ; construit pour Android
-      - [ ] 6a-4b : la bulle de discussion. Ce qui bloque, à faire dans l'ordre :
-        1. Trait `Plateforme` (dans lkatta-bulle) pour ce que les panneaux lisent du bureau :
-           modèles locaux (`local::etat`, `rag::*`), mise à jour (`maj`), appareils liés
-           (`liaison::voisins`, `qr_modules`, `empreinte`, `noms_appareils`), gestionnaire de
-           paquets, environnement, À propos
-        2. Terminal : `console::Console` derrière un trait (grille de cellules à dessiner, écrire,
-           taille), alacritty_terminal reste au bureau ; `liaison::Element` en type simple
-        3. Couper `Chat` : état (champs, défilement, sélecteurs, historique) dans lkatta-bulle ;
-           actions (`/commandes`, liaison, admin, mails, console) au bureau par la `Plateforme`
-        4. Déplacer draw.rs, puis vérifier les aperçus (`lkatta apercu-fils`, `apercu-appareils`,
-           `apercu-terminal`) image par image avant et après
+      - [x] 6a-4b (2026-12-09) : la bulle de discussion. Dessin (`draw.rs`) et état (`etat.rs` :
+        actions, champs, sélecteurs, panneau, historique) dans lkatta-bulle ; le dessin lit le
+        trait `Vue` (la `Chat` du bureau l'implémente) et le terminal par le trait `Terminal` ;
+        onglets propres au bureau dans src/mascot/onglets.rs. Aperçus comparés avant/après : rendu
+        identique (seules l'heure et l'empreinte tirée au hasard varient, comme avant)
+      - [ ] 6a-5 (avec 6b) : la logique de la bulle (envoi au cerveau, /commandes, actions du
+        panneau) reste dans src/chat.rs ; Android écrira son contrôleur qui implémente `Vue`, et
+        ce qui se révèle commun remontera dans lkatta-bulle à ce moment-là
     - [ ] 6b. Coquille Android, maki au bord de l'écran, bulle du bureau, moteur gratuit (AVD `lkatta_tab`)
     - [ ] 6c. Liaison : appairage, Keystore, ordinateurs (parler, administrer, terminal, fichiers), `abonner`
     - [ ] 6d. Notifications d'Android : écoute, tri, résumés

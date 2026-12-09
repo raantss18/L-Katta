@@ -3,8 +3,15 @@
 //! écran), dessin (`dessin`, une image tiny-skia) et saisie de texte (`saisie`). Chaque
 //! plateforme affiche l'image et remet les événements (appui, glisser, texte, molette).
 
-pub use lkatta_coeur::{conseils, especes};
+#[macro_use]
+extern crate lkatta_coeur;
+
+pub use lkatta_coeur::{brain, conseils, especes, flux, markdown, paths};
 
 pub mod behavior;
 pub mod dessin;
+pub mod draw;
+pub mod etat;
 pub mod saisie;
+pub mod terminal;
+pub mod vue;

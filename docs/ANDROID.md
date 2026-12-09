@@ -129,7 +129,7 @@ L-Katta/
   crates/lkatta-liaison/   protocole de la liaison (fait, 0.3.9)
   crates/lkatta-coeur/     cerveau, moteur, flux, markdown, mémoire, rappels, langues, règles,
                            tri des notifications ; trait `Hote` pour tout ce qui touche la machine
-  crates/lkatta-bulle/     chat.rs (état), draw.rs (dessin), dessin.rs (le maki) : image en sortie,
+  crates/lkatta-bulle/     etat.rs + vue.rs (état, trait Vue), draw.rs (dessin), dessin.rs (le maki) : image en sortie,
                            événements (appui, glisser, texte, molette) en entrée
   src/                     le bureau : Wayland / X11, outils Linux, `Hote` pour Linux
   apps/lkatta-android/     cdylib : `Hote` pour Android (JNI), boucle de la bulle
@@ -161,7 +161,8 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   (6a-3) cerveau, moteur, flux, mémoire, souvenirs, recherche, tri et stockage des notifications,
   clés, numéro des demandes ; outils et consignes de la plateforme par `Hote` ; (6a-4a)
   `lkatta-bulle` : le maki (comportement, dessin) et la saisie ; fils de discussion dans le cœur.
-  Reste (6a-4b) : la bulle de discussion, derrière un trait `Plateforme` (docs/TODO.md). `tool/android-coeur.sh` vérifie qu'il se construit pour Android.
+  (6a-4b) le dessin de la bulle et son état, qui lisent le trait `Vue` (et `Terminal`) ;
+  chaque plateforme dessine ses onglets de réglages avec la boîte à outils `Ui`. `tool/android-coeur.sh` vérifie qu'il se construit pour Android.
 - **6b. Coquille Android et bulle flottante** : APK qui montre le maki au bord et la bulle du
   bureau, discussion avec le moteur gratuit, réglages, historique. Émulateur `lkatta_tab`, puis
   tablette. *(deux sessions)*

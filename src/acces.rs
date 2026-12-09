@@ -6,6 +6,7 @@
 //! arrive : réponse du maki, nouvelles lignes du terminal (quand il se pose), question posée,
 //! mot de passe demandé. Le mot de passe n'est jamais décrit, seul le nombre de caractères.
 
+use lkatta_bulle::vue::Vue;
 use std::hash::{Hash, Hasher};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex};

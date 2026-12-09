@@ -26,7 +26,7 @@ use zeroize::Zeroizing;
 
 use crate::paths;
 
-pub use lkatta_liaison::{Appareil, Genre, Notif, empreinte, lire_qr, privee, qr_modules, qr_texte};
+pub use lkatta_liaison::{Appareil, Genre, Notif, empreinte, lire_qr, privee, qr_texte};
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()

@@ -48,6 +48,10 @@ pub fn disponible() -> bool {
     BULLE.load(Ordering::Relaxed) && *OUTILS.get_or_init(|| crate::config::which("script") && crate::config::which("setsid"))
 }
 
+// Cases, couleurs, question fermée, boutons et taille du texte : partagés avec Android
+// (lkatta-bulle::terminal), comme le trait `Terminal` que la console remplit pour le dessin.
+pub use lkatta_bulle::terminal::{Act, Case, Question, Teinte, zoom};
+
 pub fn racine() -> PathBuf {
     paths::data_dir().join("console")
 }
@@ -268,49 +272,6 @@ fn sans_entete(brut: &[u8]) -> Vec<u8> {
     b[..fin].to_vec()
 }
 
-/// Un bouton de la carte du terminal.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Act {
-    Copier,
-    Reduire,
-    Afficher,
-    Fermer,
-    /// Ctrl+C.
-    Interrompre,
-    /// Réponse à la question fermée (true = oui).
-    Repondre(bool),
-    /// Clic dans le terminal : le clavier y va.
-    Focus,
-    /// Texte plus grand ou plus petit.
-    Plus,
-    Moins,
-}
-
-static ZOOM: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-
-fn zoom_file() -> PathBuf {
-    racine().join("taille")
-}
-
-/// Facteur de taille du texte du terminal (0,8 à 1,8), gardé d'une fois sur l'autre.
-pub fn facteur() -> f32 {
-    let z = ZOOM.load(Ordering::Relaxed);
-    if z != 0 {
-        return f32::from_bits(z);
-    }
-    let f = std::fs::read_to_string(zoom_file()).ok().and_then(|s| s.trim().parse::<f32>().ok()).unwrap_or(1.0).clamp(0.8, 1.8);
-    ZOOM.store(f.to_bits(), Ordering::Relaxed);
-    f
-}
-
-pub fn zoom(d: f32) {
-    let f = ((facteur() + d) * 10.0).round() / 10.0;
-    let f = f.clamp(0.8, 1.8);
-    ZOOM.store(f.to_bits(), Ordering::Relaxed);
-    let _ = std::fs::create_dir_all(racine());
-    let _ = std::fs::write(zoom_file(), f.to_string());
-}
-
 /// Le terminal de la commande attend un mot de passe : écho coupé, mode ligne (sudo).
 /// `None` quand on ne peut pas le savoir (Flatpak, terminal pas encore noté).
 pub(crate) fn echo_coupe(d: &Path) -> Option<bool> {
@@ -335,33 +296,6 @@ pub(crate) fn echo_coupe(d: &Path) -> Option<bool> {
         }
         Some(t.c_lflag & libc::ECHO == 0 && t.c_lflag & libc::ICANON != 0)
     }
-
-/// Couleur d'une case, à accorder au thème par le dessin.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub enum Teinte {
-    Defaut,
-    /// Couleur ANSI 0..15.
-    Ansi(u8),
-    Rgb(u8, u8, u8),
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Case {
-    pub c: char,
-    pub fg: Teinte,
-    pub bg: Teinte,
-    pub gras: bool,
-    pub large: bool,
-}
-
-/// Question fermée vue à la dernière ligne (« [O/n] », « (y/N) ») : ce que chaque bouton tape.
-#[derive(Debug, Clone, PartialEq)]
-pub struct Question {
-    pub oui: String,
-    pub non: String,
-    /// Réponse par défaut (la lettre en majuscule) : true = oui.
-    pub defaut_oui: Option<bool>,
-}
 
 /// Lit la question fermée d'une ligne (testable).
 pub fn question(ligne: &str) -> Option<Question> {
@@ -784,5 +718,48 @@ mod tests {
         assert_eq!(c.code, Some(0));
         assert!(c.question().is_none());
         let _ = std::fs::remove_dir_all(&d);
+    }
+}
+
+/// Ce que la bulle (lkatta-bulle) lit de la console pour la dessiner.
+impl lkatta_bulle::terminal::Terminal for Console {
+    fn titre(&self) -> &str {
+        &self.titre
+    }
+    fn code(&self) -> Option<i32> {
+        self.code
+    }
+    fn cols(&self) -> usize {
+        self.cols
+    }
+    fn lignes(&self) -> usize {
+        self.lignes
+    }
+    fn focus(&self) -> bool {
+        self.focus
+    }
+    fn reduite(&self) -> bool {
+        self.reduite
+    }
+    fn points(&self) -> usize {
+        self.points
+    }
+    fn change(&self) -> u64 {
+        self.change
+    }
+    fn en_cours(&self) -> bool {
+        Console::en_cours(self)
+    }
+    fn mot_de_passe(&self) -> bool {
+        Console::mot_de_passe(self)
+    }
+    fn question(&self) -> Option<Question> {
+        Console::question(self)
+    }
+    fn defilee(&self) -> bool {
+        Console::defilee(self)
+    }
+    fn ecran(&self) -> (Vec<Vec<Case>>, Option<(usize, usize)>) {
+        Console::ecran(self)
     }
 }

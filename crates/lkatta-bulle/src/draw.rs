@@ -1,6 +1,8 @@
 //! Dessin vectoriel du maki catta et des bulles (tiny-skia + ab_glyph).
 //! Repère du personnage : origine entre les pattes au sol, y vers le bas, regard à droite.
 
+use crate::vue::Vue;
+
 use ab_glyph::{Font, FontVec, GlyphId, PxScale, ScaleFont, VariableFont, point};
 use tiny_skia::{
     Color, FillRule, LineCap, Paint, PathBuilder, Pixmap, PremultipliedColorU8, Rect, Stroke, Transform,
@@ -24,12 +26,12 @@ fn pal() -> Pal {
 }
 
 /// Mélange de deux couleurs (k = part de `b`).
-fn mix(a: (u8, u8, u8), b: (u8, u8, u8), k: f32) -> (u8, u8, u8) {
+pub fn mix(a: (u8, u8, u8), b: (u8, u8, u8), k: f32) -> (u8, u8, u8) {
     let m = |x: u8, y: u8| (x as f32 + (y as f32 - x as f32) * k).round() as u8;
     (m(a.0, b.0), m(a.1, b.1), m(a.2, b.2))
 }
 
-pub(crate) fn paint(c: (u8, u8, u8)) -> Paint<'static> {
+pub fn paint(c: (u8, u8, u8)) -> Paint<'static> {
     let mut p = Paint::default();
     p.set_color_rgba8(c.0, c.1, c.2, 255);
     p.anti_alias = true;
@@ -155,12 +157,12 @@ pub struct Text {
 }
 
 /// Polices intégrées (OFL) : le même rendu sur toutes les machines.
-const ATKINSON: &[u8] = include_bytes!("../../assets/fonts/AtkinsonHyperlegible-Regular.ttf");
-const ATKINSON_GRAS: &[u8] = include_bytes!("../../assets/fonts/AtkinsonHyperlegible-Bold.ttf");
-const ALEGREYA: &[u8] = include_bytes!("../../assets/fonts/Alegreya-wght.ttf");
+const ATKINSON: &[u8] = include_bytes!("../../../assets/fonts/AtkinsonHyperlegible-Regular.ttf");
+const ATKINSON_GRAS: &[u8] = include_bytes!("../../../assets/fonts/AtkinsonHyperlegible-Bold.ttf");
+const ALEGREYA: &[u8] = include_bytes!("../../../assets/fonts/Alegreya-wght.ttf");
 /// Émojis en noir et blanc (dessinés à l'encre comme le reste du carnet) : les émojis en
 /// couleur du système sont des images, que le rendu du texte ne sait pas lire.
-const NOTO_EMOJI: &[u8] = include_bytes!("../../assets/fonts/NotoEmoji-wght.ttf");
+const NOTO_EMOJI: &[u8] = include_bytes!("../../../assets/fonts/NotoEmoji-wght.ttf");
 
 fn emoji() -> Option<&'static FontVec> {
     use std::sync::OnceLock;
@@ -668,7 +670,7 @@ pub fn hit(r: R, p: (f32, f32)) -> bool {
     p.0 >= r.0 && p.0 <= r.0 + r.2 && p.1 >= r.1 && p.1 <= r.1 + r.3
 }
 
-pub(crate) fn rrect(pm: &mut Pixmap, r: R, rad: f32, fill: &Paint, stroke: Option<((u8, u8, u8), f32)>) {
+pub fn rrect(pm: &mut Pixmap, r: R, rad: f32, fill: &Paint, stroke: Option<((u8, u8, u8), f32)>) {
     let (l, t, w, h) = r;
     let (rr, b) = (l + w, t + h);
     let rad = rad.min(w / 2.0).min(h / 2.0);
@@ -711,14 +713,14 @@ pub struct ChatLayout {
     /// Pastille « modèle » de l'en-tête (ouvre le sélecteur).
     pub chip: R,
     /// Zones du sélecteur de modèles.
-    pub picks: Vec<(R, crate::chat::Pick)>,
+    pub picks: Vec<(R, crate::etat::Pick)>,
     pub picker: Option<R>,
     /// Bouton des réglages (roue dentée).
     pub gear: R,
     /// Loupe de la recherche approfondie (côté Discussion) : un clic l'allume ou l'éteint.
     pub mode: R,
     /// Interrupteur Discussion · Code.
-    pub cotes: Vec<(R, crate::fils::Cote)>,
+    pub cotes: Vec<(R, lkatta_coeur::fils::Cote)>,
     /// Bouton de l'historique des fils, et ligne du fil ouvert (un clic ouvre l'historique).
     pub histo_btn: R,
     pub fil: R,
@@ -730,23 +732,23 @@ pub struct ChatLayout {
     pub joindre: Option<R>,
     pub pieces: Vec<(R, usize)>,
     /// Zones de l'historique, et son champ (recherche ou chemin).
-    pub histo: Vec<(R, crate::chat::HistoAct)>,
+    pub histo: Vec<(R, crate::etat::HistoAct)>,
     pub histo_champ: Option<R>,
     /// Actions sur le texte copié (zone, n° d'action).
     pub presse: Vec<(R, usize)>,
-    pub picks_panel: Vec<(R, crate::chat::Act)>,
+    pub picks_panel: Vec<(R, crate::etat::Act)>,
     /// Hauteur du contenu du panneau et de sa zone visible (px logiques non mis à l'échelle).
     pub panel_content: f32,
     pub panel_view: f32,
     /// Boutons et zones de la carte du terminal.
-    pub console: Vec<(R, crate::console::Act)>,
+    pub console: Vec<(R, crate::terminal::Act)>,
 }
 
 /// Hauteur du sélecteur de modèles (avant mise à l'échelle).
 
 /// Le sélecteur, le panneau de réglages ou l'historique occupe la bulle.
-fn zone(chat: &crate::chat::Chat) -> bool {
-    chat.picker.is_some() || chat.panneau.is_some() || chat.histo.is_some()
+fn zone(chat: &dyn Vue) -> bool {
+    chat.picker().is_some() || chat.panneau().is_some() || chat.histo().is_some()
 }
 
 const ROW_H: f32 = 31.0;
@@ -758,7 +760,7 @@ fn tri(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, up: bool, c: (u8, u8, u8)) {
 }
 
 /// Coche dessinée.
-fn check(pm: &mut Pixmap, x: f32, y: f32, s: f32, c: (u8, u8, u8)) {
+pub fn check(pm: &mut Pixmap, x: f32, y: f32, s: f32, c: (u8, u8, u8)) {
     let mut pb = PathBuilder::new();
     pb.move_to(x, y + 5.0 * s);
     pb.line_to(x + 3.5 * s, y + 8.5 * s);
@@ -768,14 +770,14 @@ fn check(pm: &mut Pixmap, x: f32, y: f32, s: f32, c: (u8, u8, u8)) {
     }
 }
 
-fn short(s: &str, n: usize) -> String {
+pub fn short(s: &str, n: usize) -> String {
     if s.chars().count() <= n { s.to_string() } else { format!("{}…", s.chars().take(n - 1).collect::<String>()) }
 }
 
 /// Sélecteur de modèles, dans la zone (x, y, w, h) de la bulle.
-fn draw_picker(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s: f32, lay: &mut ChatLayout) {
-    use crate::chat::{CATS, Pick};
-    let Some(p) = &chat.picker else { return };
+fn draw_picker(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, area: R, s: f32, lay: &mut ChatLayout) {
+    use crate::etat::{CATS, Pick};
+    let Some(p) = chat.picker() else { return };
     let (x, y, w, h) = area;
     lay.picker = Some(area);
     let acc = th().acc;
@@ -794,7 +796,7 @@ fn draw_picker(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, 
     // Catégories (seulement si le moteur note ses modèles).
     if has_quality {
         let mut cx = x;
-        for (i, label) in CATS.iter().map(|(_, l)| crate::lang::trd(l)).enumerate() {
+        for (i, label) in CATS.iter().map(|(_, l)| lkatta_coeur::lang::trd(l)).enumerate() {
             let lw = text.width(11.0 * s, label) + 16.0 * s;
             if cx + lw > x + w {
                 cx = x;
@@ -1080,8 +1082,8 @@ fn plain(t: &str) -> Vec<crate::markdown::Span> {
     vec![crate::markdown::Span { t: t.to_string(), ..Default::default() }]
 }
 
-fn chat_lines(text: &Text, chat: &crate::chat::Chat, size: f32, w: f32) -> Vec<LigneChat> {
-    use crate::chat::Entry;
+fn chat_lines(text: &Text, chat: &dyn Vue, size: f32, w: f32) -> Vec<LigneChat> {
+    use crate::etat::Entry;
     use crate::markdown::{Bloc, blocs};
     let mut out = vec![];
     let push_md = |out: &mut Vec<LigneChat>, t: &str, copy: Option<String>| {
@@ -1129,7 +1131,7 @@ fn chat_lines(text: &Text, chat: &crate::chat::Chat, size: f32, w: f32) -> Vec<L
             }
         }
     };
-    for e in &chat.entries {
+    for e in chat.entries() {
         match e {
             Entry::Maki(t) => push_md(&mut out, t, Some(crate::markdown::brut(t))),
             Entry::User(t) | Entry::Info(t) | Entry::Error(t) => {
@@ -1148,7 +1150,7 @@ fn chat_lines(text: &Text, chat: &crate::chat::Chat, size: f32, w: f32) -> Vec<L
         out.push(LigneChat { segs: vec![], c: th().text, right: false, k: 0.45, copy: None, indent: 0.0, code: false });
     }
     // Réponse en train d'arriver.
-    let f = crate::flux::visible(&chat.flux);
+    let f = crate::flux::visible(&chat.flux());
     if !f.is_empty() {
         push_md(&mut out, &f, None);
     }
@@ -1157,7 +1159,7 @@ fn chat_lines(text: &Text, chat: &crate::chat::Chat, size: f32, w: f32) -> Vec<L
 
 /// Bulle de discussion ancrée au point (ax, ay) (tête du maki), au-dessus si `above`.
 #[allow(clippy::too_many_arguments)]
-pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f32, ay: f32, above: bool, bx: f32, by: f32, s: f32, caret: bool, focused: bool, time: f32) -> ChatLayout {
+pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f32, above: bool, bx: f32, by: f32, s: f32, caret: bool, focused: bool, time: f32) -> ChatLayout {
     let size = 14.0 * s;
     let pad = 12.0 * s;
     let w = chat_width(chat, s);
@@ -1181,7 +1183,7 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     let milieu = h - (pad + header_h + confirm_h + presse_h + pieces_h + 8.0 * s + input_h + pad);
     // Échanges : les dernières lignes qui tiennent (au-dessus du terminal replié s'il est là).
     let place = if console_visible(chat) || zone(chat) { 0.0 } else { milieu - console_h };
-    let end = lines.len().saturating_sub(chat.scroll.min(lines.len().saturating_sub(1)));
+    let end = lines.len().saturating_sub(chat.scroll().min(lines.len().saturating_sub(1)));
     let mut start = end;
     let mut pris = 0.0;
     while start > 0 && pris + lh * lines[start - 1].k <= place {
@@ -1231,9 +1233,9 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     let sx = x + pad + titre_w + 10.0 * s;
     let sw_r = (sx, ty0, w1 + w2, 20.0 * s);
     rrect(pm, sw_r, 5.0 * s, &paint_a(th().field, 0.55), Some((th().field_border, 1.0)));
-    for (i, (lab, lw, c)) in [(l1, w1, crate::fils::Cote::Discussion), (l2, w2, crate::fils::Cote::Code)].into_iter().enumerate() {
+    for (i, (lab, lw, c)) in [(l1, w1, lkatta_coeur::fils::Cote::Discussion), (l2, w2, lkatta_coeur::fils::Cote::Code)].into_iter().enumerate() {
         let r = (sx + if i == 0 { 0.0 } else { w1 }, ty0, lw, 20.0 * s);
-        let actif = chat.cote == c;
+        let actif = chat.cote() == c;
         if actif {
             rrect(pm, (r.0 + 2.0 * s, r.1 + 2.0 * s, r.2 - 4.0 * s, r.3 - 4.0 * s), 4.0 * s, &paint(th().acc), None);
         }
@@ -1243,8 +1245,8 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     }
     let mut gauche = sx + w1 + w2 + 6.0 * s;
     // Loupe (recherche approfondie), côté Discussion seulement.
-    if chat.cote == crate::fils::Cote::Discussion && chat.picker.is_none() && chat.panneau.is_none() {
-        let actif = chat.mode == crate::brain::Mode::Recherche;
+    if chat.cote() == lkatta_coeur::fils::Cote::Discussion && chat.picker().is_none() && chat.panneau().is_none() {
+        let actif = chat.mode() == crate::brain::Mode::Recherche;
         lay.mode = (gauche, ty0, 20.0 * s, 20.0 * s);
         rrect(pm, lay.mode, 10.0 * s, &paint(if actif { th().acc } else { th().chip }), Some((th().field_border, 1.0)));
         loupe(pm, lay.mode.0 + 9.0 * s, lay.mode.1 + 9.0 * s, 4.2 * s, if actif { th().acc_text } else { th().chip_text }, s);
@@ -1253,14 +1255,14 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     // Boutons historique et réglages, puis la pastille du modèle dans la place qui reste.
     let droite = lay.close.0 - 6.0 * s;
     let place = droite - gauche - 2.0 * (20.0 * s + 6.0 * s);
-    let chip_label = if chat.picker.is_some() {
+    let chip_label = if chat.picker().is_some() {
         t!("Fermer la liste").to_string()
-    } else if chat.panneau.is_some() {
+    } else if chat.panneau().is_some() {
         t!("Réglages").to_string()
-    } else if chat.histo.is_some() {
+    } else if chat.histo().is_some() {
         t!("Historique").to_string()
-    } else if !chat.engine.is_empty() {
-        chat.engine.clone()
+    } else if !chat.engine().is_empty() {
+        chat.engine().to_string()
     } else {
         let (i, nom) = chat.engines().first().cloned().unwrap_or_default();
         let m = chat.current_model(i);
@@ -1276,21 +1278,21 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     lay.chip = (droite - cw, ty0, cw, 20.0 * s);
     rrect(pm, lay.chip, 10.0 * s, &paint(th().chip), Some((th().field_border, 1.0)));
     text.draw(pm, fs, lay.chip.0 + 8.0 * s, lay.chip.1 + (20.0 * s - text.line_height(fs)) / 2.0, &label, th().chip_text);
-    tri(pm, lay.chip.0 + cw - 11.0 * s, lay.chip.1 + 10.0 * s, 3.5 * s, chat.picker.is_some(), th().chip_text);
+    tri(pm, lay.chip.0 + cw - 11.0 * s, lay.chip.1 + 10.0 * s, 3.5 * s, chat.picker().is_some(), th().chip_text);
     lay.gear = (lay.chip.0 - 26.0 * s, ty0, 20.0 * s, 20.0 * s);
-    rrect(pm, lay.gear, 10.0 * s, &paint(if chat.panneau.is_some() { th().acc } else { th().chip }), Some((th().field_border, 1.0)));
-    gear(pm, lay.gear.0 + 10.0 * s, lay.gear.1 + 10.0 * s, 6.5 * s, if chat.panneau.is_some() { th().acc_text } else { th().chip_text });
+    rrect(pm, lay.gear, 10.0 * s, &paint(if chat.panneau().is_some() { th().acc } else { th().chip }), Some((th().field_border, 1.0)));
+    gear(pm, lay.gear.0 + 10.0 * s, lay.gear.1 + 10.0 * s, 6.5 * s, if chat.panneau().is_some() { th().acc_text } else { th().chip_text });
     lay.histo_btn = (lay.gear.0 - 26.0 * s, ty0, 20.0 * s, 20.0 * s);
-    rrect(pm, lay.histo_btn, 10.0 * s, &paint(if chat.histo.is_some() { th().acc } else { th().chip }), Some((th().field_border, 1.0)));
-    horloge(pm, lay.histo_btn.0 + 10.0 * s, lay.histo_btn.1 + 10.0 * s, 6.0 * s, if chat.histo.is_some() { th().acc_text } else { th().chip_text }, s);
+    rrect(pm, lay.histo_btn, 10.0 * s, &paint(if chat.histo().is_some() { th().acc } else { th().chip }), Some((th().field_border, 1.0)));
+    horloge(pm, lay.histo_btn.0 + 10.0 * s, lay.histo_btn.1 + 10.0 * s, 6.0 * s, if chat.histo().is_some() { th().acc_text } else { th().chip_text }, s);
     // Ligne du fil ouvert : projet (côté Code) et titre ; un clic ouvre l'historique.
     {
         let fy = ty0 + 24.0 * s;
         let fz = size * 0.78;
         let mut fx = x + pad;
         lay.fil = (x + pad, fy - 2.0 * s, inner, FIL_H * s);
-        if chat.cote == crate::fils::Cote::Code {
-            let projet = chat.fil.dossier.as_deref().map(crate::fils::nom_projet).unwrap_or_else(|| "~".into());
+        if chat.cote() == lkatta_coeur::fils::Cote::Code {
+            let projet = chat.fil().dossier.as_deref().map(lkatta_coeur::fils::nom_projet).unwrap_or_else(|| "~".into());
             dossier_ico(pm, fx + 6.0 * s, fy + text.line_height(fz) / 2.0, 5.5 * s, th().acc, s);
             fx += 15.0 * s;
             let g = police(text, St::Gras);
@@ -1300,24 +1302,24 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
         // Qui répond : « sur : ici » ou « sur : portable » (appareils liés seulement) ; un clic
         // passe à l'appareil suivant, puis revient ici.
         let mut droite = x + pad + inner;
-        if chat.distant.is_some() || !crate::liaison::noms_appareils().is_empty() {
-            let lab = match &chat.distant {
+        if chat.distant().is_some() || chat.appareils_lies() {
+            let lab = match chat.distant() {
                 Some(nom) => t!("sur : {}", nom),
                 None => t!("sur : ici").to_string(),
             };
             let g = police(text, St::Gras);
             let lw = g.width(fz * 0.95, &lab);
             let r = (droite - lw - 14.0 * s, fy - 3.0 * s, lw + 14.0 * s, text.line_height(fz) + 6.0 * s);
-            let (fond, encre) = if chat.distant.is_some() { (th().acc, th().acc_text) } else { (th().chip, th().chip_text) };
+            let (fond, encre) = if chat.distant().is_some() { (th().acc, th().acc_text) } else { (th().chip, th().chip_text) };
             rrect(pm, r, r.3 / 2.0, &paint(fond), Some((th().field_border, 1.0)));
             g.draw(pm, fz * 0.95, r.0 + 7.0 * s, fy + 0.5 * s, &lab, encre);
             lay.distant = Some(r);
             droite = r.0 - 8.0 * s;
         }
-        let titre = if chat.fil.titre.trim().is_empty() {
-            if chat.entries.iter().any(|e| matches!(e, crate::chat::Entry::User(_))) { t!("Fil en cours").to_string() } else { t!("Nouveau fil").to_string() }
+        let titre = if chat.fil().titre.trim().is_empty() {
+            if chat.entries().iter().any(|e| matches!(e, crate::etat::Entry::User(_))) { t!("Fil en cours").to_string() } else { t!("Nouveau fil").to_string() }
         } else {
-            chat.fil.titre.clone()
+            chat.fil().titre.clone()
         };
         let maxw = droite - fx;
         let mut t = titre.clone();
@@ -1331,11 +1333,11 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
         line(pm, Transform::identity(), (x + pad, base), (x + pad + inner, base), 0.6 * s, mix(th().bg, th().edge, 0.25));
     }
 
-    if chat.picker.is_some() {
+    if chat.picker().is_some() {
         draw_picker(pm, text, chat, (x + pad, y + pad + header_h, inner, milieu), s, &mut lay);
-    } else if chat.panneau.is_some() {
+    } else if chat.panneau().is_some() {
         draw_panel(pm, text, chat, (x + pad, y + pad + header_h, inner, milieu), s, &mut lay);
-    } else if chat.histo.is_some() {
+    } else if chat.histo().is_some() {
         draw_histo(pm, text, chat, (x + pad, y + pad + header_h, inner, milieu), s, &mut lay);
     }
     // Historique.
@@ -1437,7 +1439,7 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
         let sz = 12.0 * s;
         let mut px = x + pad;
         let mut py = cy + 6.0 * s;
-        let mut items: Vec<(String, Option<usize>)> = chat.pieces.iter().enumerate().map(|(i, p)| (p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), Some(i))).collect();
+        let mut items: Vec<(String, Option<usize>)> = chat.pieces().iter().enumerate().map(|(i, p)| (p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), Some(i))).collect();
         if chat.choix_en_cours() {
             items.push((t!("La fenêtre de choix est ouverte…").to_string(), None));
         }
@@ -1470,9 +1472,9 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
     lay.input = input;
     rrect(pm, input, 10.0 * s, &paint(th().field), Some((th().field_border, 1.0)));
     let ty = input.1 + (input_h - lh) / 2.0;
-    if chat.busy && chat.confirm.is_none() {
+    if chat.busy() && chat.confirm().is_none() {
         let dots = ".".repeat(1 + ((time * 3.0) as usize % 3));
-        let sec = chat.debut.map(|d| d.elapsed().as_secs()).unwrap_or(0);
+        let sec = chat.debut().map(|d| d.elapsed().as_secs()).unwrap_or(0);
         let temps = if sec >= 60 { format!(" {} min {:02} s", sec / 60, sec % 60) } else if sec >= 3 { format!(" {sec} s") } else { String::new() };
         text.draw(pm, size, input.0 + 10.0 * s, ty, &format!("{}{dots}{temps}", t!("Je réfléchis")), th().soft);
         // Bouton Arrêter, dans la saisie : tâche trop longue ou demande mal partie.
@@ -1484,13 +1486,13 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
         rrect(pm, (r.0 + 9.0 * s, r.1 + r.3 / 2.0 - 3.5 * s, 7.0 * s, 7.0 * s), 1.2 * s, &paint(th().bg), None);
         text.draw(pm, sz, r.0 + 21.0 * s, r.1 + (r.3 - text.line_height(sz)) / 2.0, lab, th().bg);
         lay.stop = Some(r);
-    } else if chat.input.is_empty() {
+    } else if chat.input().is_empty() {
         joindre_btn(pm, chat, input, s, &mut lay);
-        let hint = if chat.histo.is_some() {
+        let hint = if chat.histo().is_some() {
             t!("Tape pour chercher un fil · Entrée : ouvrir · Échap : fermer")
-        } else if !chat.pieces.is_empty() {
+        } else if !chat.pieces().is_empty() {
             t!("Que veux-tu que j'en fasse ?")
-        } else if let Some(nom) = &chat.distant {
+        } else if let Some(nom) = chat.distant() {
             &*t!("Écris au maki de « {} »…", nom)
         } else if focused {
             t!("Écris ici… (Entrée : envoyer, Échap : fermer)")
@@ -1505,8 +1507,8 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
         joindre_btn(pm, chat, input, s, &mut lay);
         // Fenêtre visible autour du curseur, sélection surlignée (le trombone garde sa place).
         let maxw = inner - if lay.joindre.is_some() { 48.0 } else { 20.0 } * s;
-        let cs: Vec<char> = chat.input.texte().chars().collect();
-        let cur = chat.input.curseur.min(cs.len());
+        let cs: Vec<char> = chat.input().texte().chars().collect();
+        let cur = chat.input().curseur.min(cs.len());
         let wd = |a: usize, b: usize| text.width(size, &cs[a..b].iter().collect::<String>());
         let mut v0 = 0;
         while v0 < cur && wd(v0, cur) > maxw - 12.0 * s {
@@ -1519,7 +1521,7 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
         let x0 = input.0 + 10.0 * s;
         lay.input_off = v0;
         lay.input_x = (v0..=v1).map(|i| x0 + wd(v0, i)).collect();
-        if let Some((a, b)) = chat.input.selection() {
+        if let Some((a, b)) = chat.input().selection() {
             let (a, b) = (a.clamp(v0, v1), b.clamp(v0, v1));
             if b > a {
                 let (xa, xb) = (lay.input_x[a - v0], lay.input_x[b - v0]);
@@ -1534,7 +1536,7 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
         }
     }
     // Un glisser de fichiers passe au-dessus : la bulle entière devient la zone de dépôt.
-    if chat.depot_survol {
+    if chat.depot_survol() {
         let r = lay.rect;
         let z = (r.0 + 6.0 * s, r.1 + 6.0 * s, r.2 - 12.0 * s, r.3 - 12.0 * s);
         rrect(pm, z, 12.0 * s, &paint_a(th().bg, 0.88), Some((th().acc, 2.0 * s)));
@@ -1552,8 +1554,8 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, ax: f
 /// le début et la fin, et le nombre de lignes passées, pour que la bulle tienne à l'écran sans
 /// rien cacher en douce. Seule source pour le dessin ET pour `chat_height` (placement) : si les
 /// deux comptaient différemment, la bulle serait placée hors de l'écran (pointe seule visible).
-fn confirm_lignes(text: &Text, chat: &crate::chat::Chat, size: f32, largeur: f32) -> Vec<String> {
-    let mut l = chat.confirm.as_ref().map(|q| text.wrap(size * 0.95, q, largeur)).unwrap_or_default();
+fn confirm_lignes(text: &Text, chat: &dyn Vue, size: f32, largeur: f32) -> Vec<String> {
+    let mut l = chat.confirm().as_ref().map(|q| text.wrap(size * 0.95, q, largeur)).unwrap_or_default();
     if l.len() > 18 {
         let n = l.len();
         let fin = l.split_off(n - 5);
@@ -1566,7 +1568,7 @@ fn confirm_lignes(text: &Text, chat: &crate::chat::Chat, size: f32, largeur: f32
 
 /// Hauteur de la bulle : celle choisie par la personne, la même pour toutes les sections. Elle
 /// ne grandit que si une question Oui/Non très longue ou le terminal ne tiendraient pas.
-pub fn chat_height(text: &Text, chat: &crate::chat::Chat, s: f32) -> f32 {
+pub fn chat_height(text: &Text, chat: &dyn Vue, s: f32) -> f32 {
     let size = 14.0 * s;
     let lh = text.line_height(size);
     let w = chat_width(chat, s);
@@ -1589,8 +1591,8 @@ const FIL_H: f32 = 20.0;
 
 /// La rangée « Texte copié » s'affiche-t-elle ? (pas pendant un panneau, une question, une réponse)
 /// Hauteur de la rangée des fichiers joints (une ou deux lignes de pastilles).
-fn pieces_h(chat: &crate::chat::Chat, s: f32) -> f32 {
-    let n = chat.pieces.len() + chat.choix_en_cours() as usize;
+fn pieces_h(chat: &dyn Vue, s: f32) -> f32 {
+    let n = chat.pieces().len() + chat.choix_en_cours() as usize;
     if n == 0 || zone(chat) {
         0.0
     } else if n <= 2 {
@@ -1621,12 +1623,12 @@ fn trombone(pm: &mut Pixmap, cx: f32, cy: f32, s: f32, c: (u8, u8, u8)) {
 }
 
 /// Bouton trombone au bout de la saisie (pas dans l'historique ni les réglages).
-fn joindre_btn(pm: &mut Pixmap, chat: &crate::chat::Chat, input: R, s: f32, lay: &mut ChatLayout) {
-    if chat.histo.is_some() || chat.panneau.is_some() || chat.confirm.is_some() {
+fn joindre_btn(pm: &mut Pixmap, chat: &dyn Vue, input: R, s: f32, lay: &mut ChatLayout) {
+    if chat.histo().is_some() || chat.panneau().is_some() || chat.confirm().is_some() {
         return;
     }
     let r = (input.0 + input.2 - 32.0 * s, input.1 + 4.0 * s, 27.0 * s, input.3 - 8.0 * s);
-    let actif = !chat.pieces.is_empty() || chat.choix_en_cours();
+    let actif = !chat.pieces().is_empty() || chat.choix_en_cours();
     if actif {
         rrect(pm, r, 6.0 * s, &paint_a(th().acc, 0.16), None);
     }
@@ -1634,8 +1636,8 @@ fn joindre_btn(pm: &mut Pixmap, chat: &crate::chat::Chat, input: R, s: f32, lay:
     lay.joindre = Some(r);
 }
 
-fn presse_visible(chat: &crate::chat::Chat) -> bool {
-    !zone(chat) && chat.confirm.is_none() && !chat.busy && chat.presse_propose().is_some()
+fn presse_visible(chat: &dyn Vue) -> bool {
+    !zone(chat) && chat.confirm().is_none() && !chat.busy() && chat.presse_propose().is_some()
 }
 
 /// Zones cliquables d'une bulle de message.
@@ -1747,7 +1749,7 @@ pub fn fancy_bubble(pm: &mut Pixmap, text: &Text, bold: &Text, b: &super::behavi
     let tlh = bold.line_height(ts);
     let blh = text.line_height(bs);
     let pill_h = 24.0 * s;
-    let actions: Vec<&str> = actions.iter().map(|a| crate::lang::trd(a)).collect();
+    let actions: Vec<&str> = actions.iter().map(|a| lkatta_coeur::lang::trd(a)).collect();
     let pill_ws: Vec<f32> = actions.iter().map(|a| text.width(as_, a) + 22.0 * s).collect();
     let acts_w: f32 = pill_ws.iter().sum::<f32>() + 8.0 * s * actions.len().saturating_sub(1) as f32;
     let content_w = title_lines
@@ -1863,10 +1865,10 @@ fn dossier_ico(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, c: (u8, u8, u8), s: f3
 
 /// Historique des fils du côté affiché : recherche par le sens, nouveau fil, projets (côté
 /// Code), liste rangée par projet ou par date, suppression confirmée.
-fn draw_histo(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s: f32, lay: &mut ChatLayout) {
-    use crate::chat::{HistoAct as A, HistoSaisie};
-    use crate::fils::Cote;
-    let Some(h) = &chat.histo else { return };
+fn draw_histo(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, area: R, s: f32, lay: &mut ChatLayout) {
+    use crate::etat::{HistoAct as A, HistoSaisie};
+    use lkatta_coeur::fils::Cote;
+    let Some(h) = chat.histo() else { return };
     let (x, y, w, hh) = area;
     lay.picker = Some(area);
     let sz = 13.0 * s;
@@ -1900,7 +1902,7 @@ fn draw_histo(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
     let mut cy = y + 34.0 * s;
 
     // Côté Code : projets connus (nouveau fil dans ce projet) et « autre dossier ».
-    if chat.cote == Cote::Code {
+    if chat.cote() == Cote::Code {
         text.draw(pm, petit, x, cy + 3.0 * s, t!("Projets :"), th().soft);
         let mut px = x + text.width(petit, t!("Projets :")) + 8.0 * s;
         let mut rang = 0;
@@ -1921,7 +1923,7 @@ fn draw_histo(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
             cy += 28.0 * s;
         } else {
             for d in chat.projets().into_iter().take(6) {
-                let nom = crate::fils::nom_projet(&d);
+                let nom = lkatta_coeur::fils::nom_projet(&d);
                 let pw = text.width(petit, &nom) + 16.0 * s;
                 if px + pw > x + w {
                     if rang == 1 {
@@ -1932,7 +1934,7 @@ fn draw_histo(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
                     cy += 26.0 * s;
                 }
                 let r = (px, cy, pw, 22.0 * s);
-                let actuel = chat.fil.dossier.as_deref() == Some(d.as_str());
+                let actuel = chat.fil().dossier.as_deref() == Some(d.as_str());
                 pill(pm, text, r, &nom, th().acc, actuel, petit);
                 lay.histo.push((r, A::Projet(d)));
                 px += pw + 5.0 * s;
@@ -1957,10 +1959,10 @@ fn draw_histo(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
     // Liste : par projet (Code) ou par date (Discussion) ; par pertinence pendant une recherche.
     let fils = chat.histo_fils();
     let cherche = !h.requete.trim().is_empty();
-    let mut lignes: Vec<(Option<String>, Option<crate::fils::Resume>)> = vec![];
+    let mut lignes: Vec<(Option<String>, Option<lkatta_coeur::fils::Resume>)> = vec![];
     let mut groupe = String::new();
     let mut liste = fils.clone();
-    if chat.cote == Cote::Code && !cherche {
+    if chat.cote() == Cote::Code && !cherche {
         // Projets dans l'ordre de leur fil le plus récent, fils par date dans chaque projet.
         let ordre: Vec<String> = {
             let mut o: Vec<String> = vec![];
@@ -1977,10 +1979,10 @@ fn draw_histo(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
     for r in liste {
         let g = if cherche {
             String::new()
-        } else if chat.cote == Cote::Code {
-            crate::fils::nom_projet(r.dossier.as_deref().unwrap_or("~"))
+        } else if chat.cote() == Cote::Code {
+            lkatta_coeur::fils::nom_projet(r.dossier.as_deref().unwrap_or("~"))
         } else {
-            crate::lang::trd(crate::fils::periode(&r.maj)).to_string()
+            lkatta_coeur::lang::trd(lkatta_coeur::fils::periode(&r.maj)).to_string()
         };
         if !g.is_empty() && g != groupe {
             lignes.push((Some(g.clone()), None));
@@ -2010,18 +2012,18 @@ fn draw_histo(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
             continue;
         }
         let Some(r) = r else { continue };
-        let actuel = r.id == chat.fil.id;
+        let actuel = r.id == chat.fil().id;
         let rr = (x, cy, w, row_h - 3.0 * s);
         if actuel {
             rrect(pm, rr, 5.0 * s, &paint_a(th().acc, 0.16), None);
         }
-        let date = crate::fils::date_courte(&r.maj);
+        let date = lkatta_coeur::fils::date_courte(&r.maj);
         let dw = text.width(petit, &date);
         let xw = 18.0 * s;
         let maxw = w - dw - xw - 22.0 * s;
         let mut t = if r.titre.is_empty() { t!("Sans titre").to_string() } else { r.titre.clone() };
-        if cherche && chat.cote == Cote::Code {
-            t = format!("{} · {t}", crate::fils::nom_projet(r.dossier.as_deref().unwrap_or("~")));
+        if cherche && chat.cote() == Cote::Code {
+            t = format!("{} · {t}", lkatta_coeur::fils::nom_projet(r.dossier.as_deref().unwrap_or("~")));
         }
         let complet = t.clone();
         let mut k = complet.chars().count();
@@ -2070,26 +2072,26 @@ fn gear(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, c: (u8, u8, u8)) {
     disc(pm, id, cx, cy, r * 0.3, &paint(th().chip));
 }
 
-struct Ui<'a> {
-    pm: &'a mut Pixmap,
-    text: &'a Text,
-    s: f32,
-    x: f32,
-    w: f32,
-    y: f32,
-    top: f32,
-    bottom: f32,
-    acts: &'a mut Vec<(R, crate::chat::Act)>,
+pub struct Ui<'a> {
+    pub pm: &'a mut Pixmap,
+    pub text: &'a Text,
+    pub s: f32,
+    pub x: f32,
+    pub w: f32,
+    pub y: f32,
+    pub top: f32,
+    pub bottom: f32,
+    pub acts: &'a mut Vec<(R, crate::etat::Act)>,
 }
 
 
 impl Ui<'_> {
-    fn show(&self, h: f32) -> bool {
+    pub fn show(&self, h: f32) -> bool {
         self.y >= self.top - 1.0 && self.y + h <= self.bottom + 1.0
     }
 
     /// Titre de section : Alegreya, en minuscules, à l'encre.
-    fn section(&mut self, title: &str) {
+    pub fn section(&mut self, title: &str) {
         let h = 31.0 * self.s;
         if self.show(h) {
             let f = titres().unwrap_or(self.text);
@@ -2098,7 +2100,7 @@ impl Ui<'_> {
         self.y += h;
     }
 
-    fn note(&mut self, t: &str) {
+    pub fn note(&mut self, t: &str) {
         let sz = 12.0 * self.s;
         let lh = self.text.line_height(sz);
         for l in self.text.wrap(sz, t, self.w) {
@@ -2110,12 +2112,12 @@ impl Ui<'_> {
         self.y += 4.0 * self.s;
     }
 
-    fn label(&mut self, label: &str, h: f32) {
+    pub fn label(&mut self, label: &str, h: f32) {
         let sz = 13.5 * self.s;
         self.text.draw(self.pm, sz, self.x, self.y + (h - self.text.line_height(sz)) / 2.0, &short(label, 40), th().text);
     }
 
-    fn toggle(&mut self, label: &str, on: bool, act: crate::chat::Act) {
+    pub fn toggle(&mut self, label: &str, on: bool, act: crate::etat::Act) {
         let s = self.s;
         let h = 32.0 * s;
         if self.show(h) {
@@ -2130,7 +2132,7 @@ impl Ui<'_> {
     }
 
     /// Texte en grand (code de vérification), centré.
-    fn grand(&mut self, t: &str) {
+    pub fn grand(&mut self, t: &str) {
         let s = self.s;
         let h = 44.0 * s;
         if self.show(h) {
@@ -2144,9 +2146,9 @@ impl Ui<'_> {
 
     /// Code d'invitation en grand et son code QR (modules noirs sur fond blanc, lisibles par
     /// un appareil photo quel que soit le thème).
-    fn code_lien(&mut self, code: &str, qr: &str) {
+    pub fn code_lien(&mut self, code: &str, qr: &str) {
         let s = self.s;
-        let Some((n, m)) = crate::liaison::qr_modules(qr) else {
+        let Some((n, m)) = lkatta_liaison::qr_modules(qr) else {
             return self.grand(code);
         };
         let module = (3.0 * s).round().max(2.0);
@@ -2171,7 +2173,7 @@ impl Ui<'_> {
         self.y += h;
     }
 
-    fn stepper(&mut self, label: &str, value: &str, minus: crate::chat::Act, plus: crate::chat::Act) {
+    pub fn stepper(&mut self, label: &str, value: &str, minus: crate::etat::Act, plus: crate::etat::Act) {
         let s = self.s;
         let h = 32.0 * s;
         if self.show(h) {
@@ -2191,7 +2193,7 @@ impl Ui<'_> {
         self.y += h;
     }
 
-    fn chips(&mut self, label: &str, options: &[(&str, &str)], current: &str, path: &'static str) {
+    pub fn chips(&mut self, label: &str, options: &[(&str, &str)], current: &str, path: &'static str) {
         let s = self.s;
         if !label.is_empty() {
             let h = 23.0 * s;
@@ -2211,14 +2213,14 @@ impl Ui<'_> {
             if self.show(ch) {
                 let r = (cx, self.y, lw, 24.0 * s);
                 pill(self.pm, self.text, r, text, th().acc, *value == current, 12.5 * s);
-                self.acts.push((r, crate::chat::Act::Choix(path, value.to_string())));
+                self.acts.push((r, crate::etat::Act::Choix(path, value.to_string())));
             }
             cx += lw + 5.0 * s;
         }
         self.y += ch + 6.0 * s;
     }
 
-    fn buttons(&mut self, list: &[(&str, crate::chat::Act, bool)]) {
+    pub fn buttons(&mut self, list: &[(&str, crate::etat::Act, bool)]) {
         let s = self.s;
         let h = 32.0 * s;
         let mut bx = self.x;
@@ -2239,11 +2241,11 @@ impl Ui<'_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn field(&mut self, chat: &crate::chat::Chat, champ: crate::chat::Champ, placeholder: &str, save: Option<&str>) {
+    pub fn field(&mut self, chat: &dyn Vue, champ: crate::etat::Champ, placeholder: &str, save: Option<&str>) {
         let s = self.s;
         let h = 34.0 * s;
         if self.show(h) {
-            let p = chat.panneau.as_ref();
+            let p = chat.panneau();
             let value = p.and_then(|p| p.champs.get(&champ).cloned()).unwrap_or_default();
             let focused = p.is_some_and(|p| p.focus.as_ref() == Some(&champ));
             let bw = save.map(|l| self.text.width(12.5 * s, l) + 24.0 * s + 8.0 * s).unwrap_or(0.0);
@@ -2268,444 +2270,21 @@ impl Ui<'_> {
                 let cx = r.0 + 8.0 * s + self.text.width(sz, &vis) + 1.0;
                 line(self.pm, Transform::identity(), (cx, ty + 2.0), (cx, ty + self.text.line_height(sz) - 2.0), 1.3, th().text);
             }
-            self.acts.push((r, crate::chat::Act::Focus(champ.clone())));
+            self.acts.push((r, crate::etat::Act::Focus(champ.clone())));
             if let Some(l) = save {
                 let rb = (r.0 + r.2 + 8.0 * s, r.1 + 2.0 * s, bw - 8.0 * s, 25.0 * s);
                 pill(self.pm, self.text, rb, l, th().acc, true, 12.5 * s);
-                self.acts.push((rb, crate::chat::Act::Enregistrer(champ)));
+                self.acts.push((rb, crate::etat::Act::Enregistrer(champ)));
             }
         }
         self.y += h + 3.0 * s;
     }
 }
 
-/// Le modèle local conseillé pour la machine, et de quoi l'installer.
-fn section_local(ui: &mut Ui) {
-    use crate::chat::Act;
-    ui.section(t!("Modèle local (sans Internet)"));
-    match crate::local::etat() {
-        None => ui.note(t!("Je regarde ta machine…")),
-        Some(e) => {
-            let c = e.conseil;
-            ui.note(&t!("Ta machine : {}. Conseillé : {} ({} Go à télécharger).", crate::local::resume(&e.machine), c.tag, format!("{:.1}", c.poids_go)));
-            if e.pret() {
-                ui.note(t!("Installé : je m'en sers quand les modèles en ligne ne répondent pas, ou sans réseau."));
-            } else if e.ollama {
-                if let Some(m) = e.un_modele() {
-                    ui.note(&t!("Déjà là : {} (je m'en sers en secours).", m));
-                }
-                ui.buttons(&[(&t!("Télécharger {}", c.tag), Act::TelechargerLocal(c.tag), true)]);
-            } else {
-                ui.note(t!("Il faut d'abord installer Ollama (gratuit), puis revenir ici pour télécharger le modèle."));
-                ui.buttons(&[(t!("Installer Ollama…"), Act::Ouvrir("https://ollama.com/download/linux"), true)]);
-            }
-        }
-    }
-}
-
-/// Recherche dans les documents par le sens : modèle d'embedding proposé, jamais téléchargé
-/// sans un clic (taille et usage annoncés). Conseil selon la mémoire de la machine.
-/// Dans les réglages (`reglages`), on peut aussi couper le contexte joint et les vecteurs.
-fn section_documents(ui: &mut Ui, cfg: &crate::config::Config, reglages: bool) {
-    use crate::chat::Act;
-    ui.section(t!("Tes documents"));
-    ui.note(t!("Je lis tes documents sur place pour répondre à « d'après mes notes… », sources à l'appui. Rien ne quitte ta machine."));
-    if reglages {
-        ui.toggle(t!("Joindre mes documents aux questions qui en parlent"), cfg.documents.auto, Act::Bascule("documents.auto"));
-        let v = if matches!(cfg.documents.vecteurs.trim(), "non" | "no") { "non" } else { "" };
-        ui.chips(t!("Chercher aussi par le sens"), &[("", t!("Automatique")), ("non", t!("Non"))], v, "documents.vecteurs");
-        if let Some((n, v)) = crate::rag::etat_affiche() {
-            ui.note(&t!("Index : {} passages, {} avec vecteurs.", n, v));
-        }
-    }
-    if matches!(cfg.documents.vecteurs.trim(), "non" | "no") {
-        ui.note(t!("Recherche par le sens coupée dans les réglages : je cherche par les mots."));
-        return;
-    }
-    match crate::local::etat() {
-        None => ui.note(t!("Je regarde ta machine…")),
-        Some(e) => {
-            let deja = e.installes.as_ref().and_then(|l| l.iter().find(|n| crate::rag::est_embedding(n)).cloned());
-            let tag = crate::rag::modele_conseille();
-            if let Some(m) = deja {
-                ui.note(&t!("Recherche par le sens prête ({}) : je prépare tes documents au calme, en tâche de fond.", m));
-            } else if e.ollama {
-                ui.note(&t!("Facultatif : pour trouver aussi par le sens (pas seulement les mots exacts), un petit modèle conseillé pour ta machine : {} ({} Mo à télécharger). Ses calculs se font quand tu ne travailles pas.", tag, crate::rag::poids_mo(tag)));
-                ui.buttons(&[(&t!("Télécharger {}", tag), Act::TelechargerEmbedding(tag), false)]);
-            } else {
-                ui.note(t!("Je cherche par les mots. Avec Ollama (voir plus haut), je pourrai aussi chercher par le sens."));
-            }
-        }
-    }
-}
-
-/// Onglet « Appareils » : cet appareil, les appareils liés, lier un nouvel appareil.
-fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
-    use crate::chat::{Act, Champ};
-    use crate::liaison::Etat;
-    let l = crate::liaison::deja();
-    // Copie proposée par un autre appareil : en tête, c'est ce qui presse.
-    if let Some(o) = l.as_ref().and_then(|l| l.offre()) {
-        ui.section(&t!("Copie proposée par « {} »", o.de));
-        let noms: Vec<String> = o.elements.iter().map(|e| e.nom.clone()).collect();
-        ui.note(&t!("À ranger au trousseau de cet ordinateur : {}.", noms.join(", ")));
-        if !o.remplace.is_empty() {
-            ui.note(&t!("Remplacerait ce qui est déjà ici : {}.", o.remplace.join(", ")));
-        }
-        let reste = o.expire.saturating_duration_since(std::time::Instant::now()).as_secs();
-        ui.note(&t!("Accepte seulement si c'est toi qui l'as demandé depuis « {} ». Encore {} s.", o.de, reste));
-        ui.buttons(&[(t!("Accepter"), Act::CopieDecider(true), true), (t!("Refuser"), Act::CopieDecider(false), false)]);
-    }
-    ui.section(t!("Lier un appareil"));
-    let etat = l.as_ref().map(|l| l.etat()).unwrap_or(Etat::Rien);
-    match etat {
-        Etat::Invitation { code, qr, expire } => {
-            let reste = expire.saturating_duration_since(std::time::Instant::now()).as_secs();
-            let adr = l.as_ref().and_then(|l| l.ecoute.lock().ok().and_then(|v| v.first().map(|a| a.ip().to_string()))).unwrap_or_default();
-            ui.note(&t!("Sur l'autre appareil : Réglages → Appareils, puis l'adresse {} et ce code (ou scanne le code QR). Valable encore {} min {} s, une seule fois.", adr, reste / 60, format!("{:02}", reste % 60)));
-            ui.code_lien(&code, &qr);
-            ui.buttons(&[(t!("Annuler"), Act::LierAnnuler, false)]);
-        }
-        Etat::Connexion => ui.note(t!("Connexion chiffrée en cours…")),
-        Etat::Verifier { nom, code } => {
-            ui.note(&t!("Compare avec « {} » : le même code doit s'afficher sur les deux appareils.", nom));
-            ui.grand(&code);
-            ui.buttons(&[(t!("Identique : lier"), Act::LierDecider(true), true), (t!("Différent : annuler"), Act::LierDecider(false), false)]);
-        }
-        Etat::AttenteAutre { nom } => ui.note(&t!("Confirme aussi sur « {} »…", nom)),
-        e => {
-            match e {
-                Etat::Lie { nom } => ui.note(&t!("« {} » est lié.", nom)),
-                Etat::Echec(m) => ui.note(&t!("Pas lié : {}", m)),
-                _ => {}
-            }
-            ui.note(t!("Sur l'appareil qui a déjà L Katta et un écran à portée : montre un code. Sur l'autre : tape son adresse et ce code."));
-            ui.buttons(&[(t!("Montrer un code ici"), Act::LierInviter, true)]);
-            let v = crate::liaison::voisins();
-            if !v.is_empty() {
-                let b: Vec<(String, Act)> = v.into_iter().take(6).map(|(n, ip)| (n, Act::LierAdresse(ip))).collect();
-                let b: Vec<(&str, Act, bool)> = b.iter().map(|(n, a)| (n.as_str(), a.clone(), false)).collect();
-                ui.note(t!("Tes appareils en ligne sur Tailscale :"));
-                ui.buttons(&b);
-            }
-            ui.field(chat, Champ::LierAdresse, t!("Adresse de l'autre appareil (ex. 100.64.0.11)"), None);
-            ui.field(chat, Champ::LierCode, t!("Code affiché sur l'autre appareil (ex. K7QM-2XRA)"), Some(t!("Rejoindre")));
-        }
-    }
-    ui.section(t!("Cet appareil"));
-    match &l {
-        Some(l) => {
-            let ecoute: Vec<String> = l.ecoute.lock().map(|v| v.iter().map(ToString::to_string).collect()).unwrap_or_default();
-            ui.note(&t!("{} · empreinte {}", l.nom, crate::liaison::empreinte(&l.public)));
-            ui.note(&if ecoute.is_empty() { t!("Pas encore à l'écoute.").to_string() } else { t!("À l'écoute sur {} (chiffré de bout en bout).", ecoute.join(", ")) });
-        }
-        None => ui.note(t!("Pas encore lié. Relie tes ordinateurs et ta tablette : tout passe chiffré de bout en bout, par Tailscale s'il est là, sinon par ton réseau local ; jamais par un serveur.")),
-    }
-    let appareils = l.as_ref().map(|l| l.appareils()).unwrap_or_else(|| {
-        std::fs::read_to_string(crate::liaison::dossier().join("appareils.json")).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
-    });
-    ui.section(t!("Appareils liés"));
-    if appareils.is_empty() {
-        ui.note(t!("Aucun pour l'instant."));
-    }
-    for a in &appareils {
-        let vu = chrono::DateTime::parse_from_rfc3339(&a.vu).map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string());
-        match vu {
-            Ok(vu) => ui.note(&t!("{} · vu le {} · {}", a.nom, vu, a.adresse)),
-            Err(_) => ui.note(&t!("{} · pas encore joint · {}", a.nom, a.adresse)),
-        }
-        if a.a_relier() {
-            ui.note(t!("À relier : lié avec une version plus ancienne. Retire-le puis relie-le, sur les deux appareils."));
-        }
-        ui.buttons(&[(t!("Lui parler"), Act::ParlerA(a.nom.clone()), true), (t!("Son terminal"), Act::TerminalDe(a.nom.clone()), false), (t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Copier mes clés"), Act::CopierOuvrir(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
-        if let Some((cible, v)) = &chat.copie
-            && cible == &a.nom
-        {
-            ui.note(&t!("Que copier vers « {} » ? Il faudra accepter là-bas aussi ; les valeurs ne partent qu'après.", a.nom));
-            for (i, (e, oui)) in v.iter().enumerate() {
-                ui.toggle(&e.nom, *oui, Act::CopierChoix(i));
-            }
-            ui.buttons(&[(t!("Copier"), Act::CopierEnvoyer, true), (t!("Annuler"), Act::CopierAnnuler, false)]);
-        }
-        if !a.recus.is_empty() {
-            ui.note(&t!("A reçu : {}.", a.recus.join(", ")));
-        }
-    }
-    if !appareils.is_empty() {
-        let c = &chat.cfg().liaison;
-        ui.section(t!("Notifications partagées"));
-        ui.toggle(t!("Envoyer les miennes aux appareils liés"), c.envoyer, Act::Bascule("liaison.envoyer"));
-        ui.toggle(t!("Afficher ici celles des appareils liés"), c.recevoir, Act::Bascule("liaison.recevoir"));
-        if c.recevoir {
-            ui.toggle(t!("Rappels et rendez-vous"), c.rappels, Act::Bascule("liaison.rappels"));
-            ui.toggle(t!("Nouveaux mails (expéditeur et sujet)"), c.mails, Act::Bascule("liaison.mails"));
-            ui.toggle(t!("Système : mise à jour finie, santé, sauvegarde"), c.systeme, Act::Bascule("liaison.systeme"));
-        }
-        ui.note(t!("Elles passent par le canal chiffré, en direct. Un appareil éteint les retrouve à son retour pendant une heure. Un mail ou un rendez-vous que cet appareil suit déjà n'est pas montré deux fois."));
-        ui.section(t!("Questions des appareils liés"));
-        ui.toggle(t!("Le maki d'ici leur répond"), c.demandes, Act::Bascule("liaison.demandes"));
-        ui.note(t!("Avec ses modèles et ses fichiers, sans le clavier, l'écran ni le presse-papiers d'ici. Chaque action est demandée sur l'appareil qui pose la question ; une bulle le signale ici."));
-        ui.toggle(t!("Partager le terminal de la bulle"), c.terminal, Act::Bascule("liaison.terminal"));
-        ui.note(t!("Ils le voient et y tapent (le mot de passe se tape chez eux, chiffré, jamais gardé) ; le maki d'ici peut alors y lancer une commande ou la mise à jour du système à leur demande."));
-        ui.chips(t!("Administrer cet ordinateur depuis eux"), &[("agir", t!("Voir et agir")), ("voir", t!("Voir seulement")), ("non", t!("Non"))], &c.administration, "liaison.administration");
-        ui.note(t!("État, services, journal, programmes ; relancer un service, veille, redémarrage, extinction. Chaque action est acceptée sur l'appareil qui la demande, contrôlée et montrée ici ; les droits d'administrateur passent par le terminal partagé."));
-        ui.toggle(t!("Ronde : le maki d'ici veille sur les autres"), c.ronde, Act::Bascule("liaison.ronde"));
-        ui.note(t!("Il prévient si un ordinateur lié ne répond plus depuis longtemps, si un de ses services tombe ou si son disque se remplit. /appareils : le tableau de bord."));
-        ui.section(t!("Fichiers et texte copié"));
-        ui.toggle(t!("Recevoir leurs fichiers"), c.fichiers, Act::Bascule("liaison.fichiers"));
-        ui.toggle(t!("Recevoir le texte qu'ils copient pour moi"), c.presse_papiers, Act::Bascule("liaison.presse_papiers"));
-        ui.note(t!("Chaque fichier est demandé ici avant d'arriver, puis rangé dans le dossier de téléchargement, sous « L Katta », sans être ouvert. Le texte reçu va dans /presse ; ton presse-papiers ne change pas. Pour envoyer : /envoie <appareil> (fichiers joints, sinon le texte copié)."));
-    }
-}
-
-/// Contenu d'un onglet du panneau de réglages.
-fn onglet(ui: &mut Ui, chat: &crate::chat::Chat, n: usize) {
-    use crate::chat::{Act, Champ};
-    let cfg = chat.cfg();
-    let s = ui.s;
-    if n == 7 {
-        return onglet_appareils(ui, chat);
-    }
-    match n {
-        0 => {
-            ui.section(t!("Toi"));
-            ui.field(chat, Champ::Prenom, t!("Ton prénom"), Some(t!("Enregistrer")));
-            ui.chips(t!("Langue"), &[("auto", t!("Comme le système")), ("fr", "Français"), ("en", "English")], &cfg.langue, "langue");
-            ui.section(t!("Sa personnalité et ses règles"));
-            ui.note(t!("Fichiers ouverts dans ton éditeur ; ils valent pour cet ordinateur et ce compte."));
-            ui.buttons(&[(t!("Personnalité"), Act::OuvrirFichier("prompt.md"), false), (t!("Règles strictes"), Act::OuvrirFichier("regles.md"), false), (t!("Interdits"), Act::OuvrirFichier("regles.toml"), false), (t!("Ce qu'il sait de toi"), Act::OuvrirFichier("profil.md"), false)]);
-            ui.section(t!("Contrôle de l'ordinateur"));
-            ui.chips("", &[("demander", t!("Me demander")), ("confiance", t!("Confiance")), ("non", t!("Jamais"))], &cfg.controle, "controle");
-            ui.note(match cfg.controle.as_str() {
-                "non" => t!("Il ne touche à rien : ni fenêtres, ni clavier, ni son."),
-                "confiance" => t!("Fenêtres, son, musique et luminosité sans demander. Fermer une fenêtre, taper et les raccourcis sont toujours demandés. Échap l'arrête."),
-                _ => t!("Il demande avant chaque action : fenêtres, clavier, son, musique, luminosité. Jamais dans les gestionnaires de mots de passe, les banques ni les pages de connexion. Échap l'arrête."),
-            });
-            ui.section(t!("Cerveau"));
-            let (i, nom) = chat.engines().first().cloned().unwrap_or_default();
-            let m = chat.current_model(i);
-            ui.note(&t!("{} · modèle : {}", nom, if m == "auto" { t!("automatique (le meilleur gratuit pour chaque demande)").to_string() } else { m }));
-            ui.buttons(&[(t!("Choisir le modèle…"), Act::ChoisirModele, true), (t!("Rafraîchir les modèles"), Act::RafraichirCatalogue, false)]);
-        }
-        1 => {
-            let m = &cfg.maki;
-            ui.stepper(t!("Durée d'une bulle"), &format!("{} s", m.bulle_s), Act::Pas("maki.bulle_s", -1.0, 3.0, 60.0), Act::Pas("maki.bulle_s", 1.0, 3.0, 60.0));
-            let c = if m.conseils_h == 0 { t!("jamais").to_string() } else { format!("{} h", m.conseils_h) };
-            ui.stepper(t!("Une astuce toutes les"), &c, Act::Pas("maki.conseils_h", -1.0, 0.0, 24.0), Act::Pas("maki.conseils_h", 1.0, 0.0, 24.0));
-            ui.stepper(t!("Remarques au plus toutes les"), &format!("{} min", m.parole_min), Act::Pas("maki.parole_min", -5.0, 5.0, 240.0), Act::Pas("maki.parole_min", 5.0, 5.0, 240.0));
-            ui.toggle(t!("Numéros (arbre, escalade, téléportation)"), m.acrobaties, Act::Bascule("maki.acrobaties"));
-            ui.stepper(t!("Un numéro au plus toutes les"), &format!("{} min", m.numeros_min), Act::Pas("maki.numeros_min", -5.0, 5.0, 240.0), Act::Pas("maki.numeros_min", 5.0, 5.0, 240.0));
-            ui.note(t!("Les rappels s'affichent toujours, quels que soient ces réglages. Clic droit sur le maki : notifications et mode discret."));
-            let g = &cfg.notifs;
-            ui.section(t!("Notifications de l'ordinateur"));
-            ui.toggle(t!("Le maki s'en occupe à la place du bureau"), g.gerer, Act::Bascule("notifs.gerer"));
-            if g.gerer {
-                ui.stepper(t!("Un point toutes les"), &format!("{} min", g.minutes), Act::Pas("notifs.minutes", -5.0, 5.0, 120.0), Act::Pas("notifs.minutes", 5.0, 5.0, 120.0));
-                ui.toggle(t!("Résumé écrit par le modèle"), g.resume, Act::Bascule("notifs.resume"));
-                ui.note(t!("Les popups du bureau sont coupés tant que L Katta tourne, et reviennent dès qu'il s'arrête. Rendez-vous, mails et pannes sont dits tout de suite, avec une solution pour une panne ; le reste est résumé d'un bloc. Tout reste dans le centre de notifications du bureau. Les codes de connexion sont masqués avant tout résumé."));
-            } else {
-                ui.note(t!("Il coupe les popups du bureau, dit tout de suite ce qui est urgent (rendez-vous, mails, pannes) et résume le reste toutes les dix minutes."));
-            }
-        }
-        2 => {
-            let m = &cfg.maki;
-            ui.stepper(t!("Taille du texte"), &format!("× {:.1}", m.texte), Act::Pas("maki.texte", -0.1, 0.8, 2.2), Act::Pas("maki.texte", 0.1, 0.8, 2.2));
-            ui.chips(t!("Thème des bulles"), &[("auto", t!("Comme KDE")), ("clair", t!("Clair")), ("sombre", t!("Sombre"))], &m.theme, "maki.theme");
-            let opts: Vec<(&str, &str)> = super::especes::Espece::TOUTES.iter().map(|e| (e.id(), crate::lang::trd(e.nom()).split(" (").next().unwrap_or(""))).collect();
-            ui.chips(t!("Personnage"), &opts, &m.espece, "maki.espece");
-            ui.stepper(t!("Taille"), &format!("× {:.1}", m.taille), Act::Pas("maki.taille", -0.1, 0.6, 2.5), Act::Pas("maki.taille", 0.1, 0.6, 2.5));
-            ui.chips(t!("Où il se promène"), &[("bords", t!("Sur les bords")), ("libre", t!("Partout"))], &m.zone, "maki.zone");
-            ui.toggle(t!("Passe d'un écran à l'autre"), m.ecrans_multiples, Act::Bascule("maki.ecrans_multiples"));
-            ui.toggle(t!("Te suit sur l'écran où tu travailles"), m.suivre, Act::Bascule("maki.suivre"));
-            ui.note(&t!("Bulle de discussion : {} × {}. Tire un de ses bords pour la redimensionner ; elle garde la même taille dans toutes les sections.", m.bulle_taille[0].round() as i64, m.bulle_taille[1].round() as i64));
-            ui.buttons(&[(t!("Taille d'origine"), Act::Choix("maki.bulle_taille", format!("{},{}", TAILLE_DEFAUT.0 as i64, TAILLE_DEFAUT.1 as i64)), false)]);
-        }
-        3 => {
-            ui.toggle(t!("Lancer à l'ouverture de session"), cfg.demarrage_auto, Act::Bascule("demarrage_auto"));
-            ui.toggle(t!("Index local de mes fichiers"), cfg.index, Act::Bascule("index"));
-            ui.toggle(t!("Lire le texte des fenêtres (accessibilité du bureau)"), crate::atspi::active_cache(), Act::Bascule("accessibilite"));
-            ui.chips(t!("Mises à jour"), &[("proposer", t!("Me demander")), ("auto", t!("Automatiques")), ("non", t!("Jamais"))], &cfg.maj, "maj");
-            ui.note(&t!("Version installée : {}.", crate::maj::current()));
-            match (crate::maj::disponible(), crate::hote::gestionnaire()) {
-                (Some(v), None) => {
-                    ui.note(&t!("Version {} disponible.", v));
-                    ui.buttons(&[(&t!("Installer la {}", v), Act::InstallerMaj, true), (t!("Vérifier maintenant"), Act::VerifierMaj, false)]);
-                }
-                (Some(v), Some(g)) => {
-                    ui.note(&t!("Version {} disponible : mets-le à jour avec {}.", v, g));
-                    ui.buttons(&[(t!("Vérifier maintenant"), Act::VerifierMaj, false)]);
-                }
-                (None, _) => ui.buttons(&[(t!("Vérifier maintenant"), Act::VerifierMaj, false)]),
-            }
-            let [a, b] = cfg.maki.sommeil;
-            ui.stepper(t!("Il s'endort à"), &format!("{a} h"), Act::Pas("maki.sommeil.1", -1.0, 0.0, 23.0), Act::Pas("maki.sommeil.1", 1.0, 0.0, 23.0));
-            ui.stepper(t!("Il se réveille à"), &format!("{b} h"), Act::Pas("maki.sommeil.2", -1.0, 0.0, 23.0), Act::Pas("maki.sommeil.2", 1.0, 0.0, 23.0));
-        }
-        4 => {
-            if !cfg.mail.is_empty() {
-                ui.section(t!("Mails"));
-            }
-            for (i, c) in cfg.mail.iter().enumerate() {
-                ui.note(&t!("{} ({}) — branché", c.adresse, c.nom));
-                ui.buttons(&[(t!("Tester"), Act::TesterMail(i), false), (t!("Retirer"), Act::RetirerMail(i), false)]);
-            }
-            if !cfg.mail.is_empty() {
-                ui.toggle(t!("Me prévenir des nouveaux mails"), cfg.alertes.mails, Act::Bascule("alertes.mails"));
-            }
-            ui.section(if cfg.mail.is_empty() { t!("Brancher Gmail en 2 étapes") } else { t!("Ajouter un autre compte") });
-            ui.note(t!("1. Crée un « mot de passe d'application » (il faut la validation en deux étapes) :"));
-            ui.buttons(&[(t!("Ouvrir la page Google"), Act::OuvrirLien("https://myaccount.google.com/apppasswords"), false)]);
-            ui.note(t!("2. Colle ton adresse et les 16 lettres données par Google :"));
-            ui.field(chat, Champ::MailAdresse, t!("ton.adresse@gmail.com"), None);
-            ui.field(chat, Champ::MailPasse, t!("Les 16 lettres (les espaces ne comptent pas)"), Some(t!("Brancher")));
-            ui.note(t!("Autre messagerie : ton adresse et ton mot de passe habituel. Tout va dans le trousseau."));
-            ui.section(t!("Agenda"));
-            if crate::agenda::a_un_agenda(&cfg.agenda) {
-                if !cfg.agenda.is_empty() {
-                    ui.note(&t!("{} agenda(s) branché(s).", cfg.agenda.len()));
-                }
-                ui.toggle(t!("Me prévenir avant mes rendez-vous"), cfg.alertes.agenda, Act::Bascule("alertes.agenda"));
-                ui.stepper(t!("Combien de temps avant"), &format!("{} min", cfg.alertes.avance_min), Act::Pas("alertes.avance_min", -5.0, 5.0, 120.0), Act::Pas("alertes.avance_min", 5.0, 5.0, 120.0));
-            }
-            ui.note(t!("Google Agenda : ouvre les réglages, choisis ton agenda à gauche, puis « Intégrer l'agenda » › copie l'« adresse secrète au format iCal »."));
-            ui.buttons(&[(t!("Ouvrir les réglages de Google Agenda"), Act::OuvrirLien("https://calendar.google.com/calendar/r/settings"), false)]);
-            ui.field(chat, Champ::Agenda, t!("Colle l'adresse iCal (ou un fichier .ics)"), Some(t!("Brancher")));
-            ui.section(t!("Contacts"));
-            ui.field(chat, Champ::Contacts, t!("Fichier .vcf (export de Google Contacts…)"), Some(t!("Enregistrer")));
-        }
-        5 => {
-            section_local(ui);
-            section_documents(ui, cfg, true);
-            ui.section(t!("Fournisseurs gratuits"));
-            ui.note(t!("Le moteur intégré marche sans aucune clé. Une clé gratuite ajoute les modèles d'un fournisseur ; elle reste dans le trousseau."));
-            for payants in [false, true] {
-                if payants {
-                    ui.section(t!("Fournisseurs payants"));
-                    ui.note(t!("Facturés à l'usage par le fournisseur. Leurs modèles ne servent que si tu les choisis dans la liste des modèles, ou en premier si tu l'actives ici."));
-                    ui.toggle(t!("Utiliser mes modèles payants en premier"), cfg.payants_en_premier, Act::Bascule("payants_en_premier"));
-                }
-                for f in crate::cles::FOURNISSEURS.iter().filter(|f| f.payant == payants) {
-                    let key = crate::cles::cle(f.id);
-                    let hdr = 22.0 * s;
-                    if ui.show(hdr) {
-                        ui.text.draw(ui.pm, 12.5 * s, ui.x, ui.y + 3.0 * s, f.nom, th().text);
-                        if let Some(k) = &key {
-                            let st = t!("clé enregistrée {}", crate::cles::masked(k));
-                            let sw = ui.text.width(10.5 * s, &st);
-                            check(ui.pm, ui.x + ui.w - sw - 16.0 * s, ui.y + 5.0 * s, s * 0.9, th().acc);
-                            ui.text.draw(ui.pm, 10.5 * s, ui.x + ui.w - sw, ui.y + 4.0 * s, &st, th().acc);
-                        }
-                    }
-                    ui.y += hdr;
-                    ui.note(crate::lang::trd(f.description));
-                    if key.is_some() {
-                        ui.buttons(&[(t!("Retirer la clé"), Act::RetirerCle(f.id), false)]);
-                    } else {
-                        ui.buttons(&[(t!("Obtenir une clé"), Act::ObtenirCle(f.id), false)]);
-                        ui.field(chat, Champ::Cle(f.id), t!("Colle la clé ici"), Some(t!("Enregistrer")));
-                    }
-                    ui.y += 4.0 * s;
-                }
-            }
-        }
-        _ => {
-            use crate::apropos as a;
-            ui.section("L Katta (Lemur Kata)");
-            ui.note(&t!("Version {} · licence Apache-2.0. Un petit lémurien assistant pour ton bureau Linux.", env!("CARGO_PKG_VERSION")));
-            ui.section(t!("Conçu par"));
-            ui.note(a::AUTEUR);
-            ui.note(&format!("{} {}", t!("E-mail :"), a::MAIL));
-            ui.note(&format!("{} {}", t!("Téléphone et WhatsApp :"), a::TELEPHONE));
-            ui.buttons(&[(t!("Écrire un e-mail"), Act::Ouvrir("mailto:antsa.raniriamanjaka@univ-antananarivo.mg?subject=L%20Katta"), true), ("WhatsApp", Act::Ouvrir(a::WHATSAPP), false)]);
-            ui.section(t!("Liens"));
-            ui.buttons(&[(t!("Site"), Act::Ouvrir(a::SITE), false), (t!("Code source"), Act::Ouvrir(a::DEPOT), false), (t!("Signaler un problème"), Act::Ouvrir("https://github.com/raantss18/L-Katta/issues"), false)]);
-            ui.note(t!("Moteur d'IA dérivé de Tontolo, outils repris de mi-saina."));
-        }
-    }
-}
-
-/// Une étape de l'assistant de premier lancement.
-fn etape_accueil(ui: &mut Ui, chat: &crate::chat::Chat, e: usize) {
-    use crate::chat::{Act, Champ};
-    use super::especes::Espece;
-    let cfg = chat.cfg();
-    let s = ui.s;
-    match e {
-        0 => {
-            ui.note(t!("Bienvenue ! En quelques petites étapes, je m'adapte à toi. Tout se change plus tard dans les réglages (roue dentée)."));
-            ui.chips(t!("Dans quelle langue parlons-nous ?"), &[("auto", t!("Comme le système")), ("fr", "Français"), ("en", "English")], &cfg.langue, "langue");
-        }
-        1 => {
-            ui.section(t!("Comment t'appelles-tu ?"));
-            ui.field(chat, Champ::Prenom, t!("Ton prénom"), None);
-            ui.note(t!("Je t'appellerai ainsi dans mes bulles."));
-            // Tour d'horizon : ce qu'il a trouvé sur la machine, à vérifier.
-            ui.section(t!("Ce que j'ai trouvé sur ta machine"));
-            match crate::environnement::si_pret() {
-                Some(e) => ui.note(&e.resume()),
-                None => ui.note(t!("Je regarde ton bureau et tes applications…")),
-            }
-            ui.note(t!("Je m'en servirai pour ouvrir tes fichiers et parler de tes applications. Une erreur ? Corrige-le dans le fichier ci-dessous, ou dis-le-moi."));
-            ui.buttons(&[(t!("Ouvrir ce fichier"), Act::OuvrirFichier("environnement.toml"), false)]);
-        }
-        2 => {
-            ui.section(t!("Quel lémurien veux-tu ?"));
-            let gap = 6.0 * s;
-            let cw = (ui.w - 2.0 * gap) / 3.0;
-            let ch = 96.0 * s;
-            for (i, sp) in Espece::TOUTES.iter().enumerate() {
-                let (col, row) = (i % 3, i / 3);
-                let r = (ui.x + col as f32 * (cw + gap), ui.y + row as f32 * (ch + gap), cw, ch);
-                if r.1 >= ui.top - 1.0 && r.1 + r.3 <= ui.bottom + 1.0 {
-                    let on = sp.id() == cfg.maki.espece;
-                    // Fond de carte assez clair pour que les espèces noires (indri, aye-aye) se voient.
-                    let fond = if th().sombre { mix(th().field, th().text, 0.42) } else { th().field };
-                    rrect(ui.pm, r, 6.0 * s, &paint(fond), Some((if on { th().acc } else { th().field_border }, if on { 2.0 } else { 1.0 })));
-                    let pose = super::behavior::Pose { kind: super::behavior::PoseKind::Sit, pop: 1.0, time: 0.6, bipede: sp.style().bipede, ..Default::default() };
-                    let k = 0.55 * s / sp.pal().size.clamp(0.8, 1.3);
-                    let base = Transform::from_translate(r.0 + r.2 / 2.0, r.1 + 70.0 * s).pre_scale(k, k);
-                    super::dessin::maki(ui.pm, base, &pose, &sp.pal(), super::behavior::Attitude::Aucune);
-                    let nom = crate::lang::trd(sp.nom()).split(" (").next().unwrap_or("").to_string();
-                    let sz = 11.0 * s;
-                    let nw = ui.text.width(sz, &nom);
-                    let nc = if th().sombre { if on { (24, 60, 36) } else { th().bg } } else if on { th().acc } else { th().text };
-                    ui.text.draw(ui.pm, sz, r.0 + (r.2 - nw).max(0.0) / 2.0, r.1 + 76.0 * s, &short(&nom, 18), nc);
-                    ui.acts.push((r, Act::Choix("maki.espece", sp.id().to_string())));
-                }
-            }
-            ui.y += 2.0 * (ch + gap) + 4.0 * s;
-            if let Some(sp) = Espece::parse(&cfg.maki.espece) {
-                ui.note(&format!("{} — {}", crate::lang::trd(sp.nom()), crate::lang::trd(sp.description())));
-            }
-            let m = &cfg.maki;
-            ui.stepper(t!("Taille"), &format!("× {:.1}", m.taille), Act::Pas("maki.taille", -0.1, 0.6, 2.5), Act::Pas("maki.taille", 0.1, 0.6, 2.5));
-        }
-        3 => {
-            let m = &cfg.maki;
-            ui.note(t!("Je me tais pendant tes visios, tes présentations, en plein écran et en « Ne pas déranger ». Clic droit sur moi : notifications et mode discret."));
-            ui.chips(t!("Où il se promène"), &[("bords", t!("Sur les bords")), ("libre", t!("Partout"))], &m.zone, "maki.zone");
-            ui.toggle(t!("Numéros (arbre, escalade, téléportation)"), m.acrobaties, Act::Bascule("maki.acrobaties"));
-            let c = if m.conseils_h == 0 { t!("jamais").to_string() } else { format!("{} h", m.conseils_h) };
-            ui.stepper(t!("Une astuce toutes les"), &c, Act::Pas("maki.conseils_h", -1.0, 0.0, 24.0), Act::Pas("maki.conseils_h", 1.0, 0.0, 24.0));
-            ui.toggle(t!("Lancer à l'ouverture de session"), cfg.demarrage_auto, Act::Bascule("demarrage_auto"));
-        }
-        4 => {
-            ui.note(t!("Je marche sans compte ni clé, avec des modèles d'IA gratuits en ligne. Un modèle installé sur ta machine prend le relais sans Internet."));
-            section_local(ui);
-            ui.note(t!("Tu as une clé (gratuite, ou payante comme Anthropic ou OpenAI) ? Ajoute-la plus tard dans les réglages › Modèles d'IA."));
-            section_documents(ui, cfg, false);
-        }
-        _ => {
-            ui.note(t!("Facultatif : je peux te prévenir des nouveaux mails et de tes rendez-vous. Tu peux aussi le faire plus tard (/mails, /agenda)."));
-            onglet(ui, chat, 4);
-        }
-    }
-}
-
 /// Panneau de réglages dans la bulle (zone fixe, contenu qui défile).
-fn draw_panel(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s: f32, lay: &mut ChatLayout) {
-    use crate::chat::{Act, ETAPES, ONGLETS};
-    let Some(p) = &chat.panneau else { return };
+fn draw_panel(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, area: R, s: f32, lay: &mut ChatLayout) {
+    use crate::etat::{Act, ETAPES, ONGLETS};
+    let Some(p) = chat.panneau() else { return };
     let (x, y, w, h) = area;
     lay.picker = Some(area);
     // Onglets (fixes).
@@ -2716,7 +2295,7 @@ fn draw_panel(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
         // Assistant : titre de l'étape et barre de progression.
         // Le nom de l'étape en titre ; « 2 sur 6 » discret à droite.
         let serif = titres().unwrap_or(text);
-        serif.draw(pm, 17.0 * s, x, y - 2.0 * s, crate::lang::trd(ETAPES[e]), th().text);
+        serif.draw(pm, 17.0 * s, x, y - 2.0 * s, lkatta_coeur::lang::trd(ETAPES[e]), th().text);
         let rang = t!("{} sur {}", e + 1, ETAPES.len());
         text.draw(pm, 12.0 * s, x + w - text.width(12.0 * s, &rang), y + 2.0 * s, &rang, th().soft);
         let n = ETAPES.len() as f32;
@@ -2729,7 +2308,7 @@ fn draw_panel(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
     }
     // Onglets : des mots, l'actif souligné à l'encre verte (comme un signet).
     // Tout sur une ligne si possible : on resserre l'écart, puis la taille (jamais sous 10,5).
-    let noms: Vec<&str> = onglets.iter().map(|n| crate::lang::trd(n)).collect();
+    let noms: Vec<&str> = onglets.iter().map(|n| lkatta_coeur::lang::trd(n)).collect();
     let largeur = |sz: f32, gap: f32| noms.iter().map(|n| text.width(sz, n)).sum::<f32>() + gap * noms.len().saturating_sub(1) as f32;
     let mut sz = 12.5 * s;
     let mut gap = 11.0 * s;
@@ -2769,8 +2348,8 @@ fn draw_panel(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s
     {
         let mut ui = Ui { pm, text, s, x, w: cw, y: start, top, bottom, acts: &mut acts };
         match p.accueil {
-            Some(e) => etape_accueil(&mut ui, chat, e),
-            None => onglet(&mut ui, chat, p.onglet),
+            Some(e) => chat.etape_accueil(&mut ui, e),
+            None => chat.onglet(&mut ui, p.onglet),
         }
         lay.panel_content = (ui.y - start) / s;
         lay.panel_view = (bottom - top) / s;
@@ -2943,23 +2522,8 @@ pub fn vine(pm: &mut Pixmap, x: f32, top: f32, bottom: f32, grow: f32, s: f32, t
 
 
 #[cfg(test)]
-pub(crate) mod tests_texte {
+mod tests_texte {
     use super::*;
-
-    /// Appelé par le test de src/chat.rs qui travaille dans un dossier d'essai (une `Chat`
-    /// lit et migre les fils : jamais sur les vraies données).
-    pub(crate) fn hauteur_prevue_egale_dessinee(chat: &mut crate::chat::Chat) {
-        let Some(t) = Text::load() else { return };
-        let long = (0..400).map(|i| format!("ligne {i} du fichier à écrire")).collect::<Vec<_>>().join("\n");
-        for q in [None, Some("Je ferme cette fenêtre ?".to_string()), Some(long)] {
-            chat.confirm = q;
-            let mut pm = Pixmap::new(600, 1400).unwrap();
-            let lay = chat_bubble(&mut pm, &t, &chat, 300.0, 1300.0, true, 20.0, 1290.0, 1.0, false, false, 0.0);
-            let prevu = chat_height(&t, &chat, 1.0);
-            assert!((lay.rect.3 - prevu).abs() < 2.0, "dessinée {} ≠ prévue {}", lay.rect.3, prevu);
-            assert!(prevu < 900.0, "bulle trop haute pour un écran : {prevu}");
-        }
-    }
 
     #[test]
     fn taille_de_bulle_bornee() {
@@ -2994,7 +2558,7 @@ pub(crate) mod tests_texte {
 // --- Terminal de la bulle -------------------------------------------------------------------
 
 /// Largeur de la bulle : plus large quand le terminal s'y affiche (une ligne de commande tient).
-pub fn chat_width(_chat: &crate::chat::Chat, s: f32) -> f32 {
+pub fn chat_width(_chat: &dyn Vue, s: f32) -> f32 {
     taille_bulle().0 * s
 }
 
@@ -3035,13 +2599,13 @@ pub fn regler_place(w: f32, h: f32) {
 }
 
 /// La carte du terminal occupe la place de l'historique.
-fn console_visible(chat: &crate::chat::Chat) -> bool {
-    chat.console.as_ref().is_some_and(|c| !c.reduite) && !zone(chat)
+fn console_visible(chat: &dyn Vue) -> bool {
+    chat.console().is_some_and(|c| !c.reduite()) && !zone(chat)
 }
 
 /// Taille du texte du terminal (réglable : Ctrl + / Ctrl −, boutons A− A+).
 fn console_taille(s: f32) -> f32 {
-    12.5 * s * crate::console::facteur()
+    12.5 * s * crate::terminal::facteur()
 }
 
 /// Largeur d'une colonne : avance du « M » de la police à chasse fixe.
@@ -3066,16 +2630,16 @@ const CONSOLE_TETE: f32 = 30.0;
 const CONSOLE_PIED: f32 = 40.0;
 
 /// Hauteur de la carte (ou de sa ligne repliée), avant tout : la même pour le dessin et le placement.
-fn console_h(text: &Text, chat: &crate::chat::Chat, s: f32) -> f32 {
-    match &chat.console {
+fn console_h(text: &Text, chat: &dyn Vue, s: f32) -> f32 {
+    match chat.console() {
         Some(c) if zone(chat) => {
             let _ = c;
             0.0
         }
-        Some(c) if c.reduite => 34.0 * s,
+        Some(c) if c.reduite() => 34.0 * s,
         Some(c) => {
             let lh = police(text, St::Code).line_height(console_taille(s));
-            CONSOLE_TETE * s + c.lignes as f32 * lh + 16.0 * s + CONSOLE_PIED * s
+            CONSOLE_TETE * s + c.lignes() as f32 * lh + 16.0 * s + CONSOLE_PIED * s
         }
         None => 0.0,
     }
@@ -3124,16 +2688,16 @@ fn ansi(i: u8, sombre: bool) -> (u8, u8, u8) {
     if sombre { FONCEE[i as usize & 15] } else { CLAIRE[i as usize & 15] }
 }
 
-fn teinte_rgb(t: crate::console::Teinte, defaut: (u8, u8, u8), sombre: bool) -> (u8, u8, u8) {
+fn teinte_rgb(t: crate::terminal::Teinte, defaut: (u8, u8, u8), sombre: bool) -> (u8, u8, u8) {
     match t {
-        crate::console::Teinte::Defaut => defaut,
-        crate::console::Teinte::Ansi(i) => ansi(i, sombre),
-        crate::console::Teinte::Rgb(r, g, b) => (r, g, b),
+        crate::terminal::Teinte::Defaut => defaut,
+        crate::terminal::Teinte::Ansi(i) => ansi(i, sombre),
+        crate::terminal::Teinte::Rgb(r, g, b) => (r, g, b),
     }
 }
 
 /// Calque du texte du terminal, redessiné seulement quand l'écran change.
-fn console_calque(text: &Text, c: &crate::console::Console, s: f32, w: f32, h: f32) -> Pixmap {
+fn console_calque(text: &Text, c: &dyn crate::terminal::Terminal, s: f32, w: f32, h: f32) -> Pixmap {
     let mono = police(text, St::Code);
     let sz = console_taille(s);
     let cw = console_case(text, s);
@@ -3146,7 +2710,7 @@ fn console_calque(text: &Text, c: &crate::console::Console, s: f32, w: f32, h: f
         let py = y as f32 * lh;
         // Fonds colorés d'abord (barres, sélections de pacman, inversions).
         for (x, k) in ligne.iter().enumerate() {
-            if k.bg != crate::console::Teinte::Defaut {
+            if k.bg != crate::terminal::Teinte::Defaut {
                 let b = mix(teinte_rgb(k.bg, fond, sombre), fond, 0.25);
                 rrect(&mut pm, (x as f32 * cw, py, cw + 0.5, lh), 0.0, &paint(b), None);
             }
@@ -3159,7 +2723,7 @@ fn console_calque(text: &Text, c: &crate::console::Console, s: f32, w: f32, h: f
                 x += 1;
                 continue;
             }
-            let bg = if k.bg == crate::console::Teinte::Defaut { fond } else { mix(teinte_rgb(k.bg, fond, sombre), fond, 0.25) };
+            let bg = if k.bg == crate::terminal::Teinte::Defaut { fond } else { mix(teinte_rgb(k.bg, fond, sombre), fond, 0.25) };
             let fg = lisible(teinte_rgb(k.fg, encre, sombre), bg, if contraste(encre, bg) >= 4.5 { encre } else { fond });
             let mut morceau = String::new();
             let x0 = x;
@@ -3190,15 +2754,15 @@ fn console_calque(text: &Text, c: &crate::console::Console, s: f32, w: f32, h: f
 }
 
 /// Carte du terminal : en-tête (commande, état, boutons), écran, pied (mot de passe, question).
-fn draw_console(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R, s: f32, time: f32, lay: &mut ChatLayout) {
-    use crate::console::Act;
-    let Some(c) = &chat.console else { return };
+fn draw_console(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, area: R, s: f32, time: f32, lay: &mut ChatLayout) {
+    use crate::terminal::Act;
+    let Some(c) = chat.console() else { return };
     let (x, y, w, _) = area;
     let fs = 12.0 * s;
     let g = police(text, St::Gras);
     let (fond, encre) = console_fond();
     // Ligne repliée : la commande, son état, « Afficher ».
-    if c.reduite {
+    if c.reduite() {
         let r = (x, y + 4.0 * s, w, 26.0 * s);
         rrect(pm, r, 6.0 * s, &paint_a(th().field, 0.9), Some((th().field_border, 1.0)));
         let etat = etat_console(c);
@@ -3207,7 +2771,7 @@ fn draw_console(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R,
         let b = (r.0 + r.2 - bw - 4.0 * s, r.1 + 3.0 * s, bw, r.3 - 6.0 * s);
         invite(pm, r.0 + 8.0 * s, r.1 + r.3 / 2.0, s, th().acc);
         let place = b.0 - r.0 - 34.0 * s;
-        let t = ajuster(text, fs, &format!("{} · {}", c.titre, etat.0), place);
+        let t = ajuster(text, fs, &format!("{} · {}", c.titre(), etat.0), place);
         text.draw(pm, fs, r.0 + 26.0 * s, r.1 + (r.3 - text.line_height(fs)) / 2.0, &t, etat.1);
         pill(pm, text, b, lab, th().acc, true, fs);
         lay.console.push((b, Act::Afficher));
@@ -3240,22 +2804,22 @@ fn draw_console(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R,
         bx -= 5.0 * s;
     }
     let tx = x + 26.0 * s;
-    let titre = ajuster(g, fs, &c.titre, (bx - tx - 8.0 * s - text.width(fs, &etat.0)).max(40.0 * s));
+    let titre = ajuster(g, fs, &c.titre(), (bx - tx - 8.0 * s - text.width(fs, &etat.0)).max(40.0 * s));
     g.draw(pm, fs, tx, ty + (22.0 * s - g.line_height(fs)) / 2.0, &titre, th().text);
     let ex = tx + g.width(fs, &titre) + 8.0 * s;
     let points = if c.en_cours() { ".".repeat(1 + ((time * 2.0) as usize % 3)) } else { String::new() };
     text.draw(pm, fs, ex, ty + (22.0 * s - text.line_height(fs)) / 2.0, &format!("{}{points}", etat.0), etat.1);
     // Écran.
-    let ecran = (x, y + CONSOLE_TETE * s, w, c.lignes as f32 * lh + 16.0 * s);
+    let ecran = (x, y + CONSOLE_TETE * s, w, c.lignes() as f32 * lh + 16.0 * s);
     let focus = chat.console_focus();
     rrect(pm, ecran, 8.0 * s, &paint(fond), Some((if focus { th().acc } else { th().field_border }, if focus { 2.0 * s } else { 1.0 })));
     lay.console.push((ecran, Act::Focus));
     let (gx, gy) = (ecran.0 + 10.0 * s, ecran.1 + 8.0 * s);
-    let (gw, gh) = (c.cols as f32 * cw, c.lignes as f32 * lh);
+    let (gw, gh) = (c.cols() as f32 * cw, c.lignes() as f32 * lh);
     thread_local! {
         static CACHE: std::cell::RefCell<Option<((u64, usize, u32, bool, u32), Pixmap)>> = const { std::cell::RefCell::new(None) };
     }
-    let cle = (c.change, c.cols, sz.to_bits(), th().sombre, (gw * 10.0) as u32);
+    let cle = (c.change(), c.cols(), sz.to_bits(), th().sombre, (gw * 10.0) as u32);
     CACHE.with(|k| {
         let mut k = k.borrow_mut();
         if k.as_ref().is_none_or(|(c0, _)| *c0 != cle) {
@@ -3296,7 +2860,7 @@ fn draw_console(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R,
         let ly = pied.1 + (pied.3 - text.line_height(fs)) / 2.0;
         text.draw(pm, fs, pied.0 + 28.0 * s, ly, lab, th().text);
         let mut dx = pied.0 + 28.0 * s + text.width(fs, lab) + 10.0 * s;
-        for _ in 0..c.points.min(24) {
+        for _ in 0..c.points().min(24) {
             disc(pm, Transform::identity(), dx + 3.5 * s, pied.1 + pied.3 / 2.0, 3.5 * s, &paint(th().text));
             dx += 10.0 * s;
         }
@@ -3331,8 +2895,8 @@ fn draw_console(pm: &mut Pixmap, text: &Text, chat: &crate::chat::Chat, area: R,
 }
 
 /// État d'une commande : texte et couleur.
-fn etat_console(c: &crate::console::Console) -> (String, (u8, u8, u8)) {
-    match c.code {
+fn etat_console(c: &dyn crate::terminal::Terminal) -> (String, (u8, u8, u8)) {
+    match c.code() {
         None => (t!("en cours").into(), th().soft),
         Some(0) => (t!("terminé").into(), th().acc),
         Some(-1) => (t!("arrêté en route").into(), th().err),
