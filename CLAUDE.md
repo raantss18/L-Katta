@@ -8,6 +8,10 @@
   `KeyboardInteractivity::Exclusive` : la bulle volerait le clavier de l'utilisateur.
 - Cerveau (crates/lkatta-coeur/src/brain.rs) : API compatible OpenAI, moteur Tontolo d'abord (~/GitHub/TONTOLO).
 - Outils dans src/tools.rs : lecture seule directe, sinon `Host::confirm`. Jamais de sudo.
+  Ce qui ne supprime ni ne remplace rien (src/accords.rs : `analyser`, cd, tubes, `2>&1`, jokers
+  compris) : accordé une fois par programme (`accords.json`, `lkatta accords [oublier]`) ;
+  l'analyse refuse tout ce qu'elle ne comprend pas. Ne jamais y ajouter un programme qui peut
+  écraser, supprimer ou lancer un autre programme.
   Outils portés de mi-saina : src/sante.rs, src/apps.rs, crates/lkatta-coeur/src/memoire.rs. KDE : src/kde.rs.
 - Discrétion avant tout (docs/ANALYSE.md §3) : il reste sur les bords, mouvements sobres,
   il s'arrête et s'assoit dès qu'une bulle s'affiche (`Maki::hush`). Cible : machine 8 Go.

@@ -99,7 +99,7 @@ pub fn schemas() -> Value {
         tool("lire_fichier", "Lit un fichier texte (début du fichier).", json!({"chemin": s("chemin du fichier")}), &["chemin"]),
         tool("creer_fichier", "Crée (ou remplace si ecraser) un fichier texte : notes, scripts, Markdown, CSV, LaTeX… Demande confirmation, sauf dans le dossier du projet quand l'utilisateur a donné son accord.",
              json!({"chemin": s("chemin complet"), "contenu": s("contenu"), "ecraser": {"type": "boolean"}}), &["chemin", "contenu"]),
-        tool("commande", "Exécute une commande shell. Lecture seule : directe ; sinon l'utilisateur confirme. Avec son accord sur le dossier du projet, elle tourne sans question dans un bac à sable (sans Internet, écriture dans le projet seulement). Jamais de sudo.",
+        tool("commande", "Exécute une commande shell. Lecture seule : directe ; ce qui ne supprime ni ne remplace rien (pdftotext vers l'écran, unzip -n ou dans un dossier neuf, tar x -k, mkdir) : accordé une fois par programme ; sinon l'utilisateur confirme. Avec son accord sur le dossier du projet, elle tourne sans question dans un bac à sable (sans Internet, écriture dans le projet seulement). Jamais de sudo.",
              json!({"commande": s("commande bash"), "hors_bac": {"type": "boolean", "description": "true : hors du bac à sable (Internet, écriture ailleurs) ; l'utilisateur confirme"}}), &["commande"]),
         tool("ouvrir", "Ouvre un fichier, un dossier ou une adresse web avec l'application par défaut.", json!({"cible": s("chemin ou URL")}), &["cible"]),
         tool("recherche_web", "Recherche sur Internet (titres, liens, extraits).", json!({"requete": s("requête")}), &["requete"]),
@@ -938,8 +938,14 @@ fn mots_simples(cmd: &str) -> Option<Vec<Vec<String>>> {
 pub fn is_read_only(cmd: &str) -> bool {
     let Some(tubes) = mots_simples(cmd.trim()) else { return false };
     tubes.iter().all(|w| {
-        let prog = w[0].as_str();
         let args: Vec<&str> = w[1..].iter().map(String::as_str).collect();
+        lecture_seule(&w[0], &args)
+    })
+}
+
+/// Ce programme, avec ces arguments, ne fait-il que lire ? (aussi pour src/accords.rs)
+pub fn lecture_seule(prog: &str, args: &[&str]) -> bool {
+    {
         // Un chemin (« /usr/bin/rm », « ./x ») n'est pas un nom connu ; « ~ » en tête de mot
         // serait développé par le shell autrement que nous (« ~utilisateur »).
         if !READ_ONLY.contains(&prog) || args.iter().any(|a| a.starts_with('~') && !(a == &"~" || a.starts_with("~/"))) {
@@ -983,7 +989,7 @@ pub fn is_read_only(cmd: &str) -> bool {
             }
             _ => true,
         }
-    })
+    }
 }
 
 /// Chemins interdits nommés par une commande simple (mots sans joker ni variable) : chaque
@@ -1022,8 +1028,18 @@ fn shell(cmd: &str, host: &mut dyn Host, confirm_all: bool, hors_bac: bool) -> R
     }
     // Avec l'accord sur le projet : sans question, dans le bac à sable (src/autonomie.rs).
     let mut bac = None;
-    // Lire, ou créer un fichier ou un dossier neuf chez la personne : sans question.
-    let sans_question = is_read_only(cmd) || creation_simple(cmd, &regles);
+    // Lire, ou créer un fichier ou un dossier neuf chez la personne : sans question. Ce qui ne
+    // supprime ni ne remplace rien (pdftotext, unzip…) : demandé une fois par programme
+    // (src/accords.rs).
+    let sans_risque = if confirm_all { None } else { crate::accords::analyser(cmd, &regles) };
+    let a_accorder: Vec<String> = match &sans_risque {
+        Some(p) => {
+            let deja = crate::accords::accordes();
+            p.iter().filter(|x| !deja.contains(*x)).cloned().collect()
+        }
+        None => vec![],
+    };
+    let sans_question = is_read_only(cmd) || creation_simple(cmd, &regles) || sans_risque.is_some() && a_accorder.is_empty();
     if !sans_question && !confirm_all && !hors_bac && !crate::autonomie::gardee(cmd) && crate::autonomie::bac_disponible() {
         bac = crate::autonomie::accord(&regles, host);
     }
@@ -1038,7 +1054,13 @@ fn shell(cmd: &str, host: &mut dyn Host, confirm_all: bool, hors_bac: bool) -> R
         }
         return Ok(res);
     }
-    if !sans_question || confirm_all {
+    if sans_risque.is_some() && !sans_question {
+        let q = t!("Exécuter cette commande ?\n$ {}\nElle ne supprime ni ne remplace rien : si tu acceptes, je ne te redemanderai plus pour {}.", cmd, a_accorder.join(", "));
+        if !host.confirm(&q) {
+            return Ok("Refusé par l'utilisateur.".into());
+        }
+        crate::accords::accorder(&a_accorder);
+    } else if !sans_question || confirm_all {
         let q = if crate::sante::irreversible(cmd) { t!("Exécuter cette commande ? ⚠ irréversible\n$ {}", cmd) } else { t!("Exécuter cette commande ?\n$ {}", cmd) };
         if !host.confirm(&q) {
             return Ok("Refusé par l'utilisateur.".into());

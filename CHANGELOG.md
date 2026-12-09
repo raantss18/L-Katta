@@ -4,6 +4,12 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## À venir
 
+- **Commandes accordées une fois pour toutes** : ce qui ne supprime ni ne remplace rien
+  (`pdftotext` vers l'écran, `unzip` sans écraser ou dans un dossier neuf, `tar` qui n'écrase
+  pas, `mkdir`, même après un `cd … &&` ou avec `2>&1 | head`) n'est demandé qu'une fois par
+  programme ; ce qui ne fait que lire n'est plus demandé du tout, même enchaîné. Tout le reste
+  reste demandé à chaque fois. `lkatta accords` montre les programmes accordés,
+  `lkatta accords oublier` les retire.
 - Préparation de l'app Android (étape 6a, première partie) : le cœur partagé `lkatta-coeur`
   (langues, Markdown, emplacements des données, dates, rappels, à-faire, échéances, recherche
   web, agenda, conseils, configuration, espèces du maki, puis le cerveau, le moteur intégré, la

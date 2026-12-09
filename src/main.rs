@@ -8,6 +8,7 @@ use lkatta_coeur::{afaire, agenda, brain, cles, config, conseils, demandes, eche
 mod liaison;
 mod envoi;
 
+mod accords;
 mod apropos;
 mod autonomie;
 mod briefing;
@@ -99,6 +100,7 @@ Utilisation : lkatta [commande]
   installer               installe dans ~/.local/bin et au démarrage de session
   desinstaller            retire le démarrage automatique et le raccourci
   apercu <fichier.png>    dessine les poses du maki dans une image
+  accords [oublier]       programmes accordés une fois pour toutes (ou les retirer)
   apropos                 version, licence et crédits
   version
 
@@ -335,6 +337,7 @@ fn main() {
             let out = args.get(1).map(String::as_str).unwrap_or("lkatta.png");
             install::icon(256).save_png(out).map_err(|e| e.to_string()).map(|_| println!("{out}"))
         }
+        "accords" => accords::cli(&args[1..]),
         "apropos" => {
             println!("{}", apropos::texte());
             Ok(())
