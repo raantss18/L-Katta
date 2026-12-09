@@ -1488,14 +1488,21 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
         lay.stop = Some(r);
     } else if chat.input().is_empty() {
         joindre_btn(pm, chat, input, s, &mut lay);
-        let hint = if chat.histo().is_some() {
+        let tactile = chat.tactile();
+        let hint = if chat.histo().is_some() && tactile {
+            t!("Écris pour chercher un fil")
+        } else if chat.histo().is_some() {
             t!("Tape pour chercher un fil · Entrée : ouvrir · Échap : fermer")
         } else if !chat.pieces().is_empty() {
             t!("Que veux-tu que j'en fasse ?")
         } else if let Some(nom) = chat.distant() {
             &*t!("Écris au maki de « {} »…", nom)
+        } else if focused && tactile {
+            t!("Écris ici…")
         } else if focused {
             t!("Écris ici… (Entrée : envoyer, Échap : fermer)")
+        } else if tactile {
+            t!("Touche ici pour écrire…")
         } else {
             t!("Clique ici pour écrire…")
         };
@@ -2283,14 +2290,14 @@ impl Ui<'_> {
 
 /// Panneau de réglages dans la bulle (zone fixe, contenu qui défile).
 fn draw_panel(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, area: R, s: f32, lay: &mut ChatLayout) {
-    use crate::etat::{Act, ETAPES, ONGLETS};
+    use crate::etat::{Act, ETAPES};
     let Some(p) = chat.panneau() else { return };
     let (x, y, w, h) = area;
     lay.picker = Some(area);
     // Onglets (fixes).
     let mut tx = x;
     let mut ty = y;
-    let onglets: &[&str] = if p.accueil.is_some() { &[] } else { &ONGLETS };
+    let onglets: &[&str] = if p.accueil.is_some() { &[] } else { chat.onglets() };
     if let Some(e) = p.accueil {
         // Assistant : titre de l'étape et barre de progression.
         // Le nom de l'étape en titre ; « 2 sur 6 » discret à droite.

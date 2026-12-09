@@ -56,6 +56,17 @@ pub struct Config {
     pub liaison: LiaisonCfg,
     /// Administration de cet ordinateur (src/admin.rs) : services web à sonder.
     pub admin: AdminCfg,
+    /// Réglages propres à l'app Android (sans effet sur l'ordinateur).
+    pub android: AndroidCfg,
+}
+
+/// `[android]` : réglages de l'app Android (apps/lkatta-android, docs/ANDROID.md).
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AndroidCfg {
+    /// Le maki reste au bord de l'écran, par-dessus les autres applis (permission « afficher
+    /// par-dessus les autres applis ») ; sinon l'app s'ouvre en plein écran.
+    pub flottant: bool,
 }
 
 /// `[admin]` : ce que l'administration de la machine surveille en plus de systemd.
@@ -344,6 +355,7 @@ impl Default for Config {
             documents: Documents::default(),
             liaison: LiaisonCfg::default(),
             admin: AdminCfg::default(),
+            android: AndroidCfg::default(),
         }
     }
 }

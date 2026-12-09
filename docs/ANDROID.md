@@ -169,8 +169,13 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   Fait (6b-1) : `apps/lkatta-android` (discussion qui implémente `Vue`, écran, hôte, JNI) et la
   coquille dans android/, en **Java** plutôt qu'en Kotlin (ni Kotlin ni Gradle sur la machine,
   rien à télécharger) ; APK par `tool/android-apk.sh` (sdk build-tools : aapt2, d8, zipalign,
-  apksigner). La bulle est en plein écran avec le maki dessous ; le maki flottant et les
-  réglages sont pour 6b-2.
+  apksigner). La bulle est en plein écran avec le maki dessous.
+  Fait (6b-2) : le maki flottant (service au premier plan `Flottant`, type `specialUse`, et sa
+  notification « Ranger le maki »), la bulle par-dessus les autres applis (fenêtre transparente
+  sur tout l'écran : un appui hors de la bulle la ferme), feuille du bas sur téléphone
+  (`smallestScreenWidthDp` < 600), réglages d'Android, trombone (activité `Choix`). Depuis
+  Android 11, la page de la permission s'ouvre sur la liste des applis, pas sur L Katta.
+  Reste (6b-3) : la vraie tablette, se cacher en plein écran et pendant un appel.
 - **6c. Liaison** : appairage (QR ou code), identité au Keystore, parler aux ordinateurs, les
   administrer, terminal, fichiers, `abonner` pour leurs notifications (ancien 5b à 5f).
 - **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.

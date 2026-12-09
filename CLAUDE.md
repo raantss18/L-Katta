@@ -217,8 +217,17 @@
   trousseau), `sorties.rs` (ce que Java doit faire : ouvrir, copier, clavier, fermer ; Java les
   relève après chaque image, Rust n'appelle jamais Java), `jni.rs` (fonctions de
   `io.github.raantss18.lkatta.Natif`). Coquille Java (pas de Kotlin ni de Gradle sur la machine) :
-  android/ (manifeste, `Principale`, `BulleVue`, `Natif`) ; pas de lambda (android.jar n'a pas
-  LambdaMetafactory pour javac). APK : `tool/android-apk.sh` (arm64 + x86_64, icône par
+  android/ (manifeste, `Principale` = plein écran, `Flottant` = service du maki flottant et de la
+  bulle par-dessus les autres applis, `MakiVue` = maki du bord, `BulleVue`, `Choix` = trombone,
+  `Hote` = ce que la bulle demande à l'activité ou au service, `Natif`) ; pas de lambda (android.jar
+  n'a pas LambdaMetafactory pour javac). `ecran::Disposition` : plein écran ou flottante (feuille du
+  bas sur téléphone, sinon à côté du maki) ; `bord.rs` dessine le maki du bord (aucune image tant
+  que rien ne change). Réglages : `Discussion::reglage`, onglets par `Vue::onglets` ; `[android]
+  flottant` dans la configuration. Les essais de ecran.rs passent un par un (`seul()` : taille de
+  la bulle et sorties communes au processus). Essai de la superposition sur l'émulateur :
+  `adb shell appops set io.github.raantss18.lkatta SYSTEM_ALERT_WINDOW allow` ; taille de
+  téléphone : `adb shell wm size 1080x2400` + `wm density 420`, puis `wm size reset` et
+  `wm density reset`. APK : `tool/android-apk.sh` (arm64 + x86_64, icône par
   `lkatta icone`, clé de débogage d'Android) → target/android/apk/. Essais : AVD `lkatta_tab`
   (Pixel Tablet, android-36), port 5570, sans fenêtre (`emulator -avd lkatta_tab -port 5570
   -no-window`) ; jamais les AVD des autres projets. Aperçu sans émulateur :

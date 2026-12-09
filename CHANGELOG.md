@@ -15,6 +15,13 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 - Première app Android (étape 6b-1, pas encore publiée) : la bulle du bureau en plein écran,
   le maki en bas, la discussion avec le moteur gratuit, l'historique des fils et le choix du
   modèle ; construite par `tool/android-apk.sh`, essayée sur émulateur.
+- App Android, étape 6b-2 (pas encore publiée) : le **maki flottant** au bord de l'écran,
+  par-dessus les autres applis (permission « afficher par-dessus les autres applis », service
+  au premier plan avec sa notification « Ranger le maki ») ; un appui ouvre la bulle à côté de
+  lui (tablette) ou en feuille du bas (téléphone), un appui ailleurs la ferme, on le fait
+  glisser d'un bord à l'autre. Réglages d'Android dans la bulle (prénom, langue, cerveau,
+  thème, personnage, maki flottant, À propos), « Touche ici pour écrire », et le trombone :
+  les fichiers choisis dans le sélecteur d'Android partent avec la question.
 - Moteur intégré : la première question d'un profil neuf rafraîchit d'abord la liste des
   modèles gratuits. Sans le démon (`lkatta demander` seul), le moteur gardait la liste
   embarquée, dont les fournisseurs ont retiré la plupart des modèles : aucun ne répondait.

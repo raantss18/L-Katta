@@ -10,7 +10,7 @@ use lkatta_coeur::config::Config;
 use lkatta_coeur::fils::{Entry, Fil, Resume};
 
 use crate::draw::Ui;
-use crate::etat::{CATS, Histo, Panneau, Picker};
+use crate::etat::{CATS, Histo, ONGLETS, Panneau, Picker};
 use crate::saisie::Saisie;
 use crate::terminal::Terminal;
 
@@ -59,6 +59,16 @@ pub trait Vue {
     fn onglet(&self, ui: &mut Ui, n: usize);
     /// Contenu d'une étape de l'assistant de premier lancement.
     fn etape_accueil(&self, ui: &mut Ui, e: usize);
+
+    /// Noms des onglets des réglages (traduits à l'affichage) ; `onglet(ui, n)` dessine le n-ième.
+    fn onglets(&self) -> &'static [&'static str] {
+        &ONGLETS
+    }
+
+    /// Écran tactile (Android) : « Touche ici pour écrire », sans parler d'Échap ni d'Entrée.
+    fn tactile(&self) -> bool {
+        false
+    }
 
     /// Moteurs actifs (indice, nom court).
     fn engines(&self) -> Vec<(usize, String)> {

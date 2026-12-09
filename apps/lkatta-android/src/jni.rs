@@ -10,7 +10,9 @@ use jni::JNIEnv;
 use jni::objects::{JByteBuffer, JClass, JString};
 use jni::sys::{jboolean, jfloat, jint, jstring};
 
-use crate::ecran::Ecran;
+use lkatta_bulle::vue::Vue;
+
+use crate::ecran::{Disposition, Ecran};
 
 static ETAT: Mutex<Option<Ecran>> = Mutex::new(None);
 
@@ -26,36 +28,99 @@ fn chaine(env: &mut JNIEnv, s: &JString) -> String {
     env.get_string(s).map(Into::into).unwrap_or_default()
 }
 
-/// Premier appel : dossier privé de l'app, langue d'Android (« fr », « en »…), taille de la
-/// vue en pixels, densité, thème sombre.
+/// Premier appel (idempotent) : dossier privé de l'app, langue d'Android (« fr », « en »…),
+/// densité, thème sombre. La taille vient ensuite par `taille`.
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_demarrer(
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_initialiser(
     mut env: JNIEnv,
     _: JClass,
     dossier: JString,
     langue: JString,
-    largeur: jint,
-    hauteur: jint,
     densite: jfloat,
     sombre: jboolean,
 ) {
     let dossier = PathBuf::from(chaine(&mut env, &dossier));
     let langue = chaine(&mut env, &langue);
     let _ = catch_unwind(AssertUnwindSafe(|| {
+        let mut g = ETAT.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(e) = g.as_mut() {
+            // L'activité ou la bulle flottante revient : on garde la discussion.
+            e.theme(sombre != 0);
+            return;
+        }
         let journal = dossier.join("panique.txt");
         std::panic::set_hook(Box::new(move |i| {
             let _ = std::fs::write(&journal, format!("{i}\n{}", std::backtrace::Backtrace::force_capture()));
         }));
-        let mut g = ETAT.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(e) = g.as_mut() {
-            // L'activité est recréée (rotation, retour) : on garde la discussion.
-            e.taille(largeur.max(1) as u32, hauteur.max(1) as u32, densite);
-            e.theme(sombre != 0);
-            return;
-        }
         crate::demarrer(dossier, &langue);
-        *g = Some(Ecran::new(lkatta_coeur::config::Config::load(), largeur.max(1) as u32, hauteur.max(1) as u32, densite, sombre != 0));
+        let mut e = Ecran::new(lkatta_coeur::config::Config::load(), 1, 1, densite, sombre != 0);
+        e.taille(1, 1, densite);
+        *g = Some(e);
     }));
+}
+
+/// Le réglage « maki flottant » est-il allumé ?
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_flottant(_: JNIEnv, _: JClass) -> jboolean {
+    avec(|e| e.discussion.cfg().android.flottant) as jboolean
+}
+
+/// Android permet-il la superposition (« afficher par-dessus les autres applis ») ?
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_superposition(_: JNIEnv, _: JClass, oui: jboolean) {
+    avec(|e| e.discussion.regler_superposition(oui != 0));
+}
+
+/// Disposition de la bulle : plein écran, ou flottante (feuille du bas sur téléphone, sinon à
+/// côté du maki du bord : côté, hauteur de son centre dans la vue, largeur de sa fenêtre).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_disposer(_: JNIEnv, _: JClass, flottante: jboolean, telephone: jboolean, droite: jboolean, y: jfloat, largeur: jfloat) {
+    let d = if flottante == 0 { Disposition::Plein } else { Disposition::Flottante { telephone: telephone != 0, droite: droite != 0, y, largeur } };
+    avec(|e| e.disposer(d));
+}
+
+/// La bulle flottante s'ouvre ou se ferme.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_montrer(_: JNIEnv, _: JClass, oui: jboolean) {
+    avec(|e| e.montrer(oui != 0));
+}
+
+/// Un appui ailleurs peut-il fermer la bulle flottante ?
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_fermable(_: JNIEnv, _: JClass) -> jboolean {
+    avec(|e| e.fermable()) as jboolean
+}
+
+/// Fichiers copiés depuis le sélecteur d'Android (chemins séparés par \u{1} ; « !nom » : refusé).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_pieces(mut env: JNIEnv, _: JClass, liste: JString) {
+    let l = chaine(&mut env, &liste);
+    avec(|e| e.discussion.ajouter_pieces(&l));
+}
+
+/// Dossier où Java copie les fichiers joints.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_dossierPieces(env: JNIEnv, _: JClass) -> jstring {
+    let d = crate::dossier_pieces();
+    let _ = std::fs::create_dir_all(&d);
+    env.new_string(d.to_string_lossy()).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+/// Dessine le maki du bord dans un tampon de largeur × hauteur × 4 ; délai avant l'image
+/// suivante (ms ; −1 : aucune).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_dessinerBord(env: JNIEnv, _: JClass, tampon: JByteBuffer, largeur: jint, hauteur: jint, droite: jboolean) -> jint {
+    let (Ok(p), Ok(n)) = (env.get_direct_buffer_address(&tampon), env.get_direct_buffer_capacity(&tampon)) else { return -1 };
+    if p.is_null() || n != (largeur.max(1) * hauteur.max(1) * 4) as usize {
+        return -1;
+    }
+    // SAFETY : Java garde le tampon vivant pendant l'appel et n'y touche pas en même temps.
+    let out = unsafe { std::slice::from_raw_parts_mut(p, n) };
+    catch_unwind(AssertUnwindSafe(|| {
+        let mut g = ETAT.lock().unwrap_or_else(|e| e.into_inner());
+        g.as_mut().map(|e| e.dessiner_bord(out, largeur.max(1) as u32, hauteur.max(1) as u32, droite != 0)).unwrap_or(-1)
+    }))
+    .unwrap_or(-1)
 }
 
 #[unsafe(no_mangle)]

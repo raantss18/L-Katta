@@ -1,13 +1,10 @@
 package io.github.raantss18.lkatta;
 
-import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.Canvas;
-import android.net.Uri;
 import android.text.InputType;
 import android.view.KeyEvent;
 import android.view.MotionEvent;
@@ -19,13 +16,15 @@ import android.view.inputmethod.InputConnection;
 import android.view.inputmethod.InputMethodManager;
 
 import java.nio.ByteBuffer;
-import java.util.Locale;
 
 /**
- * Affiche l'image que la partie Rust dessine (la bulle et le maki) et lui passe les appuis,
- * le glisser et le clavier. Aucune interface Android : tout est dans l'image.
+ * Affiche l'image que la partie Rust dessine (la bulle, et le maki en plein écran) et lui passe
+ * les appuis, le glisser et le clavier. Aucune interface Android : tout est dans l'image. Elle vit
+ * dans l'activité (plein écran) ou dans la fenêtre flottante du service (`flottante`).
  */
 final class BulleVue extends View {
+    private final Hote hote;
+    private final boolean flottante;
     private Bitmap image;
     private ByteBuffer tampon;
     private boolean demarre;
@@ -34,8 +33,10 @@ final class BulleVue extends View {
     private boolean glisse;
     private boolean clavier;
 
-    BulleVue(Context c) {
+    BulleVue(Context c, Hote hote, boolean flottante) {
         super(c);
+        this.hote = hote;
+        this.flottante = flottante;
         setFocusable(true);
         setFocusableInTouchMode(true);
         seuil = ViewConfiguration.get(c).getScaledTouchSlop();
@@ -48,15 +49,20 @@ final class BulleVue extends View {
         }
         image = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
         tampon = ByteBuffer.allocateDirect(w * h * 4);
-        float densite = getResources().getDisplayMetrics().density;
-        if (!demarre) {
-            demarre = true;
-            boolean sombre = Principale.sombre(getResources().getConfiguration());
-            Natif.demarrer(getContext().getFilesDir().getAbsolutePath(), Locale.getDefault().getLanguage(), w, h, densite, sombre);
-        } else {
-            Natif.taille(w, h, densite);
-        }
+        demarre = true;
+        Hote.Outils.initialiser(getContext());
+        hote.disposer(this);
+        Natif.taille(w, h, getResources().getDisplayMetrics().density);
         invalidate();
+    }
+
+    /** Disposition et taille redonnées (la fenêtre flottante a bougé, rotation). */
+    void redisposer() {
+        if (demarre && image != null) {
+            hote.disposer(this);
+            Natif.taille(image.getWidth(), image.getHeight(), getResources().getDisplayMetrics().density);
+            invalidate();
+        }
     }
 
     @Override
@@ -77,7 +83,7 @@ final class BulleVue extends View {
         }
     }
 
-    /** Ce que Rust demande : ouvrir une adresse, copier, clavier, passer en arrière-plan. */
+    /** Ce que Rust demande : ouvrir une adresse, copier, clavier, fermer, choisir des fichiers… */
     private void sorties() {
         String s = Natif.sorties();
         if (s == null || s.isEmpty()) {
@@ -91,11 +97,7 @@ final class BulleVue extends View {
             String type = e.substring(0, i), valeur = e.substring(i + 1);
             switch (type) {
                 case "ouvrir":
-                    try {
-                        getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(valeur)));
-                    } catch (Exception ignore) {
-                        // Aucune app pour cette adresse : rien à faire.
-                    }
+                    hote.ouvrir(valeur);
                     break;
                 case "copier":
                     ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
@@ -107,7 +109,18 @@ final class BulleVue extends View {
                     montrerClavier(valeur.equals("1"));
                     break;
                 case "fermer":
-                    ((Activity) getContext()).moveTaskToBack(true);
+                    montrerClavier(false);
+                    hote.fermer();
+                    break;
+                case "choisir":
+                    montrerClavier(false);
+                    hote.choisir();
+                    break;
+                case "flottant":
+                    hote.flottant(valeur.equals("1"));
+                    break;
+                case "superposition":
+                    Hote.Outils.pageSuperposition(getContext());
                     break;
                 default:
                     break;
@@ -115,7 +128,7 @@ final class BulleVue extends View {
         }
     }
 
-    private void montrerClavier(boolean oui) {
+    void montrerClavier(boolean oui) {
         InputMethodManager imm = (InputMethodManager) getContext().getSystemService(Context.INPUT_METHOD_SERVICE);
         if (imm == null) {
             return;
@@ -284,6 +297,13 @@ final class BulleVue extends View {
 
     @Override
     public boolean onKeyDown(int code, KeyEvent e) {
+        if (flottante && code == KeyEvent.KEYCODE_BACK) {
+            // Bulle flottante : le retour ferme ce qui est ouvert, puis la bulle.
+            if (!retour()) {
+                hote.fermer();
+            }
+            return true;
+        }
         if (demarre && touche(e)) {
             return true;
         }

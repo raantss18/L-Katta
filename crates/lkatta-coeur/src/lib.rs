@@ -10,6 +10,7 @@
 #[macro_use]
 pub mod lang;
 pub mod afaire;
+pub mod apropos;
 pub mod agenda;
 pub mod brain;
 pub mod cles;
@@ -27,6 +28,7 @@ pub mod memoire;
 pub mod moteur;
 pub mod notifs;
 pub mod paths;
+pub mod pieces;
 pub mod recherche;
 pub mod reminders;
 pub mod semantique;

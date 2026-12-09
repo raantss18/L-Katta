@@ -6,9 +6,15 @@
 
     <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="35" />
 
-    <!-- Le moteur gratuit est en ligne. Rien d'autre pour l'instant : chaque permission
-         arrivera avec l'outil qui s'en sert (docs/ANDROID.md, Sécurité 4). -->
+    <!-- Le moteur gratuit est en ligne ; le maki flottant (afficher par-dessus les autres
+         applis, accordé par la personne dans Android) vit dans un service au premier plan, avec
+         sa notification. Chaque autre permission arrivera avec l'outil qui s'en sert
+         (docs/ANDROID.md, Sécurité 4). -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:label="L Katta"
@@ -27,5 +33,18 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+        <activity
+            android:name=".Choix"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <service
+            android:name=".Flottant"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Assistant flottant au bord de l'écran, ouvert par la personne (bulle de discussion par-dessus les autres applis)." />
+        </service>
     </application>
 </manifest>

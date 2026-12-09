@@ -1,5 +1,6 @@
 //! Ce que la partie Rust demande à la coquille Java (ouvrir une adresse, copier, montrer ou
-//! cacher le clavier, passer en arrière-plan). Java les relève après chaque image : Rust
+//! cacher le clavier, fermer la bulle, choisir des fichiers, maki flottant ou non, page de la
+//! permission de superposition). Java les relève après chaque image : Rust
 //! n'appelle jamais Java depuis ses fils.
 
 use std::sync::Mutex;
@@ -9,7 +10,14 @@ pub enum Sortie {
     Ouvrir(String),
     Copier(String),
     Clavier(bool),
+    /// Fermer la bulle (flottante) ou passer l'app en arrière-plan (plein écran).
     Fermer,
+    /// Ouvrir le sélecteur de fichiers d'Android (trombone) ; Java rend les copies par `pieces`.
+    Choisir,
+    /// Le réglage « maki flottant » vient de changer.
+    Flottant(bool),
+    /// Ouvrir la page d'Android qui autorise « afficher par-dessus les autres applis ».
+    Superposition,
 }
 
 static FILE: Mutex<Vec<Sortie>> = Mutex::new(vec![]);
@@ -30,6 +38,9 @@ pub fn encoder(v: &[Sortie]) -> String {
             Sortie::Copier(t) => format!("copier\u{2}{t}"),
             Sortie::Clavier(o) => format!("clavier\u{2}{}", if *o { "1" } else { "0" }),
             Sortie::Fermer => "fermer\u{2}".to_string(),
+            Sortie::Choisir => "choisir\u{2}".to_string(),
+            Sortie::Flottant(o) => format!("flottant\u{2}{}", if *o { "1" } else { "0" }),
+            Sortie::Superposition => "superposition\u{2}".to_string(),
         })
         .collect::<Vec<_>>()
         .join("\u{1}")
@@ -41,8 +52,8 @@ mod tests {
 
     #[test]
     fn encode_pour_java() {
-        let v = [Sortie::Ouvrir("https://exemple.org".into()), Sortie::Clavier(true), Sortie::Fermer];
-        assert_eq!(encoder(&v), "ouvrir\u{2}https://exemple.org\u{1}clavier\u{2}1\u{1}fermer\u{2}");
+        let v = [Sortie::Ouvrir("https://exemple.org".into()), Sortie::Clavier(true), Sortie::Fermer, Sortie::Flottant(false)];
+        assert_eq!(encoder(&v), "ouvrir\u{2}https://exemple.org\u{1}clavier\u{2}1\u{1}fermer\u{2}\u{1}flottant\u{2}0");
         assert_eq!(encoder(&[]), "");
     }
 }

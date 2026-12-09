@@ -10,14 +10,38 @@ final class Natif {
 
     private Natif() {}
 
-    static native void demarrer(String dossier, String langue, int largeur, int hauteur, float densite, boolean sombre);
+    /** Premier appel (sans effet ensuite, sauf le thème) : dossier privé, langue d'Android, densité, thème sombre. */
+    static native void initialiser(String dossier, String langue, float densite, boolean sombre);
 
     static native void taille(int largeur, int hauteur, float densite);
 
     static native void theme(boolean sombre);
 
+    /** Réglage « maki flottant » allumé ? */
+    static native boolean flottant();
+
+    /** Android autorise-t-il la superposition ? (les réglages le disent) */
+    static native void superposition(boolean oui);
+
+    /** Plein écran, ou bulle flottante : feuille du bas (téléphone) ou à côté du maki du bord. */
+    static native void disposer(boolean flottante, boolean telephone, boolean droite, float y, float largeur);
+
+    /** La bulle flottante s'ouvre ou se ferme. */
+    static native void montrer(boolean oui);
+
+    /** Un appui ailleurs peut-il fermer la bulle flottante ? */
+    static native boolean fermable();
+
+    /** Fichiers joints copiés (chemins séparés par \u0001 ; « !nom » : trop gros). */
+    static native void pieces(String liste);
+
+    static native String dossierPieces();
+
     /** Dessine dans le tampon (largeur × hauteur × 4, RGBA prémultiplié) ; délai avant l'image suivante en ms, −1 : aucune. */
     static native int dessiner(ByteBuffer tampon);
+
+    /** Le maki du bord, dans sa petite fenêtre. */
+    static native int dessinerBord(ByteBuffer tampon, int largeur, int hauteur, boolean droite);
 
     static native void toucher(float x, float y);
 

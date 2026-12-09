@@ -1,7 +1,7 @@
 //! La discussion de l'app Android : ce que la bulle affiche (trait `Vue`) et ce qu'elle fait.
 //! Même cerveau, mêmes fils et même moteur gratuit que le bureau (lkatta-coeur) ; la logique
 //! est un sous-ensemble de celle du bureau (src/chat.rs) : questions, accord Oui / Non,
-//! arrêt, choix du modèle, historique des fils. Réglages : étape 6b-2.
+//! arrêt, choix du modèle, historique des fils, fichiers joints, réglages d'Android.
 
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -11,14 +11,23 @@ use std::time::Instant;
 use serde_json::{Value, json};
 
 use lkatta_bulle::draw::Ui;
-use lkatta_bulle::etat::{Histo, HistoAct, HistoSaisie, Panneau, Pick, Picker};
+use lkatta_bulle::etat::{Act, Champ, Histo, HistoAct, HistoSaisie, Panneau, Pick, Picker};
 use lkatta_bulle::saisie::Saisie;
 use lkatta_bulle::terminal::Terminal;
 use lkatta_bulle::vue::Vue;
 use lkatta_coeur::brain::{self, Brain, Cote, Event, Host, Mode};
 use lkatta_coeur::config::Config;
 use lkatta_coeur::fils::{self, Entry, Fil, Resume};
-use lkatta_coeur::{demandes, memoire};
+use lkatta_coeur::especes::Espece;
+use lkatta_coeur::{demandes, memoire, pieces};
+
+use crate::sorties::{self, Sortie};
+
+/// Onglets des réglages d'Android (traduits à l'affichage).
+pub const ONGLETS: [&str; 3] = ["Toi", "Apparence", "À propos"];
+
+/// Adresse spéciale du bouton « Autoriser… » : la page d'Android de la superposition.
+const PAGE_SUPERPOSITION: &str = "android:superposition";
 
 enum Work {
     Ev(Event),
@@ -65,6 +74,17 @@ pub struct Discussion {
     en_file: VecDeque<String>,
     pub histo: Option<Histo>,
     etapes: Vec<String>,
+    pub panneau: Option<Panneau>,
+    /// Fichiers joints au prochain message (copiés par Java dans `dossier_pieces`).
+    pub pieces: Vec<PathBuf>,
+    /// Le sélecteur de fichiers d'Android est ouvert.
+    pub choix: bool,
+    /// Android permet d'afficher le maki par-dessus les autres applis.
+    pub superposition: bool,
+    /// Une réponse vient d'arriver (le maki du bord le montre si la bulle est fermée).
+    pub fini: bool,
+    /// Rafraîchissement du catalogue des modèles en cours.
+    catalogue_rx: Option<Receiver<(bool, String)>>,
 }
 
 impl Discussion {
@@ -95,6 +115,12 @@ impl Discussion {
             en_file: VecDeque::new(),
             histo: None,
             etapes: vec![],
+            panneau: None,
+            pieces: vec![],
+            choix: false,
+            superposition: false,
+            fini: false,
+            catalogue_rx: None,
         };
         d.accueillir();
         d
@@ -220,9 +246,14 @@ impl Discussion {
 
     // --- saisie -----------------------------------------------------------------------
 
-    /// Texte tapé : à la recherche de l'historique s'il est ouvert, sinon à la saisie.
+    /// Texte tapé : au champ des réglages qui a le focus, à la recherche de l'historique s'il
+    /// est ouvert, sinon à la saisie.
     pub fn taper(&mut self, t: &str) {
-        if let Some(h) = &mut self.histo {
+        if let Some(v) = self.champ_actif() {
+            if v.chars().count() < 200 {
+                v.push_str(&t.replace(['\n', '\r'], ""));
+            }
+        } else if let Some(h) = &mut self.histo {
             h.requete.push_str(t);
             h.scroll = 0;
         } else {
@@ -231,7 +262,9 @@ impl Discussion {
     }
 
     pub fn effacer(&mut self) {
-        if let Some(h) = &mut self.histo {
+        if let Some(v) = self.champ_actif() {
+            v.pop();
+        } else if let Some(h) = &mut self.histo {
             h.requete.pop();
         } else {
             self.input.retour_arriere(false);
@@ -240,6 +273,10 @@ impl Discussion {
 
     /// Entrée : envoie la question (ou ouvre le premier fil trouvé dans l'historique).
     pub fn entree(&mut self) {
+        if let Some(c) = self.panneau.as_ref().and_then(|p| p.focus.clone()) {
+            self.reglage(Act::Enregistrer(c));
+            return;
+        }
         if self.histo.is_some() {
             if let Some(r) = self.histo_cache().into_iter().next() {
                 self.histo_act(HistoAct::Ouvrir(r.id));
@@ -249,9 +286,19 @@ impl Discussion {
         self.submit();
     }
 
+    /// Champ des réglages qui reçoit la saisie, s'il y en a un.
+    fn champ_actif(&mut self) -> Option<&mut String> {
+        let p = self.panneau.as_mut()?;
+        let c = p.focus.clone()?;
+        Some(p.champs.entry(c).or_default())
+    }
+
     pub fn submit(&mut self) {
-        let text = self.input.prendre().trim().to_string();
+        let mut text = self.input.prendre().trim().to_string();
         self.scroll = 0;
+        if text.is_empty() && !self.pieces.is_empty() && !self.busy {
+            text = t!("Regarde ces fichiers et dis-moi ce qu'ils contiennent.").to_string();
+        }
         if text.is_empty() {
             return;
         }
@@ -286,9 +333,159 @@ impl Discussion {
             }
             _ => {}
         }
-        self.entries.push(Entry::User(text.clone()));
-        self.question_saisie = Some(text.clone());
-        self.envoyer(text, self.mode);
+        // Fichiers joints : leurs noms dans la bulle, leur début dans le message au modèle.
+        let affiche = if self.pieces.is_empty() {
+            text.clone()
+        } else {
+            let noms: Vec<String> = self.pieces.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+            format!("{text}\n📎 {}", noms.join(", "))
+        };
+        let message = pieces::message(&text, &std::mem::take(&mut self.pieces));
+        self.entries.push(Entry::User(affiche));
+        self.question_saisie = Some(text);
+        self.envoyer(message, self.mode);
+    }
+
+    // --- fichiers joints ----------------------------------------------------------------
+
+    /// Trombone : Java ouvre le sélecteur d'Android et rend les copies par `ajouter_pieces`.
+    pub fn joindre(&mut self) {
+        if !self.choix {
+            self.choix = true;
+            sorties::pousser(Sortie::Choisir);
+        }
+    }
+
+    /// Fichiers copiés par Java (séparés par \u{1}) ; « !nom » : trop gros, pas copié.
+    pub fn ajouter_pieces(&mut self, liste: &str) {
+        self.choix = false;
+        for e in liste.split('\u{1}').filter(|e| !e.is_empty()) {
+            if let Some(nom) = e.strip_prefix('!') {
+                self.entries.push(Entry::Info(t!("📎 {} est trop gros (16 Mo au plus).", nom)));
+                continue;
+            }
+            let p = PathBuf::from(e);
+            if self.pieces.len() >= pieces::MAX_PIECES {
+                self.entries.push(Entry::Info(t!("{} fichiers au plus par question.", pieces::MAX_PIECES)));
+                break;
+            }
+            if p.is_file() && !self.pieces.contains(&p) {
+                self.pieces.push(p);
+            }
+        }
+        self.scroll = 0;
+    }
+
+    pub fn retirer_piece(&mut self, i: usize) {
+        if i < self.pieces.len() {
+            self.pieces.remove(i);
+        }
+    }
+
+    // --- réglages -------------------------------------------------------------------------
+
+    /// Android vient de dire si la superposition est permise ; une fois accordée, la consigne
+    /// « Autorise… » n'a plus lieu d'être.
+    pub fn regler_superposition(&mut self, oui: bool) {
+        if oui && !self.superposition {
+            if let Some(p) = &mut self.panneau {
+                p.message = None;
+            }
+        }
+        self.superposition = oui;
+    }
+
+    pub fn ouvrir_reglages(&mut self) {
+        self.picker = None;
+        self.histo = None;
+        let mut champs = std::collections::HashMap::new();
+        champs.insert(Champ::Prenom, self.cfg.prenom.clone());
+        self.panneau = Some(Panneau { onglet: 0, scroll: 0.0, champs, focus: None, message: None, rx: None, contenu: std::cell::Cell::new(0.0), accueil: None });
+    }
+
+    fn dire(&mut self, ok: bool, t: impl Into<String>) {
+        if let Some(p) = &mut self.panneau {
+            p.message = Some((ok, t.into()));
+        }
+    }
+
+    /// Enregistre un réglage et dit ce qu'il en est (comme le bureau).
+    fn appliquer(&mut self, path: &str, value: &str) {
+        let mut cfg = Config::load();
+        match cfg.set_path(path, value) {
+            Ok(_) => {
+                crate::regler_langue(&cfg.langue);
+                let avant = self.cfg.android.flottant;
+                self.cfg = cfg;
+                if path == "android.flottant" && self.cfg.android.flottant != avant {
+                    sorties::pousser(Sortie::Flottant(self.cfg.android.flottant));
+                }
+                let msg = if path == "android.flottant" && self.cfg.android.flottant && !self.superposition {
+                    t!("Autorise « Afficher par-dessus les autres applis » pour L Katta dans la page qui s'ouvre, puis reviens.").to_string()
+                } else {
+                    t!("Enregistré.").to_string()
+                };
+                self.dire(true, msg);
+            }
+            Err(e) => self.dire(false, e),
+        }
+    }
+
+    /// Un appui dans les réglages.
+    pub fn reglage(&mut self, act: Act) {
+        match act {
+            Act::Onglet(i) => {
+                if let Some(p) = &mut self.panneau {
+                    p.onglet = i.min(ONGLETS.len() - 1);
+                    p.scroll = 0.0;
+                    p.focus = None;
+                    p.message = None;
+                }
+            }
+            Act::Fermer => self.panneau = None,
+            Act::Focus(c) => {
+                if let Some(p) = &mut self.panneau {
+                    p.focus = Some(c);
+                }
+            }
+            Act::Bascule(path) => {
+                let v = !self.cfg.get_bool(path);
+                self.appliquer(path, if v { "oui" } else { "non" });
+            }
+            Act::Pas(path, step, min, max) => {
+                let v = (self.cfg.get_num(path) + step).clamp(min, max);
+                let v = if step.fract() == 0.0 { format!("{}", v.round() as i64) } else { format!("{v:.1}") };
+                self.appliquer(path, &v);
+            }
+            Act::Choix(path, v) => self.appliquer(path, &v),
+            Act::Enregistrer(Champ::Prenom) => {
+                let v = self.panneau.as_ref().and_then(|p| p.champs.get(&Champ::Prenom).cloned()).unwrap_or_default();
+                if let Some(p) = &mut self.panneau {
+                    p.focus = None;
+                }
+                sorties::pousser(Sortie::Clavier(false));
+                self.appliquer("prenom", v.trim());
+            }
+            Act::ChoisirModele => {
+                self.panneau = None;
+                self.pick(Pick::Open);
+            }
+            Act::RafraichirCatalogue => {
+                let (tx, rx) = mpsc::channel();
+                self.catalogue_rx = Some(rx);
+                self.dire(true, t!("Je rafraîchis la liste des modèles gratuits…"));
+                std::thread::spawn(move || {
+                    let r = lkatta_coeur::moteur::refresh();
+                    let _ = tx.send(match r {
+                        Ok(_) => (true, t!("Liste des modèles à jour.").to_string()),
+                        Err(e) => (false, e.to_string()),
+                    });
+                });
+            }
+            Act::Ouvrir(PAGE_SUPERPOSITION) => sorties::pousser(Sortie::Superposition),
+            Act::Ouvrir(u) | Act::OuvrirLien(u) => sorties::pousser(Sortie::Ouvrir(u.to_string())),
+            _ => {}
+        }
     }
 
     /// Puce « Recherche » : recherche approfondie oui / non.
@@ -448,6 +645,13 @@ impl Discussion {
                 Err(mpsc::TryRecvError::Empty) => {}
             }
         }
+        if let Some(rx) = &self.catalogue_rx {
+            if let Ok((ok, m)) = rx.try_recv() {
+                self.catalogue_rx = None;
+                self.dire(ok, m);
+                change = true;
+            }
+        }
         let Some(rx) = &self.rx else { return change };
         let mut done = None;
         while let Ok(w) = rx.try_recv() {
@@ -484,6 +688,7 @@ impl Discussion {
             }
         }
         if let Some((r, hist)) = done {
+            self.fini = true;
             self.flux.clear();
             self.rx = None;
             self.busy = false;
@@ -547,7 +752,7 @@ impl Vue for Discussion {
         self.confirm.as_deref()
     }
     fn pieces(&self) -> &[PathBuf] {
-        &[]
+        &self.pieces
     }
     fn depot_survol(&self) -> bool {
         false
@@ -559,7 +764,7 @@ impl Vue for Discussion {
         self.picker.as_ref()
     }
     fn panneau(&self) -> Option<&Panneau> {
-        None
+        self.panneau.as_ref()
     }
     fn flux(&self) -> &str {
         &self.flux
@@ -589,7 +794,7 @@ impl Vue for Discussion {
         None
     }
     fn choix_en_cours(&self) -> bool {
-        false
+        self.choix
     }
     fn presse_propose(&self) -> Option<String> {
         None
@@ -603,8 +808,53 @@ impl Vue for Discussion {
     fn appareils_lies(&self) -> bool {
         false
     }
-    fn onglet(&self, ui: &mut Ui, _n: usize) {
-        ui.note(t!("Les réglages arrivent sur Android dans la prochaine version."));
+    fn onglets(&self) -> &'static [&'static str] {
+        &ONGLETS
+    }
+    fn tactile(&self) -> bool {
+        true
+    }
+    fn onglet(&self, ui: &mut Ui, n: usize) {
+        let cfg = &self.cfg;
+        match n {
+            0 => {
+                ui.section(t!("Toi"));
+                ui.field(self, Champ::Prenom, t!("Ton prénom"), Some(t!("Enregistrer")));
+                ui.chips(t!("Langue"), &[("auto", t!("Comme le système")), ("fr", "Français"), ("en", "English")], &cfg.langue, "langue");
+                ui.section(t!("Cerveau"));
+                let (i, nom) = self.engines().first().cloned().unwrap_or_default();
+                let m = self.current_model(i);
+                ui.note(&t!("{} · modèle : {}", nom, if m == "auto" { t!("automatique (le meilleur gratuit pour chaque demande)").to_string() } else { m }));
+                ui.note(t!("Des modèles d'IA gratuits, sans compte ni clé. Les clés d'API et les modèles de tes ordinateurs viendront avec la liaison."));
+                ui.buttons(&[(t!("Choisir le modèle…"), Act::ChoisirModele, true), (t!("Rafraîchir les modèles"), Act::RafraichirCatalogue, false)]);
+            }
+            1 => {
+                let m = &cfg.maki;
+                ui.chips(t!("Thème des bulles"), &[("auto", t!("Comme Android")), ("clair", t!("Clair")), ("sombre", t!("Sombre"))], &m.theme, "maki.theme");
+                let opts: Vec<(&str, &str)> = Espece::TOUTES.iter().map(|e| (e.id(), lkatta_coeur::lang::trd(e.nom()).split(" (").next().unwrap_or(""))).collect();
+                ui.chips(t!("Personnage"), &opts, &m.espece, "maki.espece");
+                ui.section(t!("Au bord de l'écran"));
+                ui.toggle(t!("Par-dessus les autres applis"), cfg.android.flottant, Act::Bascule("android.flottant"));
+                ui.note(t!("Le maki reste assis au bord de l'écran ; touche-le pour ouvrir la bulle, touche ailleurs pour la fermer. Fais-le glisser pour le changer de place."));
+                if cfg.android.flottant && !self.superposition {
+                    ui.note(t!("Android doit d'abord l'autoriser : « Afficher par-dessus les autres applis »."));
+                    ui.buttons(&[(t!("Autoriser…"), Act::Ouvrir(PAGE_SUPERPOSITION), true)]);
+                }
+            }
+            _ => {
+                use lkatta_coeur::apropos as a;
+                ui.section("L Katta (Lemur Kata)");
+                ui.note(&t!("Version {} pour Android · licence Apache-2.0. Le petit lémurien assistant, dans ta poche.", env!("CARGO_PKG_VERSION")));
+                ui.section(t!("Conçu par"));
+                ui.note(a::AUTEUR);
+                ui.note(&format!("{} {}", t!("E-mail :"), a::MAIL));
+                ui.note(&format!("{} {}", t!("Téléphone et WhatsApp :"), a::TELEPHONE));
+                ui.buttons(&[(t!("Écrire un e-mail"), Act::Ouvrir("mailto:antsa.raniriamanjaka@univ-antananarivo.mg?subject=L%20Katta"), true), ("WhatsApp", Act::Ouvrir(a::WHATSAPP), false)]);
+                ui.section(t!("Liens"));
+                ui.buttons(&[(t!("Site"), Act::Ouvrir(a::SITE), false), (t!("Code source"), Act::Ouvrir(a::DEPOT), false), (t!("Signaler un problème"), Act::Ouvrir("https://github.com/raantss18/L-Katta/issues"), false)]);
+                ui.note(t!("Moteur d'IA dérivé de Tontolo, outils repris de mi-saina."));
+            }
+        }
     }
     fn etape_accueil(&self, _ui: &mut Ui, _e: usize) {}
 }

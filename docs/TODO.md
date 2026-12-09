@@ -141,10 +141,17 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         d'Android. Essayé sur l'AVD `lkatta_tab` (tablette). Le moteur rafraîchit maintenant son
         catalogue avant la première question (il restait sur la liste embarquée, périmée, hors
         démon : `lkatta demander` et Android)
-      - [ ] 6b-2 : le maki flottant au bord de l'écran (permission de superposition), la bulle en
-        feuille du bas sur téléphone, les réglages d'Android (prénom, langue, thème, espèce,
-        modèles, À propos), le texte « Touche ici pour écrire » au lieu de « Clique ici »,
-        le trombone (joindre un fichier) ; essai sur la tablette
+      - [x] 6b-2 (2026-12-09) : le maki flottant au bord de l'écran (service `Flottant`, fenêtre
+        `MakiVue` ; glisser d'un bord à l'autre, hors des gestes « retour » d'Android), la bulle
+        par-dessus les autres applis (à côté du maki sur tablette, feuille du bas sur téléphone,
+        un appui ailleurs la ferme), les réglages d'Android (Toi, Apparence, À propos ; onglets
+        par `Vue::onglets`), « Touche ici pour écrire » (`Vue::tactile`), le trombone (sélecteur
+        d'Android, copies de 16 Mo au plus, `lkatta_coeur::pieces`). Essayé sur `lkatta_tab`
+        (tablette, puis taille de téléphone)
+      - [ ] 6b-3 : essai sur une vraie tablette ; le maki du bord qui se cache en plein écran
+        (vidéo, jeu) et pendant un appel ; textes de la coquille Java (notification) dans la
+        langue choisie dans les réglages plutôt que celle d'Android ; ce qui est commun aux
+        réglages du bureau et d'Android remonte dans lkatta-bulle
     - [ ] 6c. Liaison : appairage, Keystore, ordinateurs (parler, administrer, terminal, fichiers), `abonner`
     - [ ] 6d. Notifications d'Android : écoute, tri, résumés
     - [ ] 6e. Messages : répondre aux notifications, SMS, message préparé, contacts (accord à chaque envoi)
