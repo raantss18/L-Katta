@@ -125,6 +125,9 @@ final class BulleVue extends View {
                 case "langue":
                     hote.langue();
                     break;
+                case "identite":
+                    Identite.garder(getContext());
+                    break;
                 default:
                     break;
             }

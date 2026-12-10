@@ -184,6 +184,18 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   Reste : l'essai sur une vraie tablette.
 - **6c. Liaison** : appairage (QR ou code), identité au Keystore, parler aux ordinateurs, les
   administrer, terminal, fichiers, `abonner` pour leurs notifications (ancien 5b à 5f).
+  Fait (6c-1) : identité de liaison (clé X25519 et clé du coffre) créée par Rust, chiffrée en
+  AES-GCM par une clé de l'Android Keystore qui n'en sort pas (`Identite.java`, fichier dans
+  `noBackupFilesDir`) ; Java la déchiffre au démarrage (`Natif.identite`) et chiffre une
+  identité neuve (sortie `identite`, `Natif.identiteAGarder`), puis efface ses tableaux. Si le
+  Keystore est effacé, une identité neuve est créée et les ordinateurs sont à relier. Onglet
+  « Appareils » : adresse et code de l'ordinateur qui invite, code de vérification comparé et
+  confirmé des deux côtés, liste avec Lui parler / Tester / Retirer ; genre annoncé
+  `tablette` (ou `telephone` si `smallestScreenWidthDp` < 600). La pastille « sur : … » et
+  `/parler <nom>`, `/ici` envoient les questions au maki d'un ordinateur lié
+  (`lkatta_coeur::distant::demander`, partagé avec le bureau) ; ses demandes d'accord
+  s'affichent dans la bulle. L'app n'ouvre aucun port : le bureau ne l'appelle plus pour les
+  notifications. Reste : code QR, terminal suivi, administration, fichiers, notifications.
 - **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.
 - **6e. Messages** : répondre aux notifications, SMS, message préparé, contacts.
 - **6f. Réglages, alarmes, état de l'appareil, apps.**

@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use lkatta_bulle::draw::Ui;
 use lkatta_bulle::etat::{Act, Champ, Histo, HistoAct, HistoSaisie, Panneau, Pick, Picker};
 use lkatta_bulle::reglages;
+use lkatta_coeur::distant::Etat;
 use lkatta_bulle::saisie::Saisie;
 use lkatta_bulle::terminal::Terminal;
 use lkatta_bulle::vue::Vue;
@@ -24,7 +25,7 @@ use lkatta_coeur::{demandes, memoire, pieces};
 use crate::sorties::{self, Sortie};
 
 /// Onglets des réglages d'Android (traduits à l'affichage).
-pub const ONGLETS: [&str; 3] = ["Toi", "Apparence", "À propos"];
+pub const ONGLETS: [&str; 4] = ["Toi", "Apparence", "Appareils", "À propos"];
 
 /// Adresse spéciale du bouton « Autoriser… » : la page d'Android de la superposition.
 const PAGE_SUPERPOSITION: &str = "android:superposition";
@@ -85,6 +86,14 @@ pub struct Discussion {
     pub fini: bool,
     /// Rafraîchissement du catalogue des modèles en cours.
     catalogue_rx: Option<Receiver<(bool, String)>>,
+    /// Ordinateur lié qui répond à la place du moteur gratuit (« sur : … »).
+    pub distant: Option<String>,
+    /// Ordinateurs liés (relus après chaque appairage ou retrait).
+    lies: Vec<String>,
+    /// Dernier état de l'appairage montré (pour redessiner quand il change).
+    etat_vu: String,
+    /// Test d'un ordinateur lié en cours.
+    test_rx: Option<Receiver<(bool, String)>>,
 }
 
 impl Discussion {
@@ -121,6 +130,10 @@ impl Discussion {
             superposition: false,
             fini: false,
             catalogue_rx: None,
+            distant: None,
+            lies: crate::liaison::appareils().into_iter().map(|a| a.nom).collect(),
+            etat_vu: String::new(),
+            test_rx: None,
         };
         d.accueillir();
         d
@@ -316,6 +329,16 @@ impl Discussion {
     fn traiter(&mut self, text: String) {
         let (cmd, rest) = text.split_once(' ').map(|(c, r)| (c, r.trim())).unwrap_or((text.as_str(), ""));
         match cmd {
+            "/ici" | "/here" => {
+                let e = self.parler_ici();
+                self.entries.push(e);
+                return;
+            }
+            "/parler" | "/talk" if !rest.is_empty() => {
+                let e = self.parler_a(rest);
+                self.entries.push(e);
+                return;
+            }
             "/nouveau" | "/new" => {
                 self.nouveau_fil();
                 return;
@@ -395,11 +418,55 @@ impl Discussion {
         self.superposition = oui;
     }
 
+    fn relire_lies(&mut self) {
+        self.lies = crate::liaison::appareils().into_iter().map(|a| a.nom).collect();
+    }
+
+    /// Les questions iront au maki de l'ordinateur lié `nom`.
+    pub fn parler_a(&mut self, nom: &str) -> Entry {
+        self.relire_lies();
+        let Some(n) = self.lies.iter().find(|n| n.eq_ignore_ascii_case(nom)).cloned() else {
+            return Entry::Info(t!("Aucun appareil lié ne s'appelle « {} ».", nom));
+        };
+        self.distant = Some(n.clone());
+        self.scroll = 0;
+        Entry::Info(t!("Tes questions vont maintenant au maki de « {} » : il répond avec ses modèles et ses fichiers. Chaque action qu'il veut faire là-bas te sera demandée ici. /ici (ou la pastille en haut) pour revenir.", n))
+    }
+
+    pub fn parler_ici(&mut self) -> Entry {
+        self.scroll = 0;
+        match self.distant.take() {
+            Some(n) => Entry::Info(t!("Retour au maki d'ici (plus de questions à « {} »).", n)),
+            None => Entry::Info(t!("C'est déjà le maki d'ici qui répond.").into()),
+        }
+    }
+
+    /// Pastille « sur : … » : ordinateur lié suivant, puis retour ici.
+    pub fn appareil_suivant(&mut self) {
+        self.relire_lies();
+        let suivant = match &self.distant {
+            None => self.lies.first().cloned(),
+            Some(d) => self.lies.iter().position(|n| n == d).and_then(|i| self.lies.get(i + 1)).cloned(),
+        };
+        let e = match suivant {
+            Some(n) => self.parler_a(&n),
+            None => self.parler_ici(),
+        };
+        self.entries.push(e);
+    }
+
+    /// Un appairage attend le réseau ou l'autre appareil : la bulle se redessine plus souvent.
+    pub fn attend_liaison(&self) -> bool {
+        matches!(crate::liaison::etat(), Etat::Connexion | Etat::AttenteAutre { .. } | Etat::Verifier { .. })
+    }
+
     pub fn ouvrir_reglages(&mut self) {
         self.picker = None;
         self.histo = None;
         let mut champs = std::collections::HashMap::new();
         champs.insert(Champ::Prenom, self.cfg.prenom.clone());
+        champs.insert(Champ::LierAdresse, String::new());
+        champs.insert(Champ::LierCode, String::new());
         self.panneau = Some(Panneau { onglet: 0, scroll: 0.0, champs, focus: None, message: None, rx: None, contenu: std::cell::Cell::new(0.0), accueil: None });
     }
 
@@ -479,6 +546,64 @@ impl Discussion {
                     });
                 });
             }
+            Act::Enregistrer(Champ::LierAdresse | Champ::LierCode) => {
+                let champ = |c: &Champ| self.panneau.as_ref().and_then(|p| p.champs.get(c).cloned()).unwrap_or_default();
+                let (adr, code) = (champ(&Champ::LierAdresse), champ(&Champ::LierCode));
+                if adr.trim().is_empty() || (code.trim().is_empty() && lkatta_liaison::lire_qr(&adr).is_none()) {
+                    self.dire(false, t!("Il faut l'adresse de l'autre appareil et le code qu'il affiche."));
+                    return;
+                }
+                if let Some(p) = &mut self.panneau {
+                    p.focus = None;
+                    p.message = None;
+                }
+                sorties::pousser(Sortie::Clavier(false));
+                if let Err(e) = crate::liaison::rejoindre(&adr, &code) {
+                    self.dire(false, e);
+                }
+            }
+            Act::LierAdresse(ip) => {
+                if let Some(p) = &mut self.panneau {
+                    p.champs.insert(Champ::LierAdresse, ip);
+                    p.focus = Some(Champ::LierCode);
+                }
+            }
+            Act::LierDecider(oui) => {
+                if let Some(l) = crate::liaison::deja() {
+                    l.decider(oui);
+                }
+            }
+            Act::LierAnnuler => {
+                if let Some(l) = crate::liaison::deja() {
+                    l.annuler();
+                }
+            }
+            Act::ParlerA(nom) => {
+                self.panneau = None;
+                let e = self.parler_a(&nom);
+                self.entries.push(e);
+            }
+            Act::TesterAppareil(nom) => {
+                let (tx, rx) = mpsc::channel();
+                self.test_rx = Some(rx);
+                self.dire(true, t!("Je teste « {} »…", nom));
+                std::thread::spawn(move || {
+                    let _ = tx.send(match crate::liaison::tester(&nom) {
+                        Ok(m) => (true, m),
+                        Err(e) => (false, e),
+                    });
+                });
+            }
+            Act::RetirerAppareil(nom) => {
+                match crate::liaison::retirer(&nom) {
+                    Ok(()) => self.dire(true, t!("« {} » est retiré : il ne peut plus se connecter.", nom)),
+                    Err(e) => self.dire(false, e),
+                }
+                if self.distant.as_deref() == Some(nom.as_str()) {
+                    self.distant = None;
+                }
+                self.relire_lies();
+            }
             Act::Ouvrir(PAGE_SUPERPOSITION) => sorties::pousser(Sortie::Superposition),
             Act::Ouvrir(u) | Act::OuvrirLien(u) => sorties::pousser(Sortie::Ouvrir(u.to_string())),
             _ => {}
@@ -516,6 +641,20 @@ impl Discussion {
         self.busy = true;
         let mut hist = self.history.clone();
         let cfg = self.cfg.clone();
+        if let Some(nom) = self.distant.clone() {
+            // Le maki d'un ordinateur lié répond : ses étapes et ses demandes d'accord arrivent ici.
+            let q = lkatta_coeur::distant::demande(&hist, Cote::Discussion, mode);
+            std::thread::spawn(move || {
+                demandes::adopter(n);
+                let mut host = WorkHost(tx.clone());
+                let r = crate::liaison::demander(&nom, &q, &mut host);
+                if let Ok(t) = &r {
+                    hist.push(json!({"role": "assistant", "content": t}));
+                }
+                let _ = tx.send(Work::Done(r, hist));
+            });
+            return;
+        }
         std::thread::spawn(move || {
             demandes::adopter(n);
             let mut host = WorkHost(tx.clone());
@@ -649,6 +788,25 @@ impl Discussion {
                 change = true;
             }
         }
+        if let Some(rx) = &self.test_rx {
+            if let Ok((ok, m)) = rx.try_recv() {
+                self.test_rx = None;
+                self.dire(ok, m);
+                change = true;
+            }
+        }
+        let etat = format!("{:?}", crate::liaison::etat());
+        if etat != self.etat_vu {
+            if etat.starts_with("Lie") {
+                self.relire_lies();
+                if let Some(p) = &mut self.panneau {
+                    p.champs.insert(Champ::LierAdresse, String::new());
+                    p.champs.insert(Champ::LierCode, String::new());
+                }
+            }
+            self.etat_vu = etat;
+            change = true;
+        }
         let Some(rx) = &self.rx else { return change };
         let mut done = None;
         while let Ok(w) = rx.try_recv() {
@@ -732,6 +890,49 @@ impl Discussion {
     }
 }
 
+impl Discussion {
+    /// Onglet « Appareils » : rejoindre un ordinateur qui montre un code, puis les ordinateurs liés.
+    fn onglet_appareils(&self, ui: &mut Ui) {
+        ui.section(t!("Lier un ordinateur"));
+        match crate::liaison::etat() {
+            Etat::Connexion => ui.note(t!("Connexion chiffrée en cours…")),
+            Etat::Verifier { nom, code } => {
+                ui.note(&t!("Compare avec « {} » : le même code doit s'afficher sur les deux appareils.", nom));
+                ui.grand(&code);
+                ui.buttons(&[(t!("Identique : lier"), Act::LierDecider(true), true), (t!("Différent : annuler"), Act::LierDecider(false), false)]);
+            }
+            Etat::AttenteAutre { nom } => ui.note(&t!("Confirme aussi sur « {} »…", nom)),
+            e => {
+                match e {
+                    Etat::Lie { nom } => ui.note(&t!("« {} » est lié.", nom)),
+                    Etat::Echec(m) => ui.note(&t!("Pas lié : {}", m)),
+                    _ => {}
+                }
+                ui.note(t!("Sur l'ordinateur : bulle du maki › Réglages › Appareils › « Montrer un code ici ». Puis tape ici son adresse et ce code. Tout passe chiffré de bout en bout, par Tailscale s'il est là, sinon par ton réseau local ; jamais par un serveur."));
+                ui.field(self, Champ::LierAdresse, t!("Adresse de l'autre appareil (ex. 100.64.0.11)"), None);
+                ui.field(self, Champ::LierCode, t!("Code affiché sur l'autre appareil (ex. K7QM-2XRA)"), Some(t!("Rejoindre")));
+            }
+        }
+        ui.section(t!("Ordinateurs liés"));
+        let appareils = crate::liaison::appareils();
+        if appareils.is_empty() {
+            ui.note(t!("Aucun pour l'instant."));
+        }
+        for a in &appareils {
+            let vu = lkatta_coeur::distant::vu_le(&a.vu);
+            match vu {
+                Some(vu) => ui.note(&t!("{} · vu le {} · {}", a.nom, vu, a.adresse)),
+                None => ui.note(&t!("{} · pas encore joint · {}", a.nom, a.adresse)),
+            }
+            if a.a_relier() {
+                ui.note(t!("À relier : lié avec une version plus ancienne. Retire-le puis relie-le, sur les deux appareils."));
+            }
+            ui.buttons(&[(t!("Lui parler"), Act::ParlerA(a.nom.clone()), true), (t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
+        }
+        ui.note(t!("La tablette ne reçoit jamais de clé ni de mot de passe : le maki de l'ordinateur garde les siens. Chaque action qu'il veut faire là-bas te sera demandée ici."));
+    }
+}
+
 impl Vue for Discussion {
     fn cfg(&self) -> &Config {
         &self.cfg
@@ -773,7 +974,7 @@ impl Vue for Discussion {
         Cote::Discussion
     }
     fn distant(&self) -> Option<&str> {
-        None
+        self.distant.as_deref()
     }
     fn fil(&self) -> &Fil {
         &self.fil
@@ -803,7 +1004,7 @@ impl Vue for Discussion {
         vec![]
     }
     fn appareils_lies(&self) -> bool {
-        false
+        !self.lies.is_empty()
     }
     fn onglets(&self) -> &'static [&'static str] {
         &ONGLETS
@@ -828,6 +1029,7 @@ impl Vue for Discussion {
                     ui.buttons(&[(t!("Autoriser…"), Act::Ouvrir(PAGE_SUPERPOSITION), true)]);
                 }
             }
+            2 => self.onglet_appareils(ui),
             _ => reglages::apropos(ui, &t!("Version {} pour Android · licence Apache-2.0. Le petit lémurien assistant, dans ta poche.", env!("CARGO_PKG_VERSION"))),
         }
     }

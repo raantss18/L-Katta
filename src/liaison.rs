@@ -19,41 +19,19 @@ use std::time::{Duration, Instant};
 use base64::Engine;
 use base64::engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL};
 use blake2::{Blake2s256, Digest};
-use lkatta_liaison::{Coffre, Erreur, Identite, tailscale};
+use lkatta_liaison::{Coffre, Identite, tailscale};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
 use crate::paths;
 
+pub use lkatta_coeur::distant::{Etat, demande, traduire};
+use lkatta_coeur::distant::{SILENCE, couper};
 pub use lkatta_liaison::{Appareil, Genre, Notif, empreinte, lire_qr, privee, qr_texte};
 
 fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
-}
-
-/// Erreur du protocole dans la langue de la personne. Le crate ne connaît que le français
-/// (`Display`) : chaque cas reprend ici le même texte, par `t!`.
-pub fn traduire(e: &Erreur) -> String {
-    match e {
-        Erreur::TropAncien => t!("l'autre appareil a une version trop ancienne de L Katta (échange post-quantique absent)").into(),
-        Erreur::PoigneeRefusee => t!("poignée de main refusée (code ou clé incorrects)").into(),
-        Erreur::Retire => t!("cet appareil a été retiré").into(),
-        Erreur::Inconnu(qui) => t!("aucun appareil lié ne s'appelle « {} »", qui),
-        Erreur::InvitationExpiree => t!("invitation expirée : recommence").into(),
-        Erreur::EcouteImpossible(e) => t!("impossible d'écouter ({})", e),
-        Erreur::Injoignable { qui, cause } => t!("{} injoignable ({})", qui, cause),
-        Erreur::ARelier(nom) => t!("« {} » a été lié avec une version plus ancienne : retire-le puis relie-le, sur les deux appareils", nom),
-        Erreur::De { nom, cause } => t!("{} : {}", nom, traduire(cause)),
-        Erreur::Refuse { nom, cause } => t!("{} refuse la connexion (retiré de ses appareils liés ?) : {}", nom, traduire(cause)),
-        Erreur::CleDifferente(nom) => t!("{} ne présente pas la clé notée à l'appairage : connexion refusée", nom),
-        Erreur::CleQr => t!("la clé de l'autre appareil ne correspond pas au code QR : appairage refusé").into(),
-        Erreur::Engagement => t!("l'autre appareil n'a pas tenu son engagement : appairage refusé").into(),
-        Erreur::AnnuleIci => t!("appairage annulé ici").into(),
-        Erreur::RefuseSur(nom) => t!("appairage refusé sur « {} »", nom),
-        Erreur::AdresseInconnue(a) => t!("adresse inconnue : {}", a),
-        Erreur::Autre(e) => e.clone(),
-    }
 }
 
 /// Canal chiffré avec un appareil lié : celui du crate, erreurs traduites.
@@ -78,52 +56,6 @@ impl Canal {
 }
 
 // --- État de l'appairage (montré par la bulle ou la ligne de commande) -----------------------
-
-/// État de l'appairage, comme celui du crate ; l'échec porte son texte déjà traduit.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Etat {
-    Rien,
-    /// Invitation ouverte : code à donner à l'autre appareil (et texte du code QR).
-    Invitation { code: String, qr: String, expire: Instant },
-    /// Connexion en cours avec l'autre appareil.
-    Connexion,
-    /// Comparer ce code avec celui de l'autre appareil, puis confirmer.
-    Verifier { nom: String, code: String },
-    /// En attente de la confirmation de l'autre appareil.
-    AttenteAutre { nom: String },
-    Lie { nom: String },
-    Echec(String),
-}
-
-impl From<lkatta_liaison::Etat> for Etat {
-    fn from(e: lkatta_liaison::Etat) -> Etat {
-        use lkatta_liaison::Etat as E;
-        match e {
-            E::Rien => Etat::Rien,
-            E::Invitation { code, qr, expire } => Etat::Invitation { code, qr, expire },
-            E::Connexion => Etat::Connexion,
-            E::Verifier { nom, code } => Etat::Verifier { nom, code },
-            E::AttenteAutre { nom } => Etat::AttenteAutre { nom },
-            E::Lie { nom } => Etat::Lie { nom },
-            E::Echec(e) => Etat::Echec(traduire(&e)),
-        }
-    }
-}
-
-impl From<Etat> for lkatta_liaison::Etat {
-    fn from(e: Etat) -> lkatta_liaison::Etat {
-        use lkatta_liaison::Etat as E;
-        match e {
-            Etat::Rien => E::Rien,
-            Etat::Invitation { code, qr, expire } => E::Invitation { code, qr, expire },
-            Etat::Connexion => E::Connexion,
-            Etat::Verifier { nom, code } => E::Verifier { nom, code },
-            Etat::AttenteAutre { nom } => E::AttenteAutre { nom },
-            Etat::Lie { nom } => E::Lie { nom },
-            Etat::Echec(m) => E::Echec(Erreur::Autre(m)),
-        }
-    }
-}
 
 /// La liaison de cet ordinateur : celle du crate (identité, appareils liés, appairage, canaux ;
 /// atteinte par `Deref`), plus ce qui est propre au bureau (copie de clés en attente d'accord).
@@ -719,16 +651,6 @@ pub fn sources_locales(cfg: &crate::config::Config) -> Vec<String> {
     cfg.mail.iter().map(|c| source(&format!("mail:{}", c.adresse))).chain(cfg.agenda.iter().map(|a| source(&format!("agenda:{a}")))).collect()
 }
 
-fn couper(t: &str, n: usize) -> String {
-    let t = crate::souvenirs::masquer(t.trim());
-    if t.chars().count() <= n {
-        return t;
-    }
-    let mut c: String = t.chars().take(n - 1).collect();
-    c.push('…');
-    c
-}
-
 /// Notification du maki, prête à partir : secrets masqués, longueurs bornées.
 pub fn nouvelle_notif(genre: &str, titre: &str, texte: &str, sources: Vec<String>) -> Notif {
     Notif::nouvelle(genre, couper(titre, TITRE_MAX), couper(texte, TEXTE_MAX), sources)
@@ -846,7 +768,9 @@ fn facteur(rx: Receiver<Notif>, liaison: impl Fn() -> Option<Arc<Liaison>>) {
         std::thread::sleep(Duration::from_millis(300));
         nouvelles.extend(rx.try_iter());
         let Some(l) = liaison() else { continue };
-        let appareils = l.appareils();
+        // Une tablette ou un téléphone n'écoute pas (aucun port ouvert, docs/ANDROID.md) : il
+        // n'est jamais appelé, il viendra chercher ce qui le concerne.
+        let appareils: Vec<Appareil> = l.appareils().into_iter().filter(|a| a.genre.ordinateur()).collect();
         for n in nouvelles {
             for a in &appareils {
                 attente.push((a.cle.clone(), n.clone(), Instant::now()));
@@ -1122,29 +1046,8 @@ impl Liaison {
 
 /// Temps laissé pour répondre « Oui / Non » à une action demandée par le maki d'en face.
 pub const ACCORD_DISTANT: Duration = Duration::from_secs(if cfg!(test) { 5 } else { 5 * 60 });
-/// Silence le plus long accepté pendant une réponse (un modèle local lent, une recherche).
-const SILENCE: Duration = Duration::from_secs(if cfg!(test) { 10 } else { 10 * 60 });
 /// Une seule question venue d'ailleurs à la fois sur cet appareil.
 static DEMANDE_EN_COURS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-
-/// Ce qui part avec la question : les derniers échanges (texte seulement), le côté et le mode.
-pub fn demande(historique: &[Value], cote: crate::fils::Cote, mode: crate::brain::Mode) -> Value {
-    let mut h: Vec<Value> = historique
-        .iter()
-        .filter(|m| (m["role"] == "user" || m["role"] == "assistant") && m["content"].as_str().is_some_and(|c| !c.trim().is_empty()))
-        .map(|m| json!({"role": m["role"], "content": m["content"]}))
-        .collect();
-    if h.len() > 16 {
-        h.drain(..h.len() - 16);
-    }
-    let cote = if cote == crate::fils::Cote::Code { "code" } else { "discussion" };
-    let mode = match mode {
-        crate::brain::Mode::Recherche => "recherche",
-        crate::brain::Mode::Agent => "agent",
-        crate::brain::Mode::Discussion => "discussion",
-    };
-    json!({"type": "demande", "historique": h, "cote": cote, "mode": mode})
-}
 
 /// Historique reçu, vérifié : rôles connus, textes bornés, la dernière entrée est une question.
 fn historique_recu(m: &Value) -> Option<Vec<Value>> {
@@ -1230,40 +1133,18 @@ type Repondeur = dyn Fn(&str, &Value, &mut Vec<Value>, &mut dyn crate::brain::Ho
 
 impl Liaison {
     /// Pose une question au maki de l'appareil `a` : ses étapes et ses demandes d'accord
-    /// arrivent ici (`host`), sa réponse finie est rendue.
+    /// arrivent ici (`host`), sa réponse finie est rendue. Son terminal s'affiche ici dès
+    /// qu'une commande y tourne.
     pub fn demander(&self, a: &Appareil, demande: &Value, host: &mut dyn crate::brain::Host) -> Result<String, String> {
-        use crate::brain::Event;
         let mut c = self.connecter(a)?;
-        c.delai(Some(SILENCE + Duration::from_secs(30)));
-        c.envoyer(demande)?;
         self.noter(&format!("question au maki de {}", a.nom));
-        loop {
-            let m = c.recevoir().map_err(|_| t!("« {} » ne répond plus.", a.nom).to_string())?;
-            if crate::controle::arrete() {
-                return Err(crate::controle::ARRETE.into());
-            }
-            match m["type"].as_str() {
-                Some("etape") if m["genre"] == "terminal" => {
-                    // Le terminal de là-bas va s'afficher ici, dès que la commande y tourne.
-                    let nom = a.nom.clone();
-                    std::thread::spawn(move || {
-                        let _ = suivre_terminal(&nom, true);
-                    });
-                }
-                Some("etape") if m["genre"] == "moteur" => host.event(Event::Engine(format!("{} · {}", a.nom, couper(m["texte"].as_str().unwrap_or(""), 80)))),
-                Some("etape") => host.event(Event::Tool("distant".into(), format!("{} : {}", a.nom, couper(m["texte"].as_str().unwrap_or(""), 200)))),
-                Some("accord?") => {
-                    let q = couper(m["question"].as_str().unwrap_or(""), 600);
-                    let oui = host.confirm(&t!("Le maki de « {} » demande : {}", a.nom, q));
-                    c.envoyer(&json!({"type": "accord", "oui": oui}))?;
-                }
-                Some("reponse") => return Ok(m["texte"].as_str().unwrap_or("").to_string()),
-                Some("erreur") => return Err(t!("« {} » : {}", a.nom, m["texte"].as_str().unwrap_or("")).to_string()),
-                Some("refus") => return Err(t!("Le maki de « {} » ne répond pas aux appareils liés (Réglages → Appareils, là-bas).", a.nom).into()),
-                Some("occupe") => return Err(t!("Le maki de « {} » répond déjà à une autre question d'un appareil lié ; réessaie dans un moment.", a.nom).into()),
-                _ => return Err(t!("« {} » ne connaît pas encore cette demande (mets L Katta à jour là-bas).", a.nom).into()),
-            }
-        }
+        let nom = a.nom.clone();
+        lkatta_coeur::distant::demander(&mut c.0, &a.nom, demande, host, &move || {
+            let nom = nom.clone();
+            std::thread::spawn(move || {
+                let _ = suivre_terminal(&nom, true);
+            });
+        })
     }
 
     /// Question venue de l'appareil `de` : répondue ici, accords demandés là-bas.
@@ -1514,6 +1395,7 @@ pub(crate) fn essai_paire(dossier: &std::path::Path, nom: &str) -> Arc<Liaison> 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lkatta_liaison::Erreur;
 
     fn attendre(l: &Liaison, f: impl Fn(&Etat) -> bool) -> Etat {
         for _ in 0..200 {

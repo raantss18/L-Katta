@@ -17,6 +17,7 @@ pub mod cles;
 pub mod config;
 pub mod conseils;
 pub mod demandes;
+pub mod distant;
 pub mod echeances;
 pub mod especes;
 pub mod fils;

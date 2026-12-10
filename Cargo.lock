@@ -1432,8 +1432,10 @@ dependencies = [
  "jni",
  "lkatta-bulle",
  "lkatta-coeur",
+ "lkatta-liaison",
  "serde_json",
  "tiny-skia",
+ "zeroize",
 ]
 
 [[package]]
@@ -1455,6 +1457,7 @@ dependencies = [
  "chrono",
  "fastrand",
  "libc",
+ "lkatta-liaison",
  "regex-lite",
  "roxmltree",
  "serde",

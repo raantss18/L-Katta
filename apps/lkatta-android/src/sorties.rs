@@ -20,6 +20,8 @@ pub enum Sortie {
     Superposition,
     /// La langue vient de changer (« fr », « en ») : Java refait ses textes (notification).
     Langue(String),
+    /// Une identité de liaison neuve attend d'être chiffrée par le Keystore (`identiteAGarder`).
+    Identite,
 }
 
 static FILE: Mutex<Vec<Sortie>> = Mutex::new(vec![]);
@@ -44,6 +46,7 @@ pub fn encoder(v: &[Sortie]) -> String {
             Sortie::Flottant(o) => format!("flottant\u{2}{}", if *o { "1" } else { "0" }),
             Sortie::Superposition => "superposition\u{2}".to_string(),
             Sortie::Langue(l) => format!("langue\u{2}{l}"),
+            Sortie::Identite => "identite\u{2}".to_string(),
         })
         .collect::<Vec<_>>()
         .join("\u{1}")

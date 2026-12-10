@@ -7,8 +7,8 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use jni::JNIEnv;
-use jni::objects::{JByteBuffer, JClass, JString};
-use jni::sys::{jboolean, jfloat, jint, jstring};
+use jni::objects::{JByteArray, JByteBuffer, JClass, JString};
+use jni::sys::{jboolean, jbyteArray, jfloat, jint, jstring};
 
 use lkatta_bulle::vue::Vue;
 
@@ -57,6 +57,24 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_initialiser(
         e.taille(1, 1, densite);
         *g = Some(e);
     }));
+}
+
+/// Identité de liaison déchiffrée par le Keystore (64 octets, ou vide s'il n'y en a pas encore),
+/// nom de l'appareil et genre. Java efface son tableau aussitôt après.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_identite(mut env: JNIEnv, _: JClass, brute: JByteArray, nom: JString, telephone: jboolean) {
+    let b = if brute.is_null() { None } else { env.convert_byte_array(&brute).ok().map(zeroize::Zeroizing::new) };
+    let nom = chaine(&mut env, &nom);
+    let _ = catch_unwind(AssertUnwindSafe(|| crate::liaison::charger(b, &nom, telephone != 0)));
+}
+
+/// Identité neuve à chiffrer par le Keystore et à garder (null s'il n'y en a pas).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_identiteAGarder(env: JNIEnv, _: JClass) -> jbyteArray {
+    match crate::liaison::a_garder() {
+        Some(b) => env.byte_array_from_slice(&b).map(|a| a.into_raw()).unwrap_or(std::ptr::null_mut()),
+        None => std::ptr::null_mut(),
+    }
 }
 
 /// Langue de L Katta (« fr », « en ») : celle des réglages, sinon celle d'Android. Java s'en

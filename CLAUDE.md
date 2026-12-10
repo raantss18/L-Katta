@@ -237,3 +237,11 @@
   -no-window`) ; jamais les AVD des autres projets. Aperçu sans émulateur :
   `LKATTA_APERCU=/chemin.png cargo test -p lkatta-android dessine`. Essais du crate : hôte dans un
   dossier temporaire (`essai::hote()`), jamais les données de la personne.
+  Liaison d'Android (6c) : `liaison.rs` (identité par le `Coffre` `Keystore` : Java la déchiffre
+  et la chiffre, `Identite.java`, jamais en clair sur le disque ; genre tablette ou téléphone ;
+  aucun port ouvert). Côté demandeur commun au bureau : `lkatta_coeur::distant` (`Etat`,
+  `traduire`, `demande`, `demander`). Essai réel : un profil d'essai du bureau
+  (`XDG_DATA_HOME`/`XDG_CONFIG_HOME`/`XDG_CACHE_HOME` dans le dossier temporaire,
+  `LKATTA_LIAISON_ADRESSE=127.0.0.1`, `LKATTA_LIAISON_PORT=47931`, `lkatta liaison lier` puis
+  `ecouter`), l'émulateur rejoint `10.0.2.2:47931` ; ensuite `lkatta liaison oublier` dans ce
+  profil (son identité d'essai quitte le trousseau) et le dossier est effacé.

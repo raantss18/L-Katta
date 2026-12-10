@@ -509,4 +509,9 @@ pub const T: &[(&str, &str)] = &[
     ("Salut {} Pose-moi une question : je réponds avec un modèle d'IA gratuit, sans compte.", "Hi {} Ask me anything: I answer with a free AI model, no account needed."),
     ("Sur Android : /nouveau (nouveau fil), /cherche question (recherche approfondie). Le reste arrive avec les prochaines versions.", "On Android: /new (new thread), /research question (deep research). The rest comes in the next versions."),
     ("Pas encore de trousseau sur Android.", "No keyring on Android yet."),
+    ("Lier un ordinateur", "Link a computer"),
+    ("Ordinateurs liés", "Linked computers"),
+    ("Je teste « {} »…", "Testing “{}”…"),
+    ("Sur l'ordinateur : bulle du maki › Réglages › Appareils › « Montrer un code ici ». Puis tape ici son adresse et ce code. Tout passe chiffré de bout en bout, par Tailscale s'il est là, sinon par ton réseau local ; jamais par un serveur.", "On the computer: maki bubble › Settings › Devices › “Show a code here”. Then type its address and that code here. Everything is end-to-end encrypted, over Tailscale if present, otherwise over your local network; never through a server."),
+    ("La tablette ne reçoit jamais de clé ni de mot de passe : le maki de l'ordinateur garde les siens. Chaque action qu'il veut faire là-bas te sera demandée ici.", "The tablet never receives keys or passwords: the computer's maki keeps its own. Every action it wants to take there will be asked here."),
 ];

@@ -311,6 +311,8 @@ impl Ecran {
         let bouge = plein && (!self.maki.visible() || self.maki.pose().kind != PoseKind::Sit);
         if self.discussion.busy || bouge {
             0
+        } else if self.discussion.panneau.is_some() && self.discussion.attend_liaison() {
+            300
         } else if self.clavier || self.discussion.choix || self.discussion.panneau.as_ref().is_some_and(|p| p.rx.is_some()) {
             500
         } else {
@@ -355,6 +357,9 @@ impl Ecran {
         }
         if let Some(_) = lay.stop.filter(|r| hit(*r, p)) {
             d.arreter();
+        } else if lay.distant.is_some_and(|r| hit(r, p)) {
+            // Avant le titre du fil, dont la ligne passe sous la pastille.
+            d.appareil_suivant();
         } else if let Some((_, a)) = lay.histo.iter().rev().find(|(r, _)| hit(*r, p)) {
             d.histo_act(a.clone());
             if d.histo.is_some() {
@@ -609,10 +614,18 @@ mod tests {
         e.texte("Zo");
         assert!(e.discussion.panneau.as_ref().unwrap().champs[&lkatta_bulle::etat::Champ::Prenom].ends_with("Zo"));
         assert!(e.discussion.input.is_empty());
-        // Onglets d'Android : trois.
-        assert_eq!(lay.picks_panel.iter().filter(|(_, a)| matches!(a, Act::Onglet(_))).count(), 3);
-        // Retour : quitte le champ, puis ferme les réglages.
-        assert!(e.touche(5));
+        // Onglets d'Android : quatre ; « Appareils » montre l'adresse et le code à taper.
+        assert_eq!(lay.picks_panel.iter().filter(|(_, a)| matches!(a, Act::Onglet(_))).count(), 4);
+        let (o, _) = lay.picks_panel.iter().find(|(_, a)| *a == Act::Onglet(2)).expect("onglet Appareils").clone();
+        e.toucher(o.0 + 5.0, o.1 + 5.0);
+        e.dessiner(&mut out);
+        let lay2 = e.lay.clone().unwrap();
+        assert!(lay2.picks_panel.iter().any(|(_, a)| *a == Act::Focus(lkatta_bulle::etat::Champ::LierAdresse)));
+        assert!(lay2.picks_panel.iter().any(|(_, a)| *a == Act::Enregistrer(lkatta_bulle::etat::Champ::LierCode)));
+        if let Some(p) = std::env::var_os("LKATTA_APERCU_APPAREILS") {
+            e.pixmap.save_png(p).unwrap();
+        }
+        // Retour : changer d'onglet a quitté le champ ; le retour ferme les réglages.
         assert!(e.touche(5));
         assert!(e.discussion.panneau.is_none());
     }

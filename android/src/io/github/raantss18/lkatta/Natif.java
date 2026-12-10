@@ -17,6 +17,12 @@ final class Natif {
 
     static native void theme(boolean sombre);
 
+    /** Identité de liaison déchiffrée par le Keystore (64 octets, ou null), nom et genre de l'appareil. */
+    static native void identite(byte[] brute, String nom, boolean telephone);
+
+    /** Identité neuve à chiffrer par le Keystore et à garder (null s'il n'y en a pas). */
+    static native byte[] identiteAGarder();
+
     /** Langue de L Katta (« fr », « en ») : celle des réglages, sinon celle d'Android. */
     static native String langue();
 

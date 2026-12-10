@@ -84,6 +84,7 @@ interface Hote {
         static void initialiser(Context c) {
             boolean sombre = Principale.sombre(c.getResources().getConfiguration());
             Natif.initialiser(c.getFilesDir().getAbsolutePath(), Locale.getDefault().getLanguage(), c.getResources().getDisplayMetrics().density, sombre);
+            Identite.charger(c);
         }
 
         /**

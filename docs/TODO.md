@@ -160,6 +160,15 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         Essayé sur `lkatta_tab` (2026-12-10)
       - [ ] Essai sur une vraie tablette (aucune joignable en débogage le 2026-12-10)
     - [ ] 6c. Liaison : appairage, Keystore, ordinateurs (parler, administrer, terminal, fichiers), `abonner`
+      - [x] 6c-1 : identité gardée par l'Android Keystore (AES-GCM, noBackupFilesDir), onglet
+        « Appareils » (rejoindre par adresse et code, code de vérification, Tester, Retirer),
+        pastille « sur : … », questions au maki d'un ordinateur lié avec ses demandes d'accord ;
+        côté demandeur commun au bureau (`lkatta_coeur::distant`) ; le bureau n'appelle plus
+        les tablettes pour les notifications. Essayé sur `lkatta_tab` avec un profil d'essai du
+        bureau (2026-12-10)
+      - [ ] 6c-2 : code QR (appareil photo), terminal de l'ordinateur suivi ici, administrer
+        (état, services, journal), envoyer et recevoir fichiers et texte copié
+      - [ ] 6c-3 : notifications des ordinateurs relevées par la tablette (elle n'écoute pas)
     - [ ] 6d. Notifications d'Android : écoute, tri, résumés
     - [ ] 6e. Messages : répondre aux notifications, SMS, message préparé, contacts (accord à chaque envoi)
     - [ ] 6f. Réglages, alarmes, état de l'appareil, apps

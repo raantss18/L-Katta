@@ -9,6 +9,11 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   les réglages.
 - Les réglages communs au bureau et à Android (toi, cerveau, allure, à propos) sont écrits une
   seule fois ; rien ne change à l'écran du bureau.
+- App Android (pas encore publiée) : la tablette se lie à un ordinateur (adresse et code
+  montrés par l'ordinateur, code de vérification des deux côtés) et pose ses questions à son
+  maki, avec les demandes d'accord dans la bulle ; son identité est gardée par l'Android
+  Keystore.
+- Bureau : une tablette liée n'est plus appelée pour les notifications (elle n'écoute pas).
 
 ## 0.4.0 — 2026-12-09
 

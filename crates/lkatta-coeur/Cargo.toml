@@ -20,6 +20,8 @@ ureq = { version = "3", features = ["json"] }
 roxmltree = "0.21"
 toml = "0.9"
 regex-lite = "0.1"
+# Protocole de la liaison (Noise, ML-KEM, SPAKE2) : pur Rust, aussi sur Android.
+lkatta-liaison = { path = "../lkatta-liaison" }
 
 [features]
 # Pour les essais du bureau (ses dev-dependencies) : ils tournent en parallèle et attendent le
