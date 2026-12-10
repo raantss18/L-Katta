@@ -22,6 +22,12 @@ Une release = un chiffre de plus. Les jalons ci-dessous sont indicatifs.
 5. **Version Android à étudier** (réflexion écrite d'abord, docs/ANDROID.md) : ce qui a
    du sens sur un téléphone, ce qui n'en a pas, technique possible, coût.
 
+## À faire quand Antsa est devant l'ordinateur
+
+- [ ] Re-signer le dépôt Flatpak 0.4.0 (`tool/depot-flatpak.sh`, phrase de passe GPG d'Antsa),
+      puis joindre flatpak-depot.tar.gz à v0.4.0 : le site sert encore le dépôt 0.3.9
+      (accord d'Antsa le 2026-12-10)
+
 ## En cours (demandé par Antsa le 2026-12-08), par ordre de travail
 
 Choix d'Antsa : les quatre familles d'administration (état, services, alimentation, journal et
