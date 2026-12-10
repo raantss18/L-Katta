@@ -59,6 +59,13 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_initialiser(
     }));
 }
 
+/// Langue de L Katta (« fr », « en ») : celle des réglages, sinon celle d'Android. Java s'en
+/// sert pour ses propres textes (notification du maki flottant).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_langue(env: JNIEnv, _: JClass) -> jstring {
+    env.new_string(lkatta_coeur::lang::code()).map(|s| s.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
 /// Le réglage « maki flottant » est-il allumé ?
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_flottant(_: JNIEnv, _: JClass) -> jboolean {

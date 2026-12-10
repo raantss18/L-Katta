@@ -4,7 +4,6 @@
 //! dessine les siens avec la même boîte à outils (`Ui`).
 
 use lkatta_bulle::draw::{Ui, check, mix, paint, rrect, short, th};
-use lkatta_bulle::vue::Vue;
 use tiny_skia::Transform;
 
 /// Le modèle local conseillé pour la machine, et de quoi l'installer.
@@ -189,6 +188,7 @@ pub(crate) fn onglet_appareils(ui: &mut Ui, chat: &crate::chat::Chat) {
 /// Contenu d'un onglet du panneau de réglages.
 pub(crate) fn onglet(ui: &mut Ui, chat: &crate::chat::Chat, n: usize) {
     use crate::chat::{Act, Champ};
+    use lkatta_bulle::reglages;
     let cfg = chat.cfg();
     let s = ui.s;
     if n == 7 {
@@ -196,9 +196,7 @@ pub(crate) fn onglet(ui: &mut Ui, chat: &crate::chat::Chat, n: usize) {
     }
     match n {
         0 => {
-            ui.section(t!("Toi"));
-            ui.field(chat, Champ::Prenom, t!("Ton prénom"), Some(t!("Enregistrer")));
-            ui.chips(t!("Langue"), &[("auto", t!("Comme le système")), ("fr", "Français"), ("en", "English")], &cfg.langue, "langue");
+            reglages::toi(ui, chat);
             ui.section(t!("Sa personnalité et ses règles"));
             ui.note(t!("Fichiers ouverts dans ton éditeur ; ils valent pour cet ordinateur et ce compte."));
             ui.buttons(&[(t!("Personnalité"), Act::OuvrirFichier("prompt.md"), false), (t!("Règles strictes"), Act::OuvrirFichier("regles.md"), false), (t!("Interdits"), Act::OuvrirFichier("regles.toml"), false), (t!("Ce qu'il sait de toi"), Act::OuvrirFichier("profil.md"), false)]);
@@ -209,11 +207,7 @@ pub(crate) fn onglet(ui: &mut Ui, chat: &crate::chat::Chat, n: usize) {
                 "confiance" => t!("Fenêtres, son, musique et luminosité sans demander. Fermer une fenêtre, taper et les raccourcis sont toujours demandés. Échap l'arrête."),
                 _ => t!("Il demande avant chaque action : fenêtres, clavier, son, musique, luminosité. Jamais dans les gestionnaires de mots de passe, les banques ni les pages de connexion. Échap l'arrête."),
             });
-            ui.section(t!("Cerveau"));
-            let (i, nom) = chat.engines().first().cloned().unwrap_or_default();
-            let m = chat.current_model(i);
-            ui.note(&t!("{} · modèle : {}", nom, if m == "auto" { t!("automatique (le meilleur gratuit pour chaque demande)").to_string() } else { m }));
-            ui.buttons(&[(t!("Choisir le modèle…"), Act::ChoisirModele, true), (t!("Rafraîchir les modèles"), Act::RafraichirCatalogue, false)]);
+            reglages::cerveau(ui, chat, None);
         }
         1 => {
             let m = &cfg.maki;
@@ -238,9 +232,7 @@ pub(crate) fn onglet(ui: &mut Ui, chat: &crate::chat::Chat, n: usize) {
         2 => {
             let m = &cfg.maki;
             ui.stepper(t!("Taille du texte"), &format!("× {:.1}", m.texte), Act::Pas("maki.texte", -0.1, 0.8, 2.2), Act::Pas("maki.texte", 0.1, 0.8, 2.2));
-            ui.chips(t!("Thème des bulles"), &[("auto", t!("Comme KDE")), ("clair", t!("Clair")), ("sombre", t!("Sombre"))], &m.theme, "maki.theme");
-            let opts: Vec<(&str, &str)> = crate::mascot::especes::Espece::TOUTES.iter().map(|e| (e.id(), crate::lang::trd(e.nom()).split(" (").next().unwrap_or(""))).collect();
-            ui.chips(t!("Personnage"), &opts, &m.espece, "maki.espece");
+            reglages::allure(ui, cfg, t!("Comme KDE"));
             ui.stepper(t!("Taille"), &format!("× {:.1}", m.taille), Act::Pas("maki.taille", -0.1, 0.6, 2.5), Act::Pas("maki.taille", 0.1, 0.6, 2.5));
             ui.chips(t!("Où il se promène"), &[("bords", t!("Sur les bords")), ("libre", t!("Partout"))], &m.zone, "maki.zone");
             ui.toggle(t!("Passe d'un écran à l'autre"), m.ecrans_multiples, Act::Bascule("maki.ecrans_multiples"));
@@ -336,19 +328,7 @@ pub(crate) fn onglet(ui: &mut Ui, chat: &crate::chat::Chat, n: usize) {
                 }
             }
         }
-        _ => {
-            use crate::apropos as a;
-            ui.section("L Katta (Lemur Kata)");
-            ui.note(&t!("Version {} · licence Apache-2.0. Un petit lémurien assistant pour ton bureau Linux.", env!("CARGO_PKG_VERSION")));
-            ui.section(t!("Conçu par"));
-            ui.note(a::AUTEUR);
-            ui.note(&format!("{} {}", t!("E-mail :"), a::MAIL));
-            ui.note(&format!("{} {}", t!("Téléphone et WhatsApp :"), a::TELEPHONE));
-            ui.buttons(&[(t!("Écrire un e-mail"), Act::Ouvrir("mailto:antsa.raniriamanjaka@univ-antananarivo.mg?subject=L%20Katta"), true), ("WhatsApp", Act::Ouvrir(a::WHATSAPP), false)]);
-            ui.section(t!("Liens"));
-            ui.buttons(&[(t!("Site"), Act::Ouvrir(a::SITE), false), (t!("Code source"), Act::Ouvrir(a::DEPOT), false), (t!("Signaler un problème"), Act::Ouvrir("https://github.com/raantss18/L-Katta/issues"), false)]);
-            ui.note(t!("Moteur d'IA dérivé de Tontolo, outils repris de mi-saina."));
-        }
+        _ => reglages::apropos(ui, &t!("Version {} · licence Apache-2.0. Un petit lémurien assistant pour ton bureau Linux.", env!("CARGO_PKG_VERSION"))),
     }
 }
 

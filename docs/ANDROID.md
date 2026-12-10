@@ -175,7 +175,13 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   sur tout l'écran : un appui hors de la bulle la ferme), feuille du bas sur téléphone
   (`smallestScreenWidthDp` < 600), réglages d'Android, trombone (activité `Choix`). Depuis
   Android 11, la page de la permission s'ouvre sur la liste des applis, pas sur L Katta.
-  Reste (6b-3) : la vraie tablette, se cacher en plein écran et pendant un appel.
+  Fait (6b-3) : le maki du bord se cache (fenêtre transparente aux yeux et aux appuis) quand
+  une autre appli cache les barres du système (vidéo, jeu) et pendant un appel (mode audio en
+  appel, en communication ou en sonnerie ; la bulle se ferme), sans aucune permission de plus ;
+  la notification parle la langue choisie dans les réglages (`Natif.langue`, sortie `Langue`) ;
+  les morceaux de réglages communs au bureau et à Android sont dans `lkatta_bulle::reglages`.
+  Essayé sur `lkatta_tab` (appel simulé par `adb emu gsm call`, appli de test en plein écran).
+  Reste : l'essai sur une vraie tablette.
 - **6c. Liaison** : appairage (QR ou code), identité au Keystore, parler aux ordinateurs, les
   administrer, terminal, fichiers, `abonner` pour leurs notifications (ancien 5b à 5f).
 - **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.

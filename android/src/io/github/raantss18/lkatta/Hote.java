@@ -28,6 +28,9 @@ interface Hote {
     /** Le réglage « maki flottant » vient de changer. */
     void flottant(boolean oui);
 
+    /** La langue de L Katta vient de changer : refaire les textes de la coquille. */
+    void langue();
+
     /** Outils communs. */
     final class Outils {
         private Outils() {}
@@ -83,9 +86,18 @@ interface Hote {
             Natif.initialiser(c.getFilesDir().getAbsolutePath(), Locale.getDefault().getLanguage(), c.getResources().getDisplayMetrics().density, sombre);
         }
 
-        /** Texte de la coquille selon la langue d'Android (les autres sont traduits côté Rust). */
+        /**
+         * Texte de la coquille dans la langue choisie dans les réglages (sinon celle d'Android) ;
+         * les autres sont traduits côté Rust. Appeler après `initialiser`.
+         */
         static String t(String fr, String en) {
-            return Locale.getDefault().getLanguage().equals("fr") ? fr : en;
+            String l;
+            try {
+                l = Natif.langue();
+            } catch (Throwable e) {
+                l = Locale.getDefault().getLanguage();
+            }
+            return "fr".equals(l) ? fr : en;
         }
     }
 }

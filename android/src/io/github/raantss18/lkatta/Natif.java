@@ -17,6 +17,9 @@ final class Natif {
 
     static native void theme(boolean sombre);
 
+    /** Langue de L Katta (« fr », « en ») : celle des réglages, sinon celle d'Android. */
+    static native String langue();
+
     /** Réglage « maki flottant » allumé ? */
     static native boolean flottant();
 

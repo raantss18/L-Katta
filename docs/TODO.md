@@ -154,10 +154,11 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         par `Vue::onglets`), « Touche ici pour écrire » (`Vue::tactile`), le trombone (sélecteur
         d'Android, copies de 16 Mo au plus, `lkatta_coeur::pieces`). Essayé sur `lkatta_tab`
         (tablette, puis taille de téléphone)
-      - [ ] 6b-3 : essai sur une vraie tablette ; le maki du bord qui se cache en plein écran
-        (vidéo, jeu) et pendant un appel ; textes de la coquille Java (notification) dans la
-        langue choisie dans les réglages plutôt que celle d'Android ; ce qui est commun aux
-        réglages du bureau et d'Android remonte dans lkatta-bulle
+      - [x] 6b-3 : le maki du bord se cache en plein écran (vidéo, jeu) et pendant un appel
+        (sonnerie comprise ; la bulle se ferme) ; notification dans la langue choisie dans les
+        réglages ; réglages communs au bureau et à Android dans `lkatta_bulle::reglages`.
+        Essayé sur `lkatta_tab` (2026-12-10)
+      - [ ] Essai sur une vraie tablette (aucune joignable en débogage le 2026-12-10)
     - [ ] 6c. Liaison : appairage, Keystore, ordinateurs (parler, administrer, terminal, fichiers), `abonner`
     - [ ] 6d. Notifications d'Android : écoute, tri, résumés
     - [ ] 6e. Messages : répondre aux notifications, SMS, message préparé, contacts (accord à chaque envoi)

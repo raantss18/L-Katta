@@ -115,6 +115,11 @@ public final class Principale extends Activity implements Hote {
     }
 
     @Override
+    public void langue() {
+        // Plein écran : aucun texte de la coquille à refaire (le maki flottant a les siens).
+    }
+
+    @Override
     public void flottant(boolean oui) {
         if (!oui) {
             stopService(new Intent(this, Flottant.class));

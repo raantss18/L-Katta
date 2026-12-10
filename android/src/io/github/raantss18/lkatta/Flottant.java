@@ -12,8 +12,11 @@ import android.content.pm.ServiceInfo;
 import android.content.res.Configuration;
 import android.graphics.PixelFormat;
 import android.graphics.Point;
+import android.media.AudioManager;
 import android.os.Build;
+import android.os.Handler;
 import android.os.IBinder;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.WindowInsets;
@@ -39,6 +42,18 @@ public final class Flottant extends Service implements Hote {
     private boolean ouverte;
     private boolean droite = true;
     private SharedPreferences prefs;
+    /** Une autre appli est en plein écran (vidéo, jeu) ; un appel sonne ou est en cours. */
+    private boolean pleinEcran, appel;
+    private AudioManager audio;
+    private AudioManager.OnModeChangedListener ecouteAppel;
+    private final Handler fil = new Handler(Looper.getMainLooper());
+    private final Runnable veilleAppel = new Runnable() {
+        @Override
+        public void run() {
+            suivreAppel();
+            fil.postDelayed(this, 2000);
+        }
+    };
 
     @Override
     public IBinder onBind(Intent i) {
@@ -48,8 +63,9 @@ public final class Flottant extends Service implements Hote {
     @Override
     public void onCreate() {
         super.onCreate();
-        premierPlan();
+        // D'abord la partie Rust : la notification parle la langue choisie dans les réglages.
         Outils.initialiser(this);
+        premierPlan();
         wm = (WindowManager) getSystemService(Context.WINDOW_SERVICE);
         prefs = getSharedPreferences("bord", MODE_PRIVATE);
         droite = prefs.getBoolean("droite", true);
@@ -62,10 +78,99 @@ public final class Flottant extends Service implements Hote {
         lpMaki.gravity = Gravity.TOP | Gravity.LEFT;
         maki = new MakiVue(this);
         placerMaki(prefs.getFloat("hauteur", 0.62f));
+        suivrePleinEcran();
         wm.addView(maki, lpMaki);
+        suivreAppels();
+    }
+
+    // --- se cacher en plein écran et pendant un appel -----------------------------------------
+
+    /**
+     * Plein écran : une vidéo, un jeu ou une photo cache les barres du système. La petite fenêtre
+     * du maki reçoit, comme les autres, l'état des barres ; il se cache tant qu'elles le sont.
+     */
+    @SuppressWarnings("deprecation")
+    private void suivrePleinEcran() {
+        if (Build.VERSION.SDK_INT >= 30) {
+            maki.setOnApplyWindowInsetsListener(new View.OnApplyWindowInsetsListener() {
+                @Override
+                public WindowInsets onApplyWindowInsets(View v, WindowInsets insets) {
+                    pleinEcran = !insets.isVisible(WindowInsets.Type.statusBars()) && !insets.isVisible(WindowInsets.Type.navigationBars());
+                    cacher();
+                    return insets;
+                }
+            });
+        } else {
+            maki.setOnSystemUiVisibilityChangeListener(new View.OnSystemUiVisibilityChangeListener() {
+                @Override
+                public void onSystemUiVisibilityChange(int drapeaux) {
+                    pleinEcran = (drapeaux & View.SYSTEM_UI_FLAG_FULLSCREEN) != 0;
+                    cacher();
+                }
+            });
+        }
+    }
+
+    /** Appels (téléphone, WhatsApp, visio) : le mode audio passe en appel ou en sonnerie. */
+    private void suivreAppels() {
+        audio = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+        if (Build.VERSION.SDK_INT >= 31) {
+            ecouteAppel = new AudioManager.OnModeChangedListener() {
+                @Override
+                public void onModeChanged(int mode) {
+                    suivreAppel();
+                }
+            };
+            audio.addOnModeChangedListener(getMainExecutor(), ecouteAppel);
+            suivreAppel();
+        } else {
+            fil.post(veilleAppel);
+        }
+    }
+
+    private void suivreAppel() {
+        int m = audio.getMode();
+        boolean a = m == AudioManager.MODE_IN_CALL || m == AudioManager.MODE_IN_COMMUNICATION || m == AudioManager.MODE_RINGTONE
+                || (Build.VERSION.SDK_INT >= 33 && m == AudioManager.MODE_CALL_SCREENING)
+                || (Build.VERSION.SDK_INT >= 33 && m == AudioManager.MODE_CALL_REDIRECT)
+                || (Build.VERSION.SDK_INT >= 33 && m == AudioManager.MODE_COMMUNICATION_REDIRECT);
+        if (a != appel) {
+            appel = a;
+            cacher();
+        }
+    }
+
+    /** Caché : transparent à l'œil et aux appuis ; la bulle se ferme pendant un appel. */
+    private void cacher() {
+        boolean cache = pleinEcran || appel;
+        if (appel) {
+            fermer();
+        }
+        int drapeaux = WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE | WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN
+                | (cache ? WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE : 0);
+        // Fenêtre transparente plutôt que vue invisible : une fenêtre dont la vue est cachée
+        // ne reçoit plus l'état des barres, et le maki ne reviendrait pas.
+        float alpha = cache ? 0f : 1f;
+        if (lpMaki.flags != drapeaux || lpMaki.alpha != alpha) {
+            lpMaki.flags = drapeaux;
+            lpMaki.alpha = alpha;
+            if (maki.isAttachedToWindow()) {
+                wm.updateViewLayout(maki, lpMaki);
+            }
+        }
     }
 
     private void premierPlan() {
+        Notification n = notification();
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+        } else {
+            startForeground(1, n);
+        }
+    }
+
+    /** Canal et notification, dans la langue de L Katta (refaits quand elle change). */
+    private Notification notification() {
         NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
         NotificationChannel canal = new NotificationChannel("maki", Outils.t("Maki au bord de l'écran", "Maki at the screen edge"), NotificationManager.IMPORTANCE_MIN);
         canal.setShowBadge(false);
@@ -73,7 +178,7 @@ public final class Flottant extends Service implements Hote {
         int drapeaux = PendingIntent.FLAG_IMMUTABLE;
         PendingIntent ranger = PendingIntent.getService(this, 1, new Intent(this, Flottant.class).setAction(RANGER), drapeaux);
         PendingIntent ouvrir = PendingIntent.getService(this, 2, new Intent(this, Flottant.class).setAction(OUVRIR), drapeaux);
-        Notification n = new Notification.Builder(this, "maki")
+        return new Notification.Builder(this, "maki")
                 .setSmallIcon(getApplicationInfo().icon)
                 .setContentTitle("L Katta")
                 .setContentText(Outils.t("Le maki est au bord de l'écran. Touche-le pour lui parler.", "The maki sits at the screen edge. Tap it to talk."))
@@ -81,11 +186,12 @@ public final class Flottant extends Service implements Hote {
                 .setOngoing(true)
                 .addAction(new Notification.Action.Builder(null, Outils.t("Ranger le maki", "Put the maki away"), ranger).build())
                 .build();
-        if (Build.VERSION.SDK_INT >= 34) {
-            startForeground(1, n, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
-        } else {
-            startForeground(1, n);
-        }
+    }
+
+    @Override
+    public void langue() {
+        NotificationManager nm = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        nm.notify(1, notification());
     }
 
     @Override
@@ -101,6 +207,10 @@ public final class Flottant extends Service implements Hote {
 
     @Override
     public void onDestroy() {
+        fil.removeCallbacks(veilleAppel);
+        if (ecouteAppel != null) {
+            audio.removeOnModeChangedListener(ecouteAppel);
+        }
         fermer();
         if (maki != null && maki.isAttachedToWindow()) {
             wm.removeView(maki);

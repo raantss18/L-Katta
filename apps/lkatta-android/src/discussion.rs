@@ -12,13 +12,13 @@ use serde_json::{Value, json};
 
 use lkatta_bulle::draw::Ui;
 use lkatta_bulle::etat::{Act, Champ, Histo, HistoAct, HistoSaisie, Panneau, Pick, Picker};
+use lkatta_bulle::reglages;
 use lkatta_bulle::saisie::Saisie;
 use lkatta_bulle::terminal::Terminal;
 use lkatta_bulle::vue::Vue;
 use lkatta_coeur::brain::{self, Brain, Cote, Event, Host, Mode};
 use lkatta_coeur::config::Config;
 use lkatta_coeur::fils::{self, Entry, Fil, Resume};
-use lkatta_coeur::especes::Espece;
 use lkatta_coeur::{demandes, memoire, pieces};
 
 use crate::sorties::{self, Sortie};
@@ -414,7 +414,11 @@ impl Discussion {
         let mut cfg = Config::load();
         match cfg.set_path(path, value) {
             Ok(_) => {
+                let langue = lkatta_coeur::lang::code();
                 crate::regler_langue(&cfg.langue);
+                if lkatta_coeur::lang::code() != langue {
+                    sorties::pousser(Sortie::Langue(lkatta_coeur::lang::code().to_string()));
+                }
                 let avant = self.cfg.android.flottant;
                 self.cfg = cfg;
                 if path == "android.flottant" && self.cfg.android.flottant != avant {
@@ -436,10 +440,7 @@ impl Discussion {
         match act {
             Act::Onglet(i) => {
                 if let Some(p) = &mut self.panneau {
-                    p.onglet = i.min(ONGLETS.len() - 1);
-                    p.scroll = 0.0;
-                    p.focus = None;
-                    p.message = None;
+                    reglages::onglet(p, i, ONGLETS.len());
                 }
             }
             Act::Fermer => self.panneau = None,
@@ -448,13 +449,9 @@ impl Discussion {
                     p.focus = Some(c);
                 }
             }
-            Act::Bascule(path) => {
-                let v = !self.cfg.get_bool(path);
-                self.appliquer(path, if v { "oui" } else { "non" });
-            }
+            Act::Bascule(path) => self.appliquer(path, reglages::bascule(&self.cfg, path)),
             Act::Pas(path, step, min, max) => {
-                let v = (self.cfg.get_num(path) + step).clamp(min, max);
-                let v = if step.fract() == 0.0 { format!("{}", v.round() as i64) } else { format!("{v:.1}") };
+                let v = reglages::pas(&self.cfg, path, step, min, max);
                 self.appliquer(path, &v);
             }
             Act::Choix(path, v) => self.appliquer(path, &v),
@@ -818,21 +815,11 @@ impl Vue for Discussion {
         let cfg = &self.cfg;
         match n {
             0 => {
-                ui.section(t!("Toi"));
-                ui.field(self, Champ::Prenom, t!("Ton prénom"), Some(t!("Enregistrer")));
-                ui.chips(t!("Langue"), &[("auto", t!("Comme le système")), ("fr", "Français"), ("en", "English")], &cfg.langue, "langue");
-                ui.section(t!("Cerveau"));
-                let (i, nom) = self.engines().first().cloned().unwrap_or_default();
-                let m = self.current_model(i);
-                ui.note(&t!("{} · modèle : {}", nom, if m == "auto" { t!("automatique (le meilleur gratuit pour chaque demande)").to_string() } else { m }));
-                ui.note(t!("Des modèles d'IA gratuits, sans compte ni clé. Les clés d'API et les modèles de tes ordinateurs viendront avec la liaison."));
-                ui.buttons(&[(t!("Choisir le modèle…"), Act::ChoisirModele, true), (t!("Rafraîchir les modèles"), Act::RafraichirCatalogue, false)]);
+                reglages::toi(ui, self);
+                reglages::cerveau(ui, self, Some(t!("Des modèles d'IA gratuits, sans compte ni clé. Les clés d'API et les modèles de tes ordinateurs viendront avec la liaison.")));
             }
             1 => {
-                let m = &cfg.maki;
-                ui.chips(t!("Thème des bulles"), &[("auto", t!("Comme Android")), ("clair", t!("Clair")), ("sombre", t!("Sombre"))], &m.theme, "maki.theme");
-                let opts: Vec<(&str, &str)> = Espece::TOUTES.iter().map(|e| (e.id(), lkatta_coeur::lang::trd(e.nom()).split(" (").next().unwrap_or(""))).collect();
-                ui.chips(t!("Personnage"), &opts, &m.espece, "maki.espece");
+                reglages::allure(ui, cfg, t!("Comme Android"));
                 ui.section(t!("Au bord de l'écran"));
                 ui.toggle(t!("Par-dessus les autres applis"), cfg.android.flottant, Act::Bascule("android.flottant"));
                 ui.note(t!("Le maki reste assis au bord de l'écran ; touche-le pour ouvrir la bulle, touche ailleurs pour la fermer. Fais-le glisser pour le changer de place."));
@@ -841,19 +828,7 @@ impl Vue for Discussion {
                     ui.buttons(&[(t!("Autoriser…"), Act::Ouvrir(PAGE_SUPERPOSITION), true)]);
                 }
             }
-            _ => {
-                use lkatta_coeur::apropos as a;
-                ui.section("L Katta (Lemur Kata)");
-                ui.note(&t!("Version {} pour Android · licence Apache-2.0. Le petit lémurien assistant, dans ta poche.", env!("CARGO_PKG_VERSION")));
-                ui.section(t!("Conçu par"));
-                ui.note(a::AUTEUR);
-                ui.note(&format!("{} {}", t!("E-mail :"), a::MAIL));
-                ui.note(&format!("{} {}", t!("Téléphone et WhatsApp :"), a::TELEPHONE));
-                ui.buttons(&[(t!("Écrire un e-mail"), Act::Ouvrir("mailto:antsa.raniriamanjaka@univ-antananarivo.mg?subject=L%20Katta"), true), ("WhatsApp", Act::Ouvrir(a::WHATSAPP), false)]);
-                ui.section(t!("Liens"));
-                ui.buttons(&[(t!("Site"), Act::Ouvrir(a::SITE), false), (t!("Code source"), Act::Ouvrir(a::DEPOT), false), (t!("Signaler un problème"), Act::Ouvrir("https://github.com/raantss18/L-Katta/issues"), false)]);
-                ui.note(t!("Moteur d'IA dérivé de Tontolo, outils repris de mi-saina."));
-            }
+            _ => reglages::apropos(ui, &t!("Version {} pour Android · licence Apache-2.0. Le petit lémurien assistant, dans ta poche.", env!("CARGO_PKG_VERSION"))),
         }
     }
     fn etape_accueil(&self, _ui: &mut Ui, _e: usize) {}

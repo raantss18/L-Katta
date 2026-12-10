@@ -18,6 +18,8 @@ pub enum Sortie {
     Flottant(bool),
     /// Ouvrir la page d'Android qui autorise « afficher par-dessus les autres applis ».
     Superposition,
+    /// La langue vient de changer (« fr », « en ») : Java refait ses textes (notification).
+    Langue(String),
 }
 
 static FILE: Mutex<Vec<Sortie>> = Mutex::new(vec![]);
@@ -41,6 +43,7 @@ pub fn encoder(v: &[Sortie]) -> String {
             Sortie::Choisir => "choisir\u{2}".to_string(),
             Sortie::Flottant(o) => format!("flottant\u{2}{}", if *o { "1" } else { "0" }),
             Sortie::Superposition => "superposition\u{2}".to_string(),
+            Sortie::Langue(l) => format!("langue\u{2}{l}"),
         })
         .collect::<Vec<_>>()
         .join("\u{1}")
@@ -52,8 +55,8 @@ mod tests {
 
     #[test]
     fn encode_pour_java() {
-        let v = [Sortie::Ouvrir("https://exemple.org".into()), Sortie::Clavier(true), Sortie::Fermer, Sortie::Flottant(false)];
-        assert_eq!(encoder(&v), "ouvrir\u{2}https://exemple.org\u{1}clavier\u{2}1\u{1}fermer\u{2}\u{1}flottant\u{2}0");
+        let v = [Sortie::Ouvrir("https://exemple.org".into()), Sortie::Clavier(true), Sortie::Fermer, Sortie::Flottant(false), Sortie::Langue("en".into())];
+        assert_eq!(encoder(&v), "ouvrir\u{2}https://exemple.org\u{1}clavier\u{2}1\u{1}fermer\u{2}\u{1}flottant\u{2}0\u{1}langue\u{2}en");
         assert_eq!(encoder(&[]), "");
     }
 }

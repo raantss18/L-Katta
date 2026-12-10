@@ -2,6 +2,14 @@
 
 Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
+## Pas encore publié
+
+- App Android (pas encore publiée) : le maki du bord se cache pendant une vidéo ou un jeu en
+  plein écran et pendant un appel, puis revient ; sa notification suit la langue choisie dans
+  les réglages.
+- Les réglages communs au bureau et à Android (toi, cerveau, allure, à propos) sont écrits une
+  seule fois ; rien ne change à l'écran du bureau.
+
 ## 0.4.0 — 2026-12-09
 
 - **Commandes accordées une fois pour toutes** : ce qui ne supprime ni ne remplace rien

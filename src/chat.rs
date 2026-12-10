@@ -1976,10 +1976,7 @@ impl Chat {
         match act {
             Act::Onglet(i) => {
                 if let Some(p) = &mut self.panneau {
-                    p.onglet = i.min(ONGLETS.len() - 1);
-                    p.scroll = 0.0;
-                    p.focus = None;
-                    p.message = None;
+                    lkatta_bulle::reglages::onglet(p, i, ONGLETS.len());
                 }
             }
             Act::Fermer if self.en_accueil() => self.fin_accueil(),
@@ -2010,13 +2007,9 @@ impl Chat {
                     p.focus = Some(c);
                 }
             }
-            Act::Bascule(path) => {
-                let v = !self.cfg.get_bool(path);
-                self.apply(path, if v { "oui" } else { "non" });
-            }
+            Act::Bascule(path) => self.apply(path, lkatta_bulle::reglages::bascule(&self.cfg, path)),
             Act::Pas(path, step, min, max) => {
-                let v = (self.cfg.get_num(path) + step).clamp(min, max);
-                let v = if step.fract() == 0.0 { format!("{}", v.round() as i64) } else { format!("{:.1}", v) };
+                let v = lkatta_bulle::reglages::pas(&self.cfg, path, step, min, max);
                 self.apply(path, &v);
             }
             Act::Choix(path, v) => self.apply(path, &v),

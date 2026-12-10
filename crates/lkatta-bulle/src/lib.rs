@@ -12,6 +12,7 @@ pub mod behavior;
 pub mod dessin;
 pub mod draw;
 pub mod etat;
+pub mod reglages;
 pub mod saisie;
 pub mod terminal;
 pub mod vue;
