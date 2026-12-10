@@ -245,3 +245,14 @@
   `LKATTA_LIAISON_ADRESSE=127.0.0.1`, `LKATTA_LIAISON_PORT=47931`, `lkatta liaison lier` puis
   `ecouter`), l'émulateur rejoint `10.0.2.2:47931` ; ensuite `lkatta liaison oublier` dans ce
   profil (son identité d'essai quitte le trousseau) et le dossier est effacé.
+  6c-2 : envoi (`lkatta_coeur::envoi` : départ d'un fichier ou d'un texte, `secret`, noms ;
+  l'arrivée reste dans src/envoi.rs), vues de l'administration (`lkatta_coeur::vues`, types et
+  texte ; `admin.rs` les produit), émulation du terminal (`lkatta_bulle::emule`, alacritty ;
+  `console.rs` et `apps/lkatta-android/src/terminal.rs` s'en servent). Android : `liaison::voir`,
+  `tableau`, `envoyer_fichier`, `envoyer_texte` ; `terminal::Distant` (fil réseau + `Echange`) ;
+  texte copié lu par Java seulement à la demande (sortie `presse`, `Natif.presse`). Un fil
+  d'envoi commence par `demandes::adopter(u64::MAX)` (sinon un « Arrêter » passé le coupe).
+  Essai réel : Gboard corrige les commandes (`/appareils` → `/apparels`) : le couper le temps de
+  l'essai (`adb shell ime disable …LatinIME`, puis `ime enable` et `ime set`) ; une commande du
+  terminal partagé lancée à la main a besoin des fichiers `debut`, `pid`, `entree` (fifo) et
+  `courante` dans `console/`, sinon l'ordinateur la croit finie.

@@ -19,13 +19,9 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use alacritty_terminal::Term;
-use alacritty_terminal::event::VoidListener;
-use alacritty_terminal::grid::{Dimensions, Scroll};
-use alacritty_terminal::term::Config as TermConfig;
-use alacritty_terminal::term::cell::Flags;
-use alacritty_terminal::term::test::TermSize;
-use alacritty_terminal::vte::ansi::{Color, NamedColor, Processor};
+// Émulation (alacritty_terminal), questions et invites : dans lkatta-bulle, Android s'en sert aussi.
+use lkatta_bulle::emule::Emulation;
+pub use lkatta_bulle::emule::{invite_mot_de_passe, question};
 
 use crate::paths;
 
@@ -50,7 +46,7 @@ pub fn disponible() -> bool {
 
 // Cases, couleurs, question fermée, boutons et taille du texte : partagés avec Android
 // (lkatta-bulle::terminal), comme le trait `Terminal` que la console remplit pour le dessin.
-pub use lkatta_bulle::terminal::{Act, Case, Question, Teinte, zoom};
+pub use lkatta_bulle::terminal::{Act, Case, Question, zoom};
 
 pub fn racine() -> PathBuf {
     paths::data_dir().join("console")
@@ -297,33 +293,11 @@ pub(crate) fn echo_coupe(d: &Path) -> Option<bool> {
         Some(t.c_lflag & libc::ECHO == 0 && t.c_lflag & libc::ICANON != 0)
     }
 
-/// Lit la question fermée d'une ligne (testable).
-pub fn question(ligne: &str) -> Option<Question> {
-    static RE: OnceLock<regex_lite::Regex> = OnceLock::new();
-    let re = RE.get_or_init(|| regex_lite::Regex::new(r"[\[(]\s*([A-Za-zÀ-ÿ])\s*/\s*([A-Za-zÀ-ÿ])\s*[\])]\s*[:?]?\s*$").expect("regex"));
-    let c = re.captures(ligne.trim_end())?;
-    let (a, b) = (c[1].to_string(), c[2].to_string());
-    let defaut_oui = match (a.chars().all(char::is_uppercase), b.chars().all(char::is_uppercase)) {
-        (true, false) => Some(true),
-        (false, true) => Some(false),
-        _ => None,
-    };
-    Some(Question { oui: a.to_lowercase(), non: b.to_lowercase(), defaut_oui })
-}
-
-/// Une invite de mot de passe à la dernière ligne (repli quand le terminal ne se laisse pas lire).
-pub fn invite_mot_de_passe(ligne: &str) -> bool {
-    let l = ligne.trim_end().to_lowercase();
-    let mots = ["password", "mot de passe", "passwort", "contraseña", "senha", "passphrase", "teny miafina"];
-    (l.ends_with(':') || l.ends_with(": ")) && mots.iter().any(|m| l.contains(m))
-}
-
 /// Terminal affiché dans la bulle.
 pub struct Console {
     pub dossier: PathBuf,
     pub titre: String,
-    term: Term<VoidListener>,
-    parser: Processor,
+    emu: Emulation,
     lu: u64,
     /// Début du journal pas encore vu (l'en-tête de `script` y est retiré).
     debut_vu: bool,
@@ -345,13 +319,10 @@ pub struct Console {
 impl Console {
     pub fn ouvrir(d: &Path, cols: usize) -> Console {
         let cols = cols.clamp(20, 200);
-        let taille = TermSize::new(cols, LIGNES);
-        let cfg = TermConfig { scrolling_history: 3000, ..Default::default() };
         let mut c = Console {
             dossier: d.to_path_buf(),
             titre: std::fs::read_to_string(d.join("titre")).unwrap_or_default().trim().to_string(),
-            term: Term::new(cfg, &taille, VoidListener),
-            parser: Processor::new(),
+            emu: Emulation::new(cols, LIGNES),
             lu: 0,
             debut_vu: false,
             code: None,
@@ -398,7 +369,7 @@ impl Console {
                 }
                 // La ligne de fin ajoutée par `script` n'est pas montrée.
                 let fin = b.windows(15).position(|w| w == b"\nScript done on").map_or(b.len(), |i| i + 1);
-                self.parser.advance(&mut self.term, &b[..fin]);
+                self.emu.avancer(&b[..fin]);
                 change = !buf.is_empty();
             }
         }
@@ -455,7 +426,7 @@ impl Console {
         }
         self.cols = cols;
         self.lignes = lignes;
-        self.term.resize(TermSize::new(cols, self.lignes));
+        self.emu.redimensionner(cols, self.lignes);
         self.taille_tty();
         self.change = self.change.wrapping_add(1);
     }
@@ -486,65 +457,28 @@ impl Console {
             }
         }
         // On revient en bas pour voir la suite.
-        self.term.scroll_display(Scroll::Bottom);
+        self.emu.en_bas();
         self.change = self.change.wrapping_add(1);
     }
 
     pub fn defiler(&mut self, lignes: i32) {
-        self.term.scroll_display(Scroll::Delta(lignes));
+        self.emu.defiler(lignes);
         self.change = self.change.wrapping_add(1);
     }
 
     /// Cases visibles, ligne par ligne, et position du curseur (ligne, colonne) s'il se voit.
     pub fn ecran(&self) -> (Vec<Vec<Case>>, Option<(usize, usize)>) {
-        let g = self.term.grid();
-        let off = g.display_offset();
-        let mut l = vec![vec![Case { c: ' ', fg: Teinte::Defaut, bg: Teinte::Defaut, gras: false, large: false }; self.cols]; self.lignes];
-        for ind in g.display_iter() {
-            let y = (ind.point.line.0 + off as i32) as usize;
-            let x = ind.point.column.0;
-            if y >= self.lignes || x >= self.cols {
-                continue;
-            }
-            let cell = ind.cell;
-            if cell.flags.contains(Flags::WIDE_CHAR_SPACER) {
-                l[y][x].c = '\0';
-                continue;
-            }
-            let (mut fg, mut bg) = (teinte(cell.fg), teinte(cell.bg));
-            if cell.flags.contains(Flags::INVERSE) {
-                std::mem::swap(&mut fg, &mut bg);
-                if fg == Teinte::Defaut {
-                    fg = Teinte::Ansi(0);
-                }
-                if bg == Teinte::Defaut {
-                    bg = Teinte::Ansi(7);
-                }
-            }
-            l[y][x] = Case { c: if cell.c == '\t' { ' ' } else { cell.c }, fg, bg, gras: cell.flags.contains(Flags::BOLD), large: cell.flags.contains(Flags::WIDE_CHAR) };
-        }
-        let cur = self.term.grid().cursor.point;
-        let y = cur.line.0 + off as i32;
-        let curseur = (self.code.is_none() && off == 0 && (0..self.lignes as i32).contains(&y)).then_some((y as usize, cur.column.0.min(self.cols - 1)));
-        (l, curseur)
+        self.emu.ecran(self.code.is_none())
     }
 
     /// Texte visible (lecteur d'écran, outil de lecture).
     pub fn texte_visible(&self) -> String {
-        let (l, _) = self.ecran();
-        let mut v: Vec<String> = l.iter().map(|r| r.iter().filter(|c| c.c != '\0').map(|c| c.c).collect::<String>().trim_end().to_string()).collect();
-        while v.last().is_some_and(String::is_empty) {
-            v.pop();
-        }
-        v.join("\n")
+        self.emu.texte_visible()
     }
 
     /// Ligne où se trouve le curseur (question en cours, invite de mot de passe).
     pub fn ligne_curseur(&self) -> String {
-        let g = self.term.grid();
-        let p = g.cursor.point;
-        let row = &g[p.line];
-        (0..g.columns()).map(|x| row[alacritty_terminal::index::Column(x)].c).collect::<String>().trim_end().to_string()
+        self.emu.ligne_curseur()
     }
 
     /// Question fermée posée par la commande, s'il y en a une en attente.
@@ -561,37 +495,7 @@ impl Console {
     }
 
     pub fn defilee(&self) -> bool {
-        self.term.grid().display_offset() > 0
-    }
-}
-
-fn teinte(c: Color) -> Teinte {
-    match c {
-        Color::Named(n) => match n as usize {
-            i @ 0..=15 => Teinte::Ansi(i as u8),
-            _ => match n {
-                NamedColor::DimBlack => Teinte::Ansi(8),
-                NamedColor::DimRed => Teinte::Ansi(1),
-                NamedColor::DimGreen => Teinte::Ansi(2),
-                NamedColor::DimYellow => Teinte::Ansi(3),
-                NamedColor::DimBlue => Teinte::Ansi(4),
-                NamedColor::DimMagenta => Teinte::Ansi(5),
-                NamedColor::DimCyan => Teinte::Ansi(6),
-                NamedColor::DimWhite => Teinte::Ansi(7),
-                _ => Teinte::Defaut,
-            },
-        },
-        Color::Spec(r) => Teinte::Rgb(r.r, r.g, r.b),
-        Color::Indexed(i) if i < 16 => Teinte::Ansi(i),
-        Color::Indexed(i) if i >= 232 => {
-            let v = 8 + (i - 232) * 10;
-            Teinte::Rgb(v, v, v)
-        }
-        Color::Indexed(i) => {
-            let i = i - 16;
-            let k = |v: u8| if v == 0 { 0 } else { 55 + v * 40 };
-            Teinte::Rgb(k(i / 36), k((i / 6) % 6), k(i % 6))
-        }
+        self.emu.defilee()
     }
 }
 
@@ -625,6 +529,7 @@ pub fn touche(nom: &str, texte: Option<&str>, ctrl: bool) -> Option<Vec<u8>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use lkatta_bulle::terminal::Teinte;
 
     #[test]
     fn lit_les_questions_et_les_invites() {

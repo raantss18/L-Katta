@@ -24,6 +24,13 @@ static A_GARDER: Mutex<Option<Zeroizing<Vec<u8>>>> = Mutex::new(None);
 /// Nom et genre de cet appareil (modèle d'Android, téléphone ou tablette).
 static APPAREIL: OnceLock<(String, Genre)> = OnceLock::new();
 static LIAISON: OnceLock<Arc<Liaison>> = OnceLock::new();
+/// Ordinateur lié dont le maki vient d'ouvrir une commande dans son terminal.
+static TERMINAL: Mutex<Option<String>> = Mutex::new(None);
+
+/// Le maki d'un ordinateur lié a lancé une commande dans son terminal (pris une fois).
+pub fn terminal_annonce() -> Option<String> {
+    TERMINAL.lock().unwrap_or_else(|e| e.into_inner()).take()
+}
 
 /// L'identité, rangée par Java dans l'Android Keystore.
 struct Keystore;
@@ -119,8 +126,109 @@ pub fn demander(nom: &str, demande: &Value, host: &mut dyn lkatta_coeur::brain::
     let a = l.appareils().into_iter().find(|a| a.nom == nom).ok_or_else(|| t!("aucun appareil lié ne s'appelle « {} »", nom).to_string())?;
     let mut c = l.connecter(&a).map_err(|e| lkatta_coeur::distant::traduire(&e))?;
     l.noter(&format!("question au maki de {}", a.nom));
-    // Le terminal de là-bas ne s'affiche pas encore ici (étape 6c suivante).
-    lkatta_coeur::distant::demander(&mut c, &a.nom, demande, host, &|| {})
+    // Une commande s'ouvre dans le terminal de sa bulle : la discussion l'affiche ici.
+    let n = a.nom.clone();
+    lkatta_coeur::distant::demander(&mut c, &a.nom, demande, host, &move || {
+        *TERMINAL.lock().unwrap_or_else(|e| e.into_inner()) = Some(n.clone());
+    })
+}
+
+fn lie(l: &Liaison, nom: &str) -> Result<Appareil, String> {
+    l.appareils().into_iter().find(|a| a.nom.eq_ignore_ascii_case(nom.trim())).ok_or_else(|| t!("aucun appareil lié ne s'appelle « {} »", nom).to_string())
+}
+
+/// Envoie un fichier (copié par Java depuis le sélecteur) à l'ordinateur lié `nom` : l'accord
+/// est demandé là-bas avant tout contenu. La copie d'ici est effacée ensuite.
+pub fn envoyer_fichier(nom: &str, chemin: &std::path::Path) -> Result<String, String> {
+    use std::io::Seek as _;
+    let l = locale()?;
+    let a = lie(&l, nom)?;
+    let affiche = chemin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let mut f = std::fs::File::open(chemin).map_err(|e| t!("{} ne se lit pas ({})", affiche, e).to_string())?;
+    let taille = f.metadata().map_err(|e| e.to_string())?.len();
+    let somme = lkatta_coeur::envoi::condense(&mut f)?;
+    f.rewind().map_err(|e| e.to_string())?;
+    let mut c = l.connecter(&a).map_err(|e| lkatta_coeur::distant::traduire(&e))?;
+    let r = lkatta_coeur::envoi::envoyer_fichier(&mut c, &a.nom, &mut f, &affiche, taille, &somme);
+    l.noter(&match &r {
+        Ok(_) => format!("fichier envoyé à {} ({} octets)", a.nom, taille),
+        Err(_) => format!("fichier vers {} : pas reçu", a.nom),
+    });
+    let _ = std::fs::remove_file(chemin);
+    r
+}
+
+/// Envoie un texte copié (jamais un secret) à l'ordinateur lié `nom`.
+pub fn envoyer_texte(nom: &str, texte: &str) -> Result<String, String> {
+    lkatta_coeur::envoi::verifier_texte(texte).map_err(lkatta_coeur::envoi::texte_refuse)?;
+    let l = locale()?;
+    let a = lie(&l, nom)?;
+    let mut c = l.connecter(&a).map_err(|e| lkatta_coeur::distant::traduire(&e))?;
+    let r = lkatta_coeur::envoi::envoyer_texte(&mut c, &a.nom, texte);
+    if r.is_ok() {
+        l.noter(&format!("texte copié envoyé à {} ({} octets)", a.nom, texte.len()));
+    }
+    r
+}
+
+/// Une vue de l'administration (`etat`, `services`, `journal`, `processus`) de l'ordinateur
+/// lié `nom`, en phrases courtes (docs/ADMIN.md). Lecture seule : rien n'y change là-bas.
+pub fn voir(nom: &str, quoi: &str) -> Result<String, String> {
+    let l = locale()?;
+    let a = lie(&l, nom)?;
+    let v = voir_de(&l, &a, quoi)?;
+    Ok(format!("**{}**\n{}", a.nom, lkatta_coeur::vues::texte(&v)))
+}
+
+fn voir_de(l: &Liaison, a: &Appareil, quoi: &str) -> Result<Value, String> {
+    let mut c = l.connecter(a).map_err(|e| lkatta_coeur::distant::traduire(&e))?;
+    c.delai(Some(std::time::Duration::from_secs(25)));
+    let demande = if quoi == "etat" { serde_json::json!({"quoi": "etat", "maj": true}) } else { serde_json::json!({"quoi": quoi}) };
+    c.envoyer(&serde_json::json!({"type": "admin", "voir": demande})).map_err(|e| lkatta_coeur::distant::traduire(&e))?;
+    let mut r = c.recevoir().map_err(|_| t!("« {} » n'a pas répondu à temps", a.nom).to_string())?;
+    match r["type"].as_str() {
+        Some("admin") => Ok(r["vue"].take()),
+        Some("refus") => Err(r["raison"].as_str().unwrap_or("refusé").to_string()),
+        _ => Err(t!("« {} » ne sait pas encore faire ça : mets-y L Katta à jour", a.nom).to_string()),
+    }
+}
+
+/// Tableau de bord : chaque ordinateur lié, interrogé en même temps (état et pannes).
+pub fn tableau() -> String {
+    let Ok(l) = locale() else { return t!("Aucun ordinateur lié : Réglages › Appareils pour en lier un.").into() };
+    let appareils = l.appareils();
+    if appareils.is_empty() {
+        return t!("Aucun ordinateur lié : Réglages › Appareils pour en lier un.").into();
+    }
+    let fils: Vec<_> = appareils
+        .iter()
+        .cloned()
+        .map(|a| {
+            let l = l.clone();
+            std::thread::spawn(move || {
+                let e = voir_de(&l, &a, "etat");
+                let s = if e.is_ok() { voir_de(&l, &a, "services").ok() } else { None };
+                (e, s)
+            })
+        })
+        .collect();
+    let mut blocs = vec![];
+    for (a, f) in appareils.iter().zip(fils) {
+        let (e, s) = f.join().unwrap_or((Err("?".into()), None));
+        blocs.push(match e {
+            Err(err) => format!("**{}** — {}\n  {err}", a.nom, t!("hors ligne ou injoignable")),
+            Ok(e) => {
+                let mut t = format!("**{}** — {}", a.nom, lkatta_coeur::vues::ligne_etat(&e));
+                if let Some(s) = s {
+                    let p = lkatta_coeur::vues::pannes(&s);
+                    t.push_str(&if p.is_empty() { format!("\n  {}", t!("Services : rien en panne.")) } else { format!("\n  {}", t!("En panne : {}.", p.join(", "))) });
+                }
+                t
+            }
+        });
+    }
+    blocs.push(t!("Pour le détail : /etat, /services, /journal ou /processus suivi du nom de l'ordinateur. Pour agir, parle à son maki (« relance tel service ») : il te demandera ton accord ici.").into());
+    blocs.join("\n\n")
 }
 
 /// Teste un ordinateur lié : connexion chiffrée et réponse.

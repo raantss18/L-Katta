@@ -166,8 +166,16 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         côté demandeur commun au bureau (`lkatta_coeur::distant`) ; le bureau n'appelle plus
         les tablettes pour les notifications. Essayé sur `lkatta_tab` avec un profil d'essai du
         bureau (2026-12-10)
-      - [ ] 6c-2 : code QR (appareil photo), terminal de l'ordinateur suivi ici, administrer
-        (état, services, journal), envoyer et recevoir fichiers et texte copié
+      - [x] 6c-2 : terminal de l'ordinateur suivi ici (réponses, mot de passe en points),
+        administration en lecture (`/appareils`, `/etat`, `/services`, `/journal`, `/processus` ;
+        agir passe par son maki, avec accord ici), envoyer fichiers et texte copié vers un
+        ordinateur. Code commun : `lkatta_coeur::envoi`, `lkatta_coeur::vues`,
+        `lkatta_bulle::emule`. Essayé sur `lkatta_tab` avec un profil d'essai du bureau (2026-12-10)
+      - [ ] 6c-2b : code QR par l'appareil photo (décodeur à télécharger : demander d'abord)
+      - [ ] 6c-2c : recevoir sur la tablette fichiers et texte d'un ordinateur (elle n'écoute
+        pas : relevé, comme 6c-3) ; envoi de plus de 16 Mo (copie par le sélecteur bornée)
+      - [ ] Essayer « Envoyer le texte copié » sur une vraie tablette (presse-papiers de
+        l'émulateur non rempli par adb)
       - [ ] 6c-3 : notifications des ordinateurs relevées par la tablette (elle n'écoute pas)
     - [ ] 6d. Notifications d'Android : écoute, tri, résumés
     - [ ] 6e. Messages : répondre aux notifications, SMS, message préparé, contacts (accord à chaque envoi)

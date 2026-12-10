@@ -46,6 +46,9 @@ final class Natif {
 
     static native String dossierPieces();
 
+    /** Texte copié, lu à la demande de Rust (sortie « presse ») ; vide s'il n'y en a pas. */
+    static native void presse(String texte);
+
     /** Dessine dans le tampon (largeur × hauteur × 4, RGBA prémultiplié) ; délai avant l'image suivante en ms, −1 : aucune. */
     static native int dessiner(ByteBuffer tampon);
 

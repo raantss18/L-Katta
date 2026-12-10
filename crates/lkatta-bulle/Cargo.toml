@@ -17,6 +17,9 @@ fastrand = "2"
 ab_glyph = "0.2"
 serde_json = "1"
 lkatta-liaison = { path = "../lkatta-liaison" }
+# Émulation du terminal de la bulle (bureau, et terminal d'un ordinateur lié vu sur Android).
+alacritty_terminal = "0.26.0"
+regex-lite = "0.1"
 
 [dev-dependencies]
 lkatta-coeur = { path = "../lkatta-coeur", features = ["essais"] }

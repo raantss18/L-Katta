@@ -11,6 +11,7 @@ pub use lkatta_coeur::{brain, conseils, especes, flux, markdown, paths};
 pub mod behavior;
 pub mod dessin;
 pub mod draw;
+pub mod emule;
 pub mod etat;
 pub mod reglages;
 pub mod saisie;

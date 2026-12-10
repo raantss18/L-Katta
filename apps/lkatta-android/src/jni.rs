@@ -123,6 +123,13 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_pieces(mut env: JNI
     avec(|e| e.discussion.ajouter_pieces(&l));
 }
 
+/// Texte copié lu par Java à la demande (`Sortie::LirePresse`) ; vide s'il n'y en a pas.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_presse(mut env: JNIEnv, _: JClass, texte: JString) {
+    let t = zeroize::Zeroizing::new(chaine(&mut env, &texte));
+    avec(|e| e.discussion.presse_lue(&t));
+}
+
 /// Dossier où Java copie les fichiers joints.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_dossierPieces(env: JNIEnv, _: JClass) -> jstring {

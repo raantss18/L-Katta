@@ -1392,7 +1392,6 @@ dependencies = [
  "ab_glyph",
  "accesskit",
  "accesskit_unix",
- "alacritty_terminal",
  "base64 0.22.1",
  "blake2",
  "chrono",
@@ -1428,6 +1427,7 @@ dependencies = [
 name = "lkatta-android"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "fastrand",
  "jni",
  "lkatta-bulle",
@@ -1443,9 +1443,11 @@ name = "lkatta-bulle"
 version = "0.1.0"
 dependencies = [
  "ab_glyph",
+ "alacritty_terminal",
  "fastrand",
  "lkatta-coeur",
  "lkatta-liaison",
+ "regex-lite",
  "serde_json",
  "tiny-skia",
 ]
@@ -1454,6 +1456,8 @@ dependencies = [
 name = "lkatta-coeur"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
+ "blake2",
  "chrono",
  "fastrand",
  "libc",

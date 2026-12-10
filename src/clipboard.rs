@@ -40,60 +40,9 @@ pub fn purger_secrets() -> usize {
     n
 }
 
-// Préfixes de clés et de jetons connus : dans le cœur (souvenirs s'en sert aussi).
-use crate::cles::PREFIXES_JETON;
 
-/// Ce texte ressemble-t-il à un mot de passe, une clé ou un jeton ? Mieux vaut perdre une
-/// copie anodine de l'historique que garder (et proposer à un modèle) un vrai mot de passe.
-pub fn secret(texte: &str) -> bool {
-    let t = texte.trim();
-    let bas = t.to_lowercase();
-    if bas.contains("-----begin") && bas.contains("private key") {
-        return true;
-    }
-    // « password = … », « mot de passe : … », « token: … » sur une ligne.
-    let cles = ["password", "passwd", "mot de passe", "mdp", "secret", "token", "api_key", "apikey", "api-key"];
-    if t.lines().any(|l| {
-        let l = l.to_lowercase();
-        cles.iter().any(|k| l.find(k).is_some_and(|i| l[i + k.len()..].trim_start().starts_with([':', '='])))
-    }) {
-        return true;
-    }
-    // Un seul « mot » : mot de passe ou jeton possibles.
-    if t.is_empty() || t.chars().any(char::is_whitespace) {
-        return false;
-    }
-    let n = t.chars().count();
-    if !(8..=512).contains(&n) {
-        return false;
-    }
-    if PREFIXES_JETON.iter().any(|p| bas.starts_with(p)) && n >= 16 {
-        return true;
-    }
-    // Adresses, chemins, courriels, nombres, versions, couleurs : jamais des secrets.
-    let lien = t.contains("://") || t.starts_with(['/', '~', '.']) || bas.starts_with("www.") || bas.starts_with("file:");
-    let courriel = t.matches('@').count() == 1 && t.rsplit('@').next().is_some_and(|d| d.contains('.') && !d.ends_with('.')) && !t.starts_with('@');
-    let chiffres = t.chars().all(|c| c.is_ascii_digit() || ".,:-+/ ".contains(c));
-    if lien || courriel || chiffres || t.starts_with('#') {
-        return false;
-    }
-    let (min, maj, num) = (t.chars().any(|c| c.is_lowercase()), t.chars().any(|c| c.is_uppercase()), t.chars().any(|c| c.is_ascii_digit()));
-    let sym = t.chars().any(|c| c.is_ascii_punctuation() && !"-_.".contains(c));
-    let classes = [min, maj, num, sym].iter().filter(|b| **b).count();
-    // Mot de passe : court, au moins trois sortes de caractères, chiffres mêlés aux lettres
-    // (« Paris2024 » ou « MonFichier2 » gardés : chiffres seulement à la fin).
-    let chiffres_au_milieu = t.trim_end_matches(|c: char| c.is_ascii_digit()).chars().any(|c| c.is_ascii_digit());
-    if n <= 64 && classes >= 3 && (chiffres_au_milieu || sym) {
-        return true;
-    }
-    // Code de récupération ou clé de licence : majuscules et chiffres mêlés (« 7KQ2M9XW4P »).
-    if (8..=40).contains(&n) && maj && num && !min && chiffres_au_milieu && t.chars().all(|c| c.is_ascii_alphanumeric() || c == '-') {
-        return true;
-    }
-    // Jeton long : 24 signes ou plus, alphabet base64 / hexadécimal, lettres et chiffres mêlés.
-    let alphabet = t.chars().all(|c| c.is_ascii_alphanumeric() || "-_.+/=".contains(c));
-    n >= 24 && alphabet && num && (min || maj) && chiffres_au_milieu
-}
+// Reconnaître un secret : dans le cœur (l'envoi d'Android s'en sert aussi).
+pub use lkatta_coeur::envoi::secret;
 
 /// Texte d'une copie : UTF-8, ou UTF-16 (certaines applications copient « h\0t\0t\0p\0… »).
 pub fn decoder(bytes: &[u8]) -> String {

@@ -94,6 +94,20 @@ pub struct Discussion {
     etat_vu: String,
     /// Test d'un ordinateur lié en cours.
     test_rx: Option<Receiver<(bool, String)>>,
+    /// Fichiers choisis à envoyer à cet ordinateur lié (le sélecteur est ouvert pour lui).
+    envoi_vers: Option<String>,
+    /// Texte copié demandé à Java, pour cet ordinateur lié.
+    presse_vers: Option<String>,
+    /// Résultats des envois en cours (un message par fichier ou texte).
+    envoi_tx: Sender<(bool, String)>,
+    envoi_rx: Receiver<(bool, String)>,
+    /// Réponses des ordinateurs liés demandées en arrière-plan (état, services, journal…).
+    fond_tx: Sender<Entry>,
+    fond_rx: Receiver<Entry>,
+    /// Terminal de la bulle d'un ordinateur lié, suivi ici.
+    pub terminal: Option<crate::terminal::Distant>,
+    /// Colonnes et lignes du terminal qui tiennent dans la bulle (mesurées au dessin).
+    pub term_taille: (usize, usize),
 }
 
 impl Discussion {
@@ -103,6 +117,8 @@ impl Discussion {
         let mut fil = fils::actif(Cote::Discussion).and_then(|id| fils::charger(&id)).unwrap_or_else(|| fils::nouveau(Cote::Discussion, None));
         let entries = std::mem::take(&mut fil.entries);
         let history = std::mem::take(&mut fil.history);
+        let (envoi_tx, envoi_rx) = mpsc::channel();
+        let (fond_tx, fond_rx) = mpsc::channel();
         let mut d = Self {
             cfg,
             input: Saisie::default(),
@@ -134,6 +150,14 @@ impl Discussion {
             lies: crate::liaison::appareils().into_iter().map(|a| a.nom).collect(),
             etat_vu: String::new(),
             test_rx: None,
+            envoi_vers: None,
+            presse_vers: None,
+            envoi_tx,
+            envoi_rx,
+            fond_tx,
+            fond_rx,
+            terminal: None,
+            term_taille: (60, 14),
         };
         d.accueillir();
         d
@@ -343,9 +367,51 @@ impl Discussion {
                 self.nouveau_fil();
                 return;
             }
+            // Administration d'un ordinateur lié, en lecture seule (docs/ADMIN.md).
+            "/etat" | "/status" | "/services" | "/journal" | "/logs" | "/processus" | "/processes" => {
+                self.entries.push(Entry::User(text.clone()));
+                let quoi = match cmd {
+                    "/etat" | "/status" => "etat",
+                    "/services" => "services",
+                    "/journal" | "/logs" => "journal",
+                    _ => "processus",
+                };
+                let e = self.voir(rest, quoi);
+                self.entries.push(e);
+                self.scroll = 0;
+                return;
+            }
+            "/terminal" => {
+                self.entries.push(Entry::User(text.clone()));
+                match self.ordinateur(rest) {
+                    Ok(n) => self.terminal_de(&n, false),
+                    Err(e) => self.entries.push(Entry::Info(e)),
+                }
+                self.scroll = 0;
+                return;
+            }
+            "/appareils" | "/devices" => {
+                self.entries.push(Entry::User(text.clone()));
+                self.entries.push(Entry::Info(t!("J'interroge les ordinateurs liés…").into()));
+                let tx = self.fond_tx.clone();
+                std::thread::spawn(move || {
+                    let _ = tx.send(Entry::Maki(crate::liaison::tableau()));
+                });
+                self.scroll = 0;
+                return;
+            }
+            // Fichiers joints, sinon le texte donné, sinon le texte copié, vers un ordinateur lié.
+            "/envoie" | "/envoyer" | "/send" => {
+                self.entries.push(Entry::User(text.clone()));
+                let (nom, texte) = rest.split_once(' ').map(|(n, t)| (n, t.trim())).unwrap_or((rest, ""));
+                let e = self.envoie(nom, texte);
+                self.entries.push(e);
+                self.scroll = 0;
+                return;
+            }
             "/aide" | "/help" => {
                 self.entries.push(Entry::User(text.clone()));
-                self.entries.push(Entry::Info(t!("Sur Android : /nouveau (nouveau fil), /cherche question (recherche approfondie). Le reste arrive avec les prochaines versions.").into()));
+                self.entries.push(Entry::Info(t!("Sur Android : /nouveau (nouveau fil), /cherche question (recherche approfondie), /parler ordinateur et /ici (qui répond), /envoie ordinateur (les fichiers joints, sinon le texte qui suit, sinon le texte copié), /appareils (tableau de bord), /etat /services /journal /processus /terminal [ordinateur]. Le reste arrive avec les prochaines versions.").into()));
                 return;
             }
             "/cherche" | "/recherche" | "/research" if !rest.is_empty() => {
@@ -382,6 +448,20 @@ impl Discussion {
     /// Fichiers copiés par Java (séparés par \u{1}) ; « !nom » : trop gros, pas copié.
     pub fn ajouter_pieces(&mut self, liste: &str) {
         self.choix = false;
+        // Fichiers choisis pour un ordinateur lié : envoyés, pas joints.
+        if let Some(vers) = self.envoi_vers.take() {
+            let mut fichiers = vec![];
+            for e in liste.split('\u{1}').filter(|e| !e.is_empty()) {
+                match e.strip_prefix('!') {
+                    Some(nom) => self.signaler(false, t!("{} est trop gros pour l'instant (16 Mo au plus) : pas envoyé.", nom)),
+                    None => fichiers.push(PathBuf::from(e)),
+                }
+            }
+            if !fichiers.is_empty() {
+                self.envoyer_fichiers(&vers, fichiers);
+            }
+            return;
+        }
         for e in liste.split('\u{1}').filter(|e| !e.is_empty()) {
             if let Some(nom) = e.strip_prefix('!') {
                 self.entries.push(Entry::Info(t!("📎 {} est trop gros (16 Mo au plus).", nom)));
@@ -402,6 +482,159 @@ impl Discussion {
     pub fn retirer_piece(&mut self, i: usize) {
         if i < self.pieces.len() {
             self.pieces.remove(i);
+        }
+    }
+
+    // --- administration d'un ordinateur lié ------------------------------------------------
+
+    /// L'ordinateur visé : celui nommé, sinon celui à qui l'on parle, sinon le seul lié.
+    fn ordinateur(&mut self, nom: &str) -> Result<String, String> {
+        self.relire_lies();
+        if !nom.is_empty() {
+            return self.lies.iter().find(|n| n.eq_ignore_ascii_case(nom)).cloned().ok_or_else(|| t!("Aucun appareil lié ne s'appelle « {} ».", nom));
+        }
+        if let Some(d) = &self.distant {
+            return Ok(d.clone());
+        }
+        match self.lies.as_slice() {
+            [] => Err(t!("Aucun ordinateur lié : Réglages › Appareils pour en lier un.").into()),
+            [seul] => Ok(seul.clone()),
+            v => Err(t!("Lequel ? {}", v.join(", "))),
+        }
+    }
+
+    /// État, services, journal ou processus d'un ordinateur lié, dans la discussion.
+    fn voir(&mut self, nom: &str, quoi: &'static str) -> Entry {
+        let nom = match self.ordinateur(nom) {
+            Ok(n) => n,
+            Err(e) => return Entry::Info(e),
+        };
+        let tx = self.fond_tx.clone();
+        let n = nom.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(match crate::liaison::voir(&n, quoi) {
+                Ok(t) => Entry::Maki(t),
+                Err(e) => Entry::Error(e),
+            });
+        });
+        Entry::Info(t!("Je demande à « {} »…", nom))
+    }
+
+    // --- terminal d'un ordinateur lié -------------------------------------------------------
+
+    /// Affiche ici le terminal de la bulle de l'ordinateur lié `nom` (`attendre` : une commande
+    /// va y être lancée, à notre demande).
+    pub fn terminal_de(&mut self, nom: &str, attendre: bool) {
+        if self.terminal.as_ref().is_some_and(|t| t.nom == nom && t.en_cours()) {
+            return;
+        }
+        self.terminal = Some(crate::terminal::Distant::suivre(nom, attendre, self.term_taille.0, self.term_taille.1));
+        self.entries.push(Entry::Info(t!("Je cherche le terminal de « {} »…", nom)));
+        self.scroll = 0;
+    }
+
+    /// Un bouton de la carte du terminal.
+    pub fn console_act(&mut self, a: lkatta_bulle::terminal::Act) {
+        use lkatta_bulle::terminal::Act as T;
+        let Some(c) = &mut self.terminal else { return };
+        match a {
+            T::Copier => {
+                sorties::pousser(Sortie::Copier(c.texte()));
+                self.entries.push(Entry::Info(t!("Terminal copié dans le presse-papiers.").into()));
+            }
+            T::Reduire => {
+                c.reduite = true;
+                c.focus = false;
+            }
+            T::Afficher => {
+                c.reduite = false;
+                c.focus = c.en_cours();
+            }
+            T::Fermer => self.terminal = None,
+            T::Interrompre => c.envoyer(&[3]),
+            T::Repondre(oui) => {
+                if let Some(q) = Terminal::question(c) {
+                    let r = format!("{}\r", if oui { q.oui } else { q.non });
+                    c.envoyer(r.as_bytes());
+                }
+            }
+            T::Focus => c.focus = c.en_cours(),
+            T::Plus => lkatta_bulle::terminal::zoom(0.1),
+            T::Moins => lkatta_bulle::terminal::zoom(-0.1),
+        }
+    }
+
+    // --- envoi vers un ordinateur lié --------------------------------------------------------
+
+    /// `/envoie <ordinateur> [texte]` : les fichiers joints, sinon le texte donné, sinon le
+    /// texte copié (lu par Java à ce moment-là seulement).
+    fn envoie(&mut self, nom: &str, texte: &str) -> Entry {
+        self.relire_lies();
+        if nom.is_empty() {
+            return Entry::Info(if self.lies.is_empty() { t!("Aucun ordinateur lié : Réglages › Appareils pour en lier un.").into() } else { t!("/envoie <ordinateur> : les fichiers joints (trombone), sinon le texte qui suit, sinon le texte copié. Ordinateurs : {}.", self.lies.join(", ")) });
+        }
+        let Some(vrai) = self.lies.iter().find(|n| n.eq_ignore_ascii_case(nom)).cloned() else {
+            return Entry::Info(t!("Aucun appareil lié ne s'appelle « {} ».", nom));
+        };
+        if !self.pieces.is_empty() {
+            let p = std::mem::take(&mut self.pieces);
+            let noms: Vec<String> = p.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
+            self.envoyer_fichiers(&vrai, p);
+            return Entry::Info(t!("J'envoie {} à « {} » : accepte là-bas (2 minutes par fichier)…", noms.join(", "), vrai));
+        }
+        if !texte.is_empty() {
+            self.envoyer_texte(&vrai, texte.to_string());
+            return Entry::Info(t!("J'envoie ce texte à « {} »…", vrai));
+        }
+        self.presse_vers = Some(vrai.clone());
+        sorties::pousser(Sortie::LirePresse);
+        Entry::Info(t!("J'envoie le texte copié à « {} »…", vrai))
+    }
+
+    fn envoyer_fichiers(&mut self, vers: &str, fichiers: Vec<PathBuf>) {
+        let (tx, vers) = (self.envoi_tx.clone(), vers.to_string());
+        std::thread::spawn(move || {
+            // Un envoi n'appartient à aucune question au modèle : un « Arrêter » passé (ou celui
+            // d'une réponse en cours) ne le coupe pas.
+            lkatta_coeur::demandes::adopter(u64::MAX);
+            for p in fichiers {
+                let nom = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+                let _ = tx.send(match crate::liaison::envoyer_fichier(&vers, &p) {
+                    Ok(m) => (true, m),
+                    Err(e) => (false, t!("{} : pas envoyé. {}", nom, e)),
+                });
+            }
+        });
+    }
+
+    fn envoyer_texte(&mut self, vers: &str, texte: String) {
+        let (tx, vers) = (self.envoi_tx.clone(), vers.to_string());
+        std::thread::spawn(move || {
+            let texte = zeroize::Zeroizing::new(texte);
+            let _ = tx.send(match crate::liaison::envoyer_texte(&vers, &texte) {
+                Ok(m) => (true, m),
+                Err(e) => (false, e),
+            });
+        });
+    }
+
+    /// Texte copié rendu par Java (vide : rien de copié, ou Android ne l'a pas permis).
+    pub fn presse_lue(&mut self, texte: &str) {
+        let Some(vers) = self.presse_vers.take() else { return };
+        if texte.trim().is_empty() {
+            self.signaler(false, t!("Rien à envoyer : le presse-papiers ne contient pas de texte.").into());
+            return;
+        }
+        self.envoyer_texte(&vers, texte.to_string());
+    }
+
+    /// Un résultat d'envoi : dans le panneau s'il est ouvert, sinon dans la discussion.
+    fn signaler(&mut self, ok: bool, m: String) {
+        if self.panneau.is_some() {
+            self.dire(ok, m);
+        } else {
+            self.entries.push(if ok { Entry::Info(m) } else { Entry::Error(m) });
+            self.scroll = 0;
         }
     }
 
@@ -593,6 +826,27 @@ impl Discussion {
                         Err(e) => (false, e),
                     });
                 });
+            }
+            Act::TerminalDe(nom) => {
+                self.panneau = None;
+                self.terminal_de(&nom, false);
+            }
+            Act::EtatDe(nom) => {
+                self.panneau = None;
+                let e = self.voir(&nom, "etat");
+                self.entries.push(e);
+                self.scroll = 0;
+            }
+            Act::EnvoyerFichiers(nom) => {
+                self.envoi_vers = Some(nom.clone());
+                self.dire(true, t!("Choisis les fichiers à envoyer à « {} » (16 Mo au plus chacun) ; il faudra accepter là-bas.", nom));
+                self.choix = true;
+                sorties::pousser(Sortie::Choisir);
+            }
+            Act::EnvoyerPresse(nom) => {
+                self.presse_vers = Some(nom.clone());
+                self.dire(true, t!("J'envoie le texte copié à « {} »…", nom));
+                sorties::pousser(Sortie::LirePresse);
             }
             Act::RetirerAppareil(nom) => {
                 match crate::liaison::retirer(&nom) {
@@ -795,6 +1049,32 @@ impl Discussion {
                 change = true;
             }
         }
+        // Le maki d'un ordinateur lié vient d'ouvrir une commande dans son terminal.
+        if let Some(n) = crate::liaison::terminal_annonce() {
+            self.terminal_de(&n, true);
+            change = true;
+        }
+        if let Some(t) = &mut self.terminal {
+            t.redimensionner(self.term_taille.0, self.term_taille.1);
+            match t.lire() {
+                Ok(c) => change |= c,
+                Err(e) => {
+                    self.terminal = None;
+                    self.entries.push(Entry::Error(e));
+                    self.scroll = 0;
+                    change = true;
+                }
+            }
+        }
+        while let Ok(e) = self.fond_rx.try_recv() {
+            self.entries.push(e);
+            self.scroll = 0;
+            change = true;
+        }
+        while let Ok((ok, m)) = self.envoi_rx.try_recv() {
+            self.signaler(ok, m);
+            change = true;
+        }
         let etat = format!("{:?}", crate::liaison::etat());
         if etat != self.etat_vu {
             if etat.starts_with("Lie") {
@@ -928,6 +1208,7 @@ impl Discussion {
                 ui.note(t!("À relier : lié avec une version plus ancienne. Retire-le puis relie-le, sur les deux appareils."));
             }
             ui.buttons(&[(t!("Lui parler"), Act::ParlerA(a.nom.clone()), true), (t!("Tester"), Act::TesterAppareil(a.nom.clone()), false), (t!("Retirer"), Act::RetirerAppareil(a.nom.clone()), false)]);
+            ui.buttons(&[(t!("Son état"), Act::EtatDe(a.nom.clone()), false), (t!("Son terminal"), Act::TerminalDe(a.nom.clone()), false), (t!("Envoyer des fichiers"), Act::EnvoyerFichiers(a.nom.clone()), false), (t!("Envoyer le texte copié"), Act::EnvoyerPresse(a.nom.clone()), false)]);
         }
         ui.note(t!("La tablette ne reçoit jamais de clé ni de mot de passe : le maki de l'ordinateur garde les siens. Chaque action qu'il veut faire là-bas te sera demandée ici."));
     }
@@ -989,7 +1270,7 @@ impl Vue for Discussion {
         &self.input
     }
     fn console(&self) -> Option<&dyn Terminal> {
-        None
+        self.terminal.as_ref().map(|t| t as &dyn Terminal)
     }
     fn choix_en_cours(&self) -> bool {
         self.choix

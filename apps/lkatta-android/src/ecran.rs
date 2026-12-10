@@ -14,6 +14,7 @@ use tiny_skia::{Pixmap, Transform};
 use lkatta_bulle::behavior::{Ctx, Exits, Maki, PoseKind, Toits};
 use lkatta_bulle::draw::{self, ChatLayout, Text, hit};
 use lkatta_bulle::etat::{Act, Pick};
+use lkatta_bulle::terminal::{Act as TermAct, Terminal as _};
 use lkatta_bulle::vue::Vue;
 use lkatta_coeur::config::Config;
 use lkatta_coeur::especes::Espece;
@@ -267,6 +268,8 @@ impl Ecran {
 
         self.lay = None;
         if let Some(text) = &self.text {
+            // Le terminal d'un ordinateur lié prend la largeur qui tient dans la bulle.
+            self.discussion.term_taille = (draw::console_cols(text, u), draw::console_lignes(text, u));
             let d = &self.discussion;
             let bw = draw::chat_width(d, u);
             let bh = draw::chat_height(text, d, u);
@@ -311,7 +314,7 @@ impl Ecran {
         let bouge = plein && (!self.maki.visible() || self.maki.pose().kind != PoseKind::Sit);
         if self.discussion.busy || bouge {
             0
-        } else if self.discussion.panneau.is_some() && self.discussion.attend_liaison() {
+        } else if (self.discussion.panneau.is_some() && self.discussion.attend_liaison()) || self.discussion.terminal.as_ref().is_some_and(|t| t.en_cours()) {
             300
         } else if self.clavier || self.discussion.choix || self.discussion.panneau.as_ref().is_some_and(|p| p.rx.is_some()) {
             500
@@ -355,7 +358,21 @@ impl Ecran {
             }
             return;
         }
-        if let Some(_) = lay.stop.filter(|r| hit(*r, p)) {
+        // Boutons de la carte du terminal d'abord (la zone « Focus » couvre toute la carte).
+        let bouton_console = lay.console.iter().find(|(r, a)| *a != TermAct::Focus && hit(*r, p)).or_else(|| lay.console.iter().find(|(r, _)| hit(*r, p)));
+        if let Some((_, a)) = bouton_console {
+            let a = *a;
+            d.console_act(a);
+            if a == TermAct::Focus {
+                self.clavier_ouvert(true);
+            }
+        } else if hit(lay.input, p) && d.console_focus() {
+            // Appui dans la saisie : le clavier revient à la discussion.
+            if let Some(t) = &mut d.terminal {
+                t.focus = false;
+            }
+            self.clavier_ouvert(true);
+        } else if let Some(_) = lay.stop.filter(|r| hit(*r, p)) {
             d.arreter();
         } else if lay.distant.is_some_and(|r| hit(r, p)) {
             // Avant le titre du fil, dont la ligne passe sous la pastille.
@@ -445,6 +462,7 @@ impl Ecran {
         let u = TEXTE * self.k;
         let lay = self.lay.as_ref();
         let dans_liste = lay.and_then(|l| l.picker).is_some_and(|r| hit(r, (x, y)));
+        let dans_terminal = lay.is_some_and(|l| l.console.iter().any(|(r, a)| *a == TermAct::Focus && hit(*r, (x, y))));
         // Réglages : défilement au pixel près (le doigt qui monte descend dans la page).
         if let Some(p) = &mut self.discussion.panneau {
             if dans_liste {
@@ -471,24 +489,60 @@ impl Ecran {
             if let Some(h) = &mut d.histo {
                 h.scroll = plus(h.scroll, -n).min(500);
             }
+        } else if dans_terminal && let Some(t) = &mut d.terminal {
+            // Le doigt qui descend remonte dans l'historique du terminal.
+            t.defiler(n as i32);
         } else {
             d.scroll = plus(d.scroll, n);
         }
     }
 
     pub fn texte(&mut self, t: &str) {
+        if let Some(c) = self.terminal_au_clavier() {
+            // Jamais gardé ici : part vers la commande avec la demande suivante.
+            c.envoyer(t.replace('\n', "\r").as_bytes());
+            return;
+        }
         self.discussion.taper(t);
     }
 
     pub fn effacer(&mut self, n: usize) {
+        if let Some(c) = self.terminal_au_clavier() {
+            c.envoyer(&vec![127u8; n]);
+            return;
+        }
         for _ in 0..n {
             self.discussion.effacer();
         }
     }
 
+    /// Le terminal d'un ordinateur lié a le clavier (commande en cours, carte dépliée).
+    fn terminal_au_clavier(&mut self) -> Option<&mut crate::terminal::Distant> {
+        if !self.discussion.console_focus() {
+            return None;
+        }
+        self.discussion.terminal.as_mut()
+    }
+
     /// Touches : 0 Entrée, 1 gauche, 2 droite, 3 début, 4 fin, 5 retour. Rend `false` si
     /// la touche n'a servi à rien (le retour quitte alors l'app ou ferme la bulle).
     pub fn touche(&mut self, code: i32) -> bool {
+        if let Some(c) = self.terminal_au_clavier() {
+            let seq: &[u8] = match code {
+                0 => b"\r",
+                1 => b"\x1b[D",
+                2 => b"\x1b[C",
+                3 => b"\x1b[H",
+                4 => b"\x1b[F",
+                // Retour : le clavier revient à la discussion.
+                _ => {
+                    c.focus = false;
+                    return true;
+                }
+            };
+            c.envoyer(seq);
+            return true;
+        }
         let d = &mut self.discussion;
         match code {
             0 => d.entree(),

@@ -20,6 +20,8 @@ pub enum Sortie {
     Superposition,
     /// La langue vient de changer (« fr », « en ») : Java refait ses textes (notification).
     Langue(String),
+    /// Lire le texte copié (Java le rend par `Natif.presse`) : seulement à la demande.
+    LirePresse,
     /// Une identité de liaison neuve attend d'être chiffrée par le Keystore (`identiteAGarder`).
     Identite,
 }
@@ -47,6 +49,7 @@ pub fn encoder(v: &[Sortie]) -> String {
             Sortie::Superposition => "superposition\u{2}".to_string(),
             Sortie::Langue(l) => format!("langue\u{2}{l}"),
             Sortie::Identite => "identite\u{2}".to_string(),
+            Sortie::LirePresse => "presse\u{2}".to_string(),
         })
         .collect::<Vec<_>>()
         .join("\u{1}")

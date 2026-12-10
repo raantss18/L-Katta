@@ -125,6 +125,9 @@ final class BulleVue extends View {
                 case "langue":
                     hote.langue();
                     break;
+                case "presse":
+                    Natif.presse(lirePresse());
+                    break;
                 case "identite":
                     Identite.garder(getContext());
                     break;
@@ -132,6 +135,29 @@ final class BulleVue extends View {
                     break;
             }
         }
+    }
+
+    /**
+     * Texte copié, lu seulement quand la personne demande de l'envoyer. Android ne le donne
+     * qu'à l'app qui a le clavier (sinon : vide). Une copie marquée sensible n'est pas lue.
+     */
+    private String lirePresse() {
+        ClipboardManager cm = (ClipboardManager) getContext().getSystemService(Context.CLIPBOARD_SERVICE);
+        if (cm == null || !cm.hasPrimaryClip()) {
+            return "";
+        }
+        ClipData c = cm.getPrimaryClip();
+        if (c == null || c.getItemCount() == 0) {
+            return "";
+        }
+        if (android.os.Build.VERSION.SDK_INT >= 24 && c.getDescription() != null) {
+            android.os.PersistableBundle x = c.getDescription().getExtras();
+            if (x != null && x.getBoolean("android.content.extra.IS_SENSITIVE", false)) {
+                return "";
+            }
+        }
+        CharSequence t = c.getItemAt(0).coerceToText(getContext());
+        return t == null ? "" : t.toString();
     }
 
     void montrerClavier(boolean oui) {

@@ -175,54 +175,7 @@ pub fn agir_sur(nom: &str, action: &Value) -> Result<String, String> {
 
 // --- Tableau de bord -------------------------------------------------------------------------
 
-/// Une ligne d'état courte : « processeur 12 % · mémoire 5,1/31 Go · / 71 % · 54 °C ».
-pub fn ligne_etat(e: &Value) -> String {
-    let mut p = vec![];
-    if let Some(c) = e["cpu_pc"].as_f64() {
-        p.push(t!("processeur {} %", c.round() as i64));
-    }
-    if let (Some(u), Some(tot)) = (e["memoire"]["utilise_mo"].as_f64(), e["memoire"]["total_mo"].as_f64()) {
-        p.push(t!("mémoire {}/{} Go", format!("{:.1}", u / 1024.0), format!("{:.0}", tot / 1024.0)));
-    }
-    for d in e["disques"].as_array().into_iter().flatten().take(3) {
-        if let (Some(m), Some(pc)) = (d["montage"].as_str(), d["pc"].as_f64()) {
-            p.push(format!("{m} {} %", pc.round() as i64));
-        }
-    }
-    if let Some(t) = e["temperatures"].as_array().into_iter().flatten().filter_map(|t| t["c"].as_f64()).fold(None, |m: Option<f64>, c| Some(m.map_or(c, |m| m.max(c)))) {
-        p.push(format!("{} °C", t.round() as i64));
-    }
-    if let Some(b) = e["batterie"]["pc"].as_f64() {
-        p.push(t!("batterie {} %", b.round() as i64));
-    }
-    if let Some(n) = e["maj"].as_u64().filter(|n| *n > 0) {
-        p.push(t!("{} mises à jour", n));
-    }
-    if e["redemarrer"] == true {
-        p.push(t!("à redémarrer").to_string());
-    }
-    p.join(" · ")
-}
-
-/// Services en panne (systemd) et services web tombés, par leur nom.
-pub fn pannes(s: &Value) -> Vec<String> {
-    let mut v = vec![];
-    for portee in ["systeme", "utilisateur"] {
-        for u in s[portee]["services"].as_array().into_iter().flatten() {
-            if u["etat"] == "failed" {
-                v.push(u["nom"].as_str().unwrap_or("?").to_string());
-            }
-        }
-    }
-    for cle in ["web", "sampana"] {
-        for w in s[cle].as_array().into_iter().flatten() {
-            if w["etat"] == "down" {
-                v.push(w["nom"].as_str().unwrap_or("?").to_string());
-            }
-        }
-    }
-    v
-}
+pub use lkatta_coeur::vues::{ligne_etat, pannes};
 
 fn bloc(nom: &str, ici: bool, etat: Result<Value, String>, services: Result<Value, String>) -> String {
     let titre = if ici { t!("**{}** (ici)", nom) } else { format!("**{nom}**") };

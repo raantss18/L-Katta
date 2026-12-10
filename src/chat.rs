@@ -2035,6 +2035,8 @@ impl Chat {
                     l.decider(oui);
                 }
             }
+            // Boutons d'Android : sur le bureau, /envoie <appareil> (fichiers joints ou texte copié).
+            Act::EnvoyerFichiers(_) | Act::EnvoyerPresse(_) | Act::EtatDe(_) => {}
             Act::TerminalDe(nom) => {
                 self.panneau = None;
                 self.terminal_de(&nom);

@@ -20,6 +20,8 @@ lkatta-bulle = { path = "../../crates/lkatta-bulle" }
 # Liaison avec les ordinateurs (étape 6c) : le protocole partagé avec le bureau.
 lkatta-liaison = { path = "../../crates/lkatta-liaison" }
 zeroize = "1"
+# Terminal d'un ordinateur lié : octets du journal en base64 (comme lkatta-liaison).
+base64 = "0.22"
 tiny-skia = { version = "0.11", default-features = false, features = ["std", "simd", "png-format"] }
 serde_json = "1"
 fastrand = "2"

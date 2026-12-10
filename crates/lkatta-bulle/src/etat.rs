@@ -150,6 +150,11 @@ pub enum Act {
     ParlerA(String),
     /// Afficher ici le terminal de la bulle de cet appareil lié.
     TerminalDe(String),
+    /// Envoyer à cet appareil lié des fichiers choisis ici, ou le texte copié.
+    EnvoyerFichiers(String),
+    EnvoyerPresse(String),
+    /// État de cet ordinateur lié (Android ; le bureau a /etat <appareil>).
+    EtatDe(String),
     CopierChoix(usize),
     CopierEnvoyer,
     CopierAnnuler,

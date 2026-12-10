@@ -35,7 +35,7 @@ fn err(e: impl std::fmt::Display) -> String {
 }
 
 /// Canal chiffré avec un appareil lié : celui du crate, erreurs traduites.
-pub struct Canal(lkatta_liaison::Canal);
+pub struct Canal(pub lkatta_liaison::Canal);
 
 impl std::ops::Deref for Canal {
     type Target = lkatta_liaison::Canal;

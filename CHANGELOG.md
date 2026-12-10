@@ -14,6 +14,14 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   maki, avec les demandes d'accord dans la bulle ; son identité est gardée par l'Android
   Keystore.
 - Bureau : une tablette liée n'est plus appelée pour les notifications (elle n'écoute pas).
+- App Android (pas encore publiée) : depuis la tablette, envoyer des fichiers et du texte à un
+  ordinateur lié (`/envoie`, boutons « Envoyer des fichiers » et « Envoyer le texte copié »,
+  accord demandé là-bas) ; voir son état, ses services, son journal et ses processus
+  (`/appareils`, `/etat`, `/services`, `/journal`, `/processus`, bouton « Son état ») ; suivre
+  le terminal de sa bulle (`/terminal`, bouton « Son terminal »), y répondre Oui / Non et y
+  taper un mot de passe, qui reste en points et n'est gardé nulle part.
+- Le code d'envoi, les vues de l'administration et l'émulation du terminal sont communs au
+  bureau et à Android ; rien ne change à l'écran du bureau.
 
 ## 0.4.0 — 2026-12-09
 

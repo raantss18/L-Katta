@@ -21,7 +21,7 @@ use std::time::Duration;
 use crate::config::which;
 
 // Numéro des demandes et arrêt (Échap) : dans le cœur partagé (lkatta-coeur::demandes).
-pub use crate::demandes::{ARRETE, adopter, arrete, arreter, demande, est_arret, nouvelle_demande, occupe};
+pub use crate::demandes::{adopter, arrete, arreter, demande, est_arret, nouvelle_demande, occupe};
 
 /// Actions faites pour la demande `COMPTE_DE` (remis à zéro à chaque nouvelle demande).
 static COMPTE: AtomicUsize = AtomicUsize::new(0);

@@ -11,7 +11,7 @@ Choix d'Antsa :
 - **Tablette** : une app Android légère (Rust egui, comme Fanoratana), qui ne fait pas tourner de
   modèle elle-même.
 
-Étapes 1 (2026-12-01), 2 (2026-12-02), 3 (2026-12-04) et 4 (2026-12-06 : parler au maki d'un autre appareil, terminal partagé) faites, src/liaison.rs ; l'app Android reste à faire. Conception de l'app Android (étape 5) : docs/ANDROID.md (2026-12-08). Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
+Étapes 1 (2026-12-01), 2 (2026-12-02), 3 (2026-12-04) et 4 (2026-12-06 : parler au maki d'un autre appareil, terminal partagé) faites, src/liaison.rs ; l'app Android en cours (6c-1 : liaison et questions, 6c-2 : envoi, administration en lecture, terminal suivi ; elle n'écoute pas, elle appelle). Conception de l'app Android (étape 5) : docs/ANDROID.md (2026-12-08). Tout doit marcher pour n'importe quel utilisateur, pas seulement chez Antsa.
 
 ## Principes de sécurité
 

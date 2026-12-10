@@ -908,7 +908,8 @@ pub fn load_mono() -> Option<Text> {
     if let Ok(o) = std::process::Command::new("fc-match").args(["-f", "%{file}", "monospace:style=Regular"]).output() {
         c.push(String::from_utf8_lossy(&o.stdout).to_string());
     }
-    c.extend(["/usr/share/fonts/TTF/DejaVuSansMono.ttf", "/usr/share/fonts/noto/NotoSansMono-Regular.ttf"].map(String::from));
+    // Linux, puis Android (pas de fc-match : ses polices du système, à chasse fixe).
+    c.extend(["/usr/share/fonts/TTF/DejaVuSansMono.ttf", "/usr/share/fonts/noto/NotoSansMono-Regular.ttf", "/system/fonts/DroidSansMono.ttf", "/system/fonts/CutiveMono.ttf"].map(String::from));
     c.into_iter().filter_map(|p| std::fs::read(p.trim()).ok()).find_map(|b| FontVec::try_from_vec(b).ok()).map(|font| Text { font, repli: systeme_sans("Regular") })
 }
 

@@ -195,7 +195,14 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   `/parler <nom>`, `/ici` envoient les questions au maki d'un ordinateur lié
   (`lkatta_coeur::distant::demander`, partagé avec le bureau) ; ses demandes d'accord
   s'affichent dans la bulle. L'app n'ouvre aucun port : le bureau ne l'appelle plus pour les
-  notifications. Reste : code QR, terminal suivi, administration, fichiers, notifications.
+  notifications. Fait (6c-2) : `/envoie <ordinateur>` (fichiers joints, sinon le texte qui
+  suit, sinon le texte copié, lu par Java à ce moment-là seulement), boutons « Envoyer des
+  fichiers » / « Envoyer le texte copié » ; `/appareils`, `/etat`, `/services`, `/journal`,
+  `/processus` et « Son état » (lecture seule ; agir passe par son maki, avec accord ici) ;
+  `/terminal` et « Son terminal » : la carte du terminal de sa bulle, recopiée toutes les 120 à
+  500 ms (`terminal::Distant`, émulation commune `lkatta_bulle::emule`), réponses Oui / Non,
+  touches et mot de passe (en points, jamais gardés) ; elle s'ouvre seule quand son maki lance
+  une commande à notre demande. Reste : code QR, recevoir sur la tablette, notifications.
 - **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.
 - **6e. Messages** : répondre aux notifications, SMS, message préparé, contacts.
 - **6f. Réglages, alarmes, état de l'appareil, apps.**
