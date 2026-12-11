@@ -147,3 +147,18 @@ pub fn demander<F: Flux>(c: &mut Canal<F>, nom: &str, demande: &Value, host: &mu
         }
     }
 }
+
+/// Va chercher sur un ordinateur lié les notifications gardées pour cet appareil (une tablette
+/// n'écoute pas : elle relève), puis dit lesquelles sont arrivées, pour qu'il les oublie.
+pub fn relever<F: Flux>(c: &mut Canal<F>, nom: &str) -> Result<Vec<lkatta_liaison::Notif>, String> {
+    c.delai(Some(Duration::from_secs(15)));
+    c.envoyer(&json!({"type": "releve"})).map_err(|e| traduire(&e))?;
+    let r = c.recevoir().map_err(|e| traduire(&e))?;
+    if r["type"] != "notifs" {
+        return Err(t!("« {} » ne connaît pas encore cette demande (mets L Katta à jour là-bas).", nom).into());
+    }
+    let liste: Vec<lkatta_liaison::Notif> = serde_json::from_value(r["liste"].clone()).unwrap_or_default();
+    let ids: Vec<&str> = liste.iter().map(|n| n.id.as_str()).collect();
+    c.envoyer(&json!({"type": "recu", "ids": ids})).map_err(|e| traduire(&e))?;
+    Ok(liste)
+}

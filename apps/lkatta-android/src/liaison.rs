@@ -231,6 +231,55 @@ pub fn tableau() -> String {
     blocs.join("\n\n")
 }
 
+/// Faut-il montrer ici une notification relevée ? Réglages `[liaison]` (recevoir, et le genre),
+/// et jamais deux fois la même.
+fn a_montrer(cfg: &lkatta_coeur::config::LiaisonCfg, n: &lkatta_liaison::Notif) -> bool {
+    static VUES: Mutex<Vec<String>> = Mutex::new(vec![]);
+    let genre = match n.genre.as_str() {
+        "rappel" => cfg.rappels,
+        "mail" => cfg.mails,
+        "systeme" => cfg.systeme,
+        _ => false,
+    };
+    let mut v = VUES.lock().unwrap_or_else(|e| e.into_inner());
+    if n.id.is_empty() || v.contains(&n.id) {
+        return false;
+    }
+    v.push(n.id.clone());
+    if v.len() > 300 {
+        v.drain(..100);
+    }
+    cfg.recevoir && genre
+}
+
+/// Relève les notifications que chaque ordinateur lié garde pour cette tablette (elle n'écoute
+/// pas : docs/LIAISON.md, `releve`). Rend (titre, texte) de celles à montrer. Appelé par Java
+/// dans un fil à part, toutes les quelques minutes ; un ordinateur éteint est simplement sauté.
+pub fn relever() -> Vec<(String, String)> {
+    let ordinateurs: Vec<Appareil> = appareils().into_iter().filter(|a| a.genre.ordinateur()).collect();
+    if ordinateurs.is_empty() {
+        return vec![];
+    }
+    let Ok(l) = locale() else { return vec![] };
+    let cfg = lkatta_coeur::config::Config::load().liaison;
+    let mut v = vec![];
+    for a in ordinateurs {
+        let Ok(mut c) = l.connecter(&a) else { continue };
+        let Ok(liste) = lkatta_coeur::distant::relever(&mut c, &a.nom) else { continue };
+        for n in liste.into_iter().filter(|n| a_montrer(&cfg, n)) {
+            let titre = format!("{} · {}", lkatta_coeur::distant::couper(&a.nom, 60), lkatta_coeur::distant::couper(&n.titre, 120));
+            let mut texte = lkatta_coeur::distant::couper(&n.texte, 600);
+            let min = (std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64) - n.quand) / 60;
+            if min >= 2 {
+                let age = if min < 60 { t!("il y a {} min", min).to_string() } else { t!("il y a {} h", min / 60).to_string() };
+                texte = format!("{texte}\n({age})");
+            }
+            v.push((titre, texte));
+        }
+    }
+    v
+}
+
 /// Teste un ordinateur lié : connexion chiffrée et réponse.
 pub fn tester(nom: &str) -> Result<String, String> {
     let l = locale()?;

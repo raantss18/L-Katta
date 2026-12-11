@@ -46,6 +46,12 @@ final class Natif {
 
     static native String dossierPieces();
 
+    /**
+     * Notifications relevées sur les ordinateurs liés (« titre\u0002texte » séparées par
+     * \u0001). Bloquant : seulement depuis le fil de `Releve`, jamais celui de l'interface.
+     */
+    static native String releve();
+
     /** Texte copié, lu à la demande de Rust (sortie « presse ») ; vide s'il n'y en a pas. */
     static native void presse(String texte);
 

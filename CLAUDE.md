@@ -256,3 +256,10 @@
   l'essai (`adb shell ime disable …LatinIME`, puis `ime enable` et `ime set`) ; une commande du
   terminal partagé lancée à la main a besoin des fichiers `debut`, `pid`, `entree` (fifo) et
   `courante` dans `console/`, sinon l'ordinateur la croit finie.
+  6c-3 : boîte du bureau (`BOITE`, `deposer`, `a_relever`, `releve`, `Liaison::servir_releve`),
+  côté demandeur `lkatta_coeur::distant::relever` ; Android : `liaison::relever`,
+  `Natif.releve` appelé par `Releve.java` (fil à part, toutes les 2 min). Essai :
+  `lkatta liaison ecouter "texte"` dépose une notification pour les tablettes liées ; accorder
+  `POST_NOTIFICATIONS` à l'app de l'émulateur (`pm grant`). Arrêter les processus d'essai par
+  un PID lu avec `ps -eo pid,args | grep "[l]katta liaison ecouter"`, jamais `pgrep -f` (il
+  trouve aussi la commande qui le lance).

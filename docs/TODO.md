@@ -176,7 +176,11 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         pas : relevé, comme 6c-3) ; envoi de plus de 16 Mo (copie par le sélecteur bornée)
       - [ ] Essayer « Envoyer le texte copié » sur une vraie tablette (presse-papiers de
         l'émulateur non rempli par adb)
-      - [ ] 6c-3 : notifications des ordinateurs relevées par la tablette (elle n'écoute pas)
+      - [x] 6c-3 : notifications des ordinateurs relevées par la tablette (elle n'écoute pas) :
+        boîte par appareil sur l'ordinateur (12 h, 100 au plus), `releve` → `notifs` → `recu` ;
+        Android relève toutes les 2 minutes tant que l'app vit (`Releve.java`) et montre une
+        notification d'Android. Essai : `lkatta liaison ecouter <texte>`. Essayé sur `lkatta_tab`
+        (2026-12-10)
     - [ ] 6d. Notifications d'Android : écoute, tri, résumés
     - [ ] 6e. Messages : répondre aux notifications, SMS, message préparé, contacts (accord à chaque envoi)
     - [ ] 6f. Réglages, alarmes, état de l'appareil, apps

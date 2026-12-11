@@ -123,6 +123,15 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_pieces(mut env: JNI
     avec(|e| e.discussion.ajouter_pieces(&l));
 }
 
+/// Notifications relevées sur les ordinateurs liés (fil à part de Java, bloquant quelques
+/// secondes) : « titre\u{2}texte » séparées par \u{1} ; vide s'il n'y a rien.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_releve(env: JNIEnv, _: JClass) -> jstring {
+    let v = catch_unwind(crate::liaison::relever).unwrap_or_default();
+    let s = v.iter().map(|(t, x)| format!("{}\u{2}{}", t.replace(['\u{1}', '\u{2}'], " "), x.replace(['\u{1}', '\u{2}'], " "))).collect::<Vec<_>>().join("\u{1}");
+    env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
 /// Texte copié lu par Java à la demande (`Sortie::LirePresse`) ; vide s'il n'y en a pas.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_presse(mut env: JNIEnv, _: JClass, texte: JString) {

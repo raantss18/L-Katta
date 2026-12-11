@@ -327,7 +327,7 @@ pub const T: &[(&str, &str)] = &[
     ("Sur l'autre appareil : lkatta liaison rejoindre <adresse> {}", "On the other device: lkatta liaison rejoindre <address> {}"),
     ("Sur l'autre appareil : Réglages → Appareils, puis l'adresse {} et ce code (ou scanne le code QR). Valable encore {} min {} s, une seule fois.", "On the other device: Settings → Devices, then the address {} and this code (or scan the QR code). Valid for {} min {} s more, once."),
     ("Tes appareils en ligne sur Tailscale :", "Your devices online on Tailscale:"),
-    ("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | notifier [texte] | copier <nom> [quoi] | demander <nom> <question> | terminal <nom> | retirer <nom> | oublier]", "usage: lkatta liaison [appareils | lier | rejoindre <address> <code> | ecouter | tester <name> | notifier [text] | copier <name> [what] | demander <name> <question> | terminal <name> | retirer <name> | oublier]"),
+    ("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter [texte] | tester <nom> | notifier [texte] | copier <nom> [quoi] | demander <nom> <question> | terminal <nom> | retirer <nom> | oublier]", "usage: lkatta liaison [appareils | lier | rejoindre <address> <code> | ecouter [text] | tester <name> | notifier [text] | copier <name> [what] | demander <name> <question> | terminal <name> | retirer <name> | oublier]"),
     // Copie des clés et comptes mail (liaison.rs, étape 3)
     ("compte mail {}", "mail account {}"),
     ("mot de passe vide", "empty password"),

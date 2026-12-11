@@ -117,6 +117,9 @@ Messages courts (JSON dans les trames Noise), dans les deux sens :
   `taille`, `condense`, `ecriture`, `coupure`, `annule`).
 - `texte` (`texte` : le texte copié, 256 Kio au plus) → `recu` ou `refus` (`raison` : `coupe`,
   `secret`, `trop_long`, `vide`).
+- `releve` (d'un appareil qui n'écoute pas : tablette, téléphone) → `notifs` (ce que la boîte
+  de cet ordinateur garde pour lui : 12 h et 100 au plus) → `recu` (`ids`) : seulement alors
+  elles quittent la boîte. Le facteur dépose dans la boîte au lieu d'appeler l'appareil.
 - `presence` : en ligne, occupé (visio, Ne pas déranger).
 
 ## Envoyer un fichier ou le texte copié (src/envoi.rs)

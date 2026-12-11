@@ -516,6 +516,8 @@ pub const T: &[(&str, &str)] = &[
     ("Je demande à « {} »…", "Asking “{}”…"),
     ("Lequel ? {}", "Which one? {}"),
     ("Son état", "Its status"),
+    ("« {} » la relèvera (il vient chercher ses notifications).", "“{}” will pick it up (it comes to fetch its notifications)."),
+    ("« {} » n'écoute pas : il relève ses notifications auprès du maki (essai : lkatta liaison ecouter texte).", "“{}” does not listen: it fetches its notifications from the maki (test: lkatta liaison ecouter text)."),
     ("Terminal copié dans le presse-papiers.", "Terminal copied to the clipboard."),
     ("Terminal de « {} »…", "Terminal of “{}”…"),
     ("{} (sur « {} »)", "{} (on “{}”)"),

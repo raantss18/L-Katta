@@ -20,6 +20,10 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   (`/appareils`, `/etat`, `/services`, `/journal`, `/processus`, bouton « Son état ») ; suivre
   le terminal de sa bulle (`/terminal`, bouton « Son terminal »), y répondre Oui / Non et y
   taper un mot de passe, qui reste en points et n'est gardé nulle part.
+- App Android (pas encore publiée) : les notifications des ordinateurs liés (rappels, mails,
+  système) arrivent en notifications d'Android ; la tablette va les chercher toutes les deux
+  minutes tant que l'app vit (ordinateur : boîte de 12 h). `lkatta liaison ecouter <texte>`
+  garde une notification d'essai pour les tablettes liées.
 - Le code d'envoi, les vues de l'administration et l'émulation du terminal sont communs au
   bureau et à Android ; rien ne change à l'écran du bureau.
 

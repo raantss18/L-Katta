@@ -202,7 +202,11 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   `/terminal` et « Son terminal » : la carte du terminal de sa bulle, recopiée toutes les 120 à
   500 ms (`terminal::Distant`, émulation commune `lkatta_bulle::emule`), réponses Oui / Non,
   touches et mot de passe (en points, jamais gardés) ; elle s'ouvre seule quand son maki lance
-  une commande à notre demande. Reste : code QR, recevoir sur la tablette, notifications.
+  une commande à notre demande. Fait (6c-3) : les notifications d'un ordinateur pour la
+  tablette attendent dans sa boîte (12 h, 100 au plus) ; `Releve.java` demande toutes les deux
+  minutes, tant que l'app vit (ouverte ou maki au bord), `Natif.releve` (fil à part) ; elles
+  deviennent des notifications d'Android (canal « Ordinateurs liés »), filtrées par les
+  réglages `[liaison]`, jamais deux fois. Reste : code QR, recevoir fichiers et texte.
 - **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.
 - **6e. Messages** : répondre aux notifications, SMS, message préparé, contacts.
 - **6f. Réglages, alarmes, état de l'appareil, apps.**

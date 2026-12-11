@@ -324,6 +324,13 @@ pub fn repondre(l: &Liaison, mut c: Canal) {
                 }
                 continue;
             }
+            // Une tablette vient chercher ses notifications (elle n'écoute pas).
+            Some("releve") => {
+                if l.servir_releve(&mut c).is_err() {
+                    break;
+                }
+                continue;
+            }
             Some("terminal") => {
                 let de = l.connu(&c.distante).map(|a| a.nom).unwrap_or_else(|| t!("appareil").into());
                 let permis = crate::config::Config::load().liaison.terminal;
@@ -421,6 +428,16 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             crate::envoi::ecouter_cli();
             let a = demarrer()?;
             let l = locale()?;
+            // `ecouter texte…` : notification d'essai gardée pour les tablettes et téléphones liés,
+            // qu'ils relèveront (ils n'écoutent pas).
+            let essai = args.get(1..).map(|a| a.join(" ")).filter(|t| !t.trim().is_empty());
+            if let Some(t) = essai {
+                let n = nouvelle_notif("rappel", t!("Essai"), &t, vec![]);
+                for a in l.appareils().into_iter().filter(|a| !a.genre.ordinateur()) {
+                    deposer(&a.cle, n.clone());
+                    println!("{}", t!("« {} » la relèvera (il vient chercher ses notifications).", a.nom));
+                }
+            }
             println!("{}", t!("À l'écoute sur {} (chiffré de bout en bout). Ctrl+C pour arrêter.", a.iter().map(ToString::to_string).collect::<Vec<_>>().join(", ")));
             // Copie proposée : l'accord se tape ici.
             loop {
@@ -486,6 +503,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             for a in &v {
                 match l.livrer(a, std::slice::from_ref(&n)) {
                     Ok(()) => println!("{}", t!("« {} » : livrée.", a.nom)),
+                    Err(_) if !a.genre.ordinateur() => println!("{}", t!("« {} » n'écoute pas : il relève ses notifications auprès du maki (essai : lkatta liaison ecouter texte).", a.nom)),
                     Err(e) => println!("{}", t!("« {} » : pas livrée ({}).", a.nom, e)),
                 }
             }
@@ -590,7 +608,7 @@ pub fn cli(args: &[String]) -> Result<(), String> {
             println!("{}", t!("Identité et appareils liés oubliés sur cet appareil."));
             Ok(())
         }
-        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter | tester <nom> | notifier [texte] | copier <nom> [quoi] | demander <nom> <question> | terminal <nom> | retirer <nom> | oublier]").into()),
+        _ => Err(t!("usage : lkatta liaison [appareils | lier | rejoindre <adresse> <code> | ecouter [texte] | tester <nom> | notifier [texte] | copier <nom> [quoi] | demander <nom> <question> | terminal <nom> | retirer <nom> | oublier]").into()),
     }
 }
 
@@ -736,6 +754,58 @@ fn premiere_fois(id: &str) -> bool {
     true
 }
 
+/// Notifications gardées pour les appareils qui ne sont pas des ordinateurs (tablette,
+/// téléphone : aucun port ouvert) jusqu'à ce qu'ils viennent les relever (`releve`).
+static BOITE: Mutex<Vec<(String, Notif, Instant)>> = Mutex::new(vec![]);
+/// Combien de temps une notification attend d'être relevée, et combien au plus par appareil.
+const GARDE_BOITE: Duration = Duration::from_secs(12 * 3600);
+const BOITE_MAX: usize = 100;
+
+fn boite() -> std::sync::MutexGuard<'static, Vec<(String, Notif, Instant)>> {
+    BOITE.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Garde une notification pour l'appareil de clé `cle` (les plus vieilles partent d'abord).
+fn deposer(cle: &str, n: Notif) {
+    let mut b = boite();
+    b.retain(|(_, _, t)| t.elapsed() < GARDE_BOITE);
+    b.push((cle.to_string(), n, Instant::now()));
+    let en_trop = b.iter().filter(|(c, _, _)| c == cle).count().saturating_sub(BOITE_MAX);
+    for _ in 0..en_trop {
+        if let Some(i) = b.iter().position(|(c, _, _)| c == cle) {
+            b.remove(i);
+        }
+    }
+}
+
+/// Ce qui attend l'appareil de clé `cle` (rien n'est retiré avant son accusé de réception).
+fn a_relever(cle: &str) -> Vec<Notif> {
+    boite().iter().filter(|(c, _, t)| c == cle && t.elapsed() < GARDE_BOITE).map(|(_, n, _)| n.clone()).collect()
+}
+
+/// L'appareil a reçu ces notifications : elles quittent la boîte.
+fn releve(cle: &str, ids: &[String]) {
+    boite().retain(|(c, n, _)| c != cle || !ids.contains(&n.id));
+}
+
+impl Liaison {
+    /// `releve` d'un appareil lié : sa boîte, puis son accusé de réception (`recu`).
+    fn servir_releve(&self, c: &mut Canal) -> Result<(), String> {
+        let Some(a) = self.connu(&c.distante) else { return Err("inconnu".into()) };
+        let liste = a_relever(&a.cle);
+        c.envoyer(&json!({"type": "notifs", "liste": liste}))?;
+        let r = c.recevoir()?;
+        if r["type"] == "recu" {
+            let ids: Vec<String> = r["ids"].as_array().into_iter().flatten().filter_map(|i| i.as_str().map(str::to_string)).collect();
+            if !ids.is_empty() {
+                self.noter(&format!("{} notification(s) relevée(s) par {}", ids.len(), a.nom));
+            }
+            releve(&a.cle, &ids);
+        }
+        Ok(())
+    }
+}
+
 static FACTEUR: OnceLock<Mutex<Sender<Notif>>> = OnceLock::new();
 
 /// Envoie une notification du maki aux appareils liés (si l'envoi est permis). Ne bloque pas.
@@ -770,7 +840,12 @@ fn facteur(rx: Receiver<Notif>, liaison: impl Fn() -> Option<Arc<Liaison>>) {
         let Some(l) = liaison() else { continue };
         // Une tablette ou un téléphone n'écoute pas (aucun port ouvert, docs/ANDROID.md) : il
         // n'est jamais appelé, il viendra chercher ce qui le concerne.
-        let appareils: Vec<Appareil> = l.appareils().into_iter().filter(|a| a.genre.ordinateur()).collect();
+        let (appareils, releveurs): (Vec<Appareil>, Vec<Appareil>) = l.appareils().into_iter().partition(|a| a.genre.ordinateur());
+        for n in &nouvelles {
+            for a in &releveurs {
+                deposer(&a.cle, n.clone());
+            }
+        }
         for n in nouvelles {
             for a in &appareils {
                 attente.push((a.cle.clone(), n.clone(), Instant::now()));
@@ -1528,6 +1603,45 @@ mod tests {
         if crate::config::Config::load().liaison.recevoir && crate::config::Config::load().liaison.rappels {
             assert_eq!(n, 1, "livrée une fois au retour");
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Une tablette n'écoute pas : ce qui lui est destiné attend dans la boîte de l'ordinateur,
+    /// qu'elle relève ; une notification n'en sort qu'après son accusé de réception.
+    #[test]
+    fn notifications_relevees_par_une_tablette() {
+        let (a, b, d) = deux_avec("releve", true);
+        lier_paire(&a, &b);
+        let cle_b = a.appareils()[0].cle.clone();
+        let n1 = nouvelle_notif("rappel", "Rappel", "réunion à 10 h", vec![]);
+        let n2 = nouvelle_notif("systeme", "Système", "mise à jour finie", vec![]);
+        deposer(&cle_b, n1.clone());
+        deposer(&cle_b, n2.clone());
+        deposer("une-autre-cle", nouvelle_notif("mail", "Mail", "pas pour B", vec![]));
+        let vers_a = b.appareils()[0].clone();
+        let mut c = b.connecter(&vers_a).unwrap();
+        let liste = lkatta_coeur::distant::relever(&mut c.0, "pc-a").unwrap();
+        assert_eq!(liste, vec![n1, n2]);
+        drop(c);
+        // Accusé reçu : la boîte de B est vide, celle d'un autre appareil n'a pas bougé.
+        for _ in 0..50 {
+            if a_relever(&cle_b).is_empty() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(a_relever(&cle_b).is_empty());
+        assert_eq!(a_relever("une-autre-cle").len(), 1);
+        let mut c = b.connecter(&vers_a).unwrap();
+        assert!(lkatta_coeur::distant::relever(&mut c.0, "pc-a").unwrap().is_empty());
+        releve("une-autre-cle", &[a_relever("une-autre-cle")[0].id.clone()]);
+        // Bornée : les plus vieilles partent.
+        for i in 0..BOITE_MAX + 5 {
+            deposer("borne", nouvelle_notif("rappel", "R", &format!("n{i}"), vec![]));
+        }
+        let v = a_relever("borne");
+        assert_eq!((v.len(), v[0].texte.as_str()), (BOITE_MAX, "n5"));
+        releve("borne", &v.iter().map(|n| n.id.clone()).collect::<Vec<_>>());
         let _ = std::fs::remove_dir_all(&d);
     }
 
