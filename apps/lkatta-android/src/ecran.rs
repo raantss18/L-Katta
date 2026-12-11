@@ -382,6 +382,8 @@ impl Ecran {
             if d.histo.is_some() {
                 self.clavier_ouvert(true);
             }
+        } else if lay.avis.is_some_and(|r| hit(r, p)) {
+            d.ouvrir_avis();
         } else if let Some((_, c)) = lay.cotes.iter().find(|(r, _)| hit(*r, p)) {
             d.basculer_cote(*c);
         } else if hit(lay.histo_btn, p) || (lay.fil.2 > 0.0 && hit(lay.fil, p)) {
@@ -589,6 +591,39 @@ mod tests {
 
     fn seul() -> std::sync::MutexGuard<'static, ()> {
         UN_A_LA_FOIS.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Le segment « Notifications » montre ce qui n'a pas été vu, ouvre la section, et
+    /// « Discussion » en revient.
+    #[test]
+    fn segment_notifications() {
+        let _g = seul();
+        let _h = crate::essai::seul();
+        crate::essai::hote();
+        crate::avis::vider();
+        crate::avis::deposer(true, "pc · Rappel : réunion à 10 h\nSalle 3");
+        crate::avis::deposer(false, "photo.jpg : pas reçu.");
+        let (w, h) = (1080u32, 2200u32);
+        let mut e = Ecran::new(Config::default(), w, h, 2.75, false);
+        let mut out = vec![0u8; (w * h * 4) as usize];
+        e.dessiner(&mut out);
+        if let Some(p) = std::env::var_os("LKATTA_APERCU_AVIS_FERME") {
+            e.pixmap.save_png(p).unwrap();
+        }
+        let lay = e.lay.clone().unwrap();
+        let r = lay.avis.expect("segment dessiné");
+        // Tout l'en-tête tient dans la bulle, même sur un téléphone.
+        assert!(lay.close.0 + lay.close.2 <= lay.rect.0 + lay.rect.2 && r.0 + r.2 < lay.histo_btn.0, "{r:?} {:?}", lay.histo_btn);
+        e.toucher(r.0 + r.2 / 2.0, r.1 + r.3 / 2.0);
+        assert!(e.discussion.avis_ouverts());
+        e.dessiner(&mut out);
+        if let Some(p) = std::env::var_os("LKATTA_APERCU_AVIS") {
+            e.pixmap.save_png(p).unwrap();
+        }
+        let c = e.lay.as_ref().unwrap().cotes[0].0;
+        e.toucher(c.0 + c.2 / 2.0, c.1 + c.3 / 2.0);
+        assert!(!e.discussion.avis_ouverts());
+        crate::avis::vider();
     }
 
     /// Une image se dessine à la taille d'un téléphone, et un appui dans la saisie demande le clavier.

@@ -721,6 +721,8 @@ pub struct ChatLayout {
     pub mode: R,
     /// Interrupteur Discussion · Code.
     pub cotes: Vec<(R, lkatta_coeur::fils::Cote)>,
+    /// Segment « Notifications » (Android), s'il est dessiné.
+    pub avis: Option<R>,
     /// Bouton de l'historique des fils, et ligne du fil ouvert (un clic ouvre l'historique).
     pub histo_btn: R,
     pub fil: R,
@@ -1232,11 +1234,21 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
     let (l1, l2) = (t!("Discussion"), t!("Code"));
     let (w1, w2) = (text.width(fs, l1) + 16.0 * s, text.width(fs, l2) + 16.0 * s);
     let sx = x + pad + titre_w + 10.0 * s;
-    let sw_r = (sx, ty0, w1 + w2, 20.0 * s);
+    // Troisième segment (Android) : Notifications, avec le nombre de lignes pas encore vues.
+    let avis = chat.avis();
+    // Bulle étroite (téléphone) : libellé court, pour laisser sa place au choix du modèle.
+    let nom3 = if w < 480.0 * s { t!("Notifs") } else { t!("Notifications") };
+    let l3 = match avis {
+        Some((_, n)) if n > 0 => format!("{} {}", nom3, if n > 99 { "99+".to_string() } else { n.to_string() }),
+        _ => nom3.to_string(),
+    };
+    let w3 = if avis.is_some() { text.width(fs, &l3) + 16.0 * s } else { 0.0 };
+    let avis_ouverts = avis.is_some_and(|(o, _)| o);
+    let sw_r = (sx, ty0, w1 + w2 + w3, 20.0 * s);
     rrect(pm, sw_r, 5.0 * s, &paint_a(th().field, 0.55), Some((th().field_border, 1.0)));
     for (i, (lab, lw, c)) in [(l1, w1, lkatta_coeur::fils::Cote::Discussion), (l2, w2, lkatta_coeur::fils::Cote::Code)].into_iter().enumerate() {
         let r = (sx + if i == 0 { 0.0 } else { w1 }, ty0, lw, 20.0 * s);
-        let actif = chat.cote() == c;
+        let actif = chat.cote() == c && !avis_ouverts;
         if actif {
             rrect(pm, (r.0 + 2.0 * s, r.1 + 2.0 * s, r.2 - 4.0 * s, r.3 - 4.0 * s), 4.0 * s, &paint(th().acc), None);
         }
@@ -1244,9 +1256,20 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
         text.draw(pm, fs, r.0 + (lw - tw) / 2.0, r.1 + (r.3 - text.line_height(fs)) / 2.0, lab, if actif { th().acc_text } else { th().soft });
         lay.cotes.push((r, c));
     }
-    let mut gauche = sx + w1 + w2 + 6.0 * s;
+    if let Some((ouverts, non_lues)) = avis {
+        let r = (sx + w1 + w2, ty0, w3, 20.0 * s);
+        if ouverts {
+            rrect(pm, (r.0 + 2.0 * s, r.1 + 2.0 * s, r.2 - 4.0 * s, r.3 - 4.0 * s), 4.0 * s, &paint(th().acc), None);
+        }
+        let tw = text.width(fs, &l3);
+        // Du nouveau pas encore vu : le libellé passe à l'encre pleine.
+        let encre = if ouverts { th().acc_text } else if non_lues > 0 { th().chip_text } else { th().soft };
+        text.draw(pm, fs, r.0 + (w3 - tw) / 2.0, r.1 + (r.3 - text.line_height(fs)) / 2.0, &l3, encre);
+        lay.avis = Some(r);
+    }
+    let mut gauche = sx + w1 + w2 + w3 + 6.0 * s;
     // Loupe (recherche approfondie), côté Discussion seulement.
-    if chat.cote() == lkatta_coeur::fils::Cote::Discussion && chat.picker().is_none() && chat.panneau().is_none() {
+    if chat.cote() == lkatta_coeur::fils::Cote::Discussion && !avis_ouverts && chat.picker().is_none() && chat.panneau().is_none() {
         let actif = chat.mode() == crate::brain::Mode::Recherche;
         lay.mode = (gauche, ty0, 20.0 * s, 20.0 * s);
         rrect(pm, lay.mode, 10.0 * s, &paint(if actif { th().acc } else { th().chip }), Some((th().field_border, 1.0)));

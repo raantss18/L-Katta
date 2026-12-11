@@ -214,9 +214,13 @@ voulues ; dossiers : piloter Syncthing s'il est là, sinon synchro intégrée.
 Ordre proposé (à confirmer par Antsa ; après 6j, qui touche les mêmes fichiers) :
 
 - [ ] A. Trois sections dans l'app : Discussion, Code, Notifications
-  - [ ] A1. Les trois sections en haut de la bulle ; les arrivées (« L'accepter ? », « Le
-        copier ? »), les notifications des ordinateurs et l'état des appareils quittent la
-        discussion pour Notifications (historique, pastille du nombre à voir)
+  - [x] A1. Troisième section « Notifications » en haut de la bulle (« Notifs » sur un
+        téléphone), avec le nombre de lignes pas encore vues ; les notifications des
+        ordinateurs liés, les accords « L'accepter ? » / « Le copier ? » et la suite des
+        réceptions y sont rangés avec leur heure, plus dans la discussion (journal `avis.json`,
+        200 lignes). Essayé sur `lkatta_tab` (2026-12-11). Reste pour A1 : l'état des appareils
+        (batterie, connecté ou non, envois en cours), un bouton « Tout effacer », et un titre
+        propre à la section à la place du titre du fil.
   - [ ] A2. Code : parler au côté Code du maki d'un ordinateur lié (il travaille là-bas, accords
         demandés ici)
   - [ ] A3. Temps réel : connexion gardée ouverte avec l'ordinateur tant que l'app vit (au lieu
@@ -268,9 +272,26 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
 - [ ] F7. Fiabilité : essai du modèle après installation, délai de garde sur le premier mot,
       reprise des téléchargements, et toujours dire quel modèle a répondu (jamais de repli
       silencieux vers un modèle plus faible)
-- [ ] F8. Plus tard, à décider : Colibrì lui-même comme moteur facultatif sur les machines
-      de 16 Go et plus (ses petits modèles demandent 10 à 20 Go ; hors cible 8 Go ;
-      téléchargement à accorder)
+- [ ] F8. Colibrì comme moteur local facultatif (étude du 2026-12-11, d'après son README ;
+      rien n'a été téléchargé ni essayé) :
+  - Il sert une API compatible OpenAI sur `http://127.0.0.1:8000/v1` (`coli serve` ;
+    `/v1/chat/completions` en flux, `/v1/models`, outils sur presque tous ses moteurs) : il se
+    branche donc comme Ollama, par un fournisseur local de plus dans `moteur.rs`.
+  - Ses petits modèles tiennent dans notre cible : `bonsai-4b` (1,2 Go, 3 à 4 Go de mémoire),
+    `bonsai-9b` (2,6 Go, 4 à 6 Go). Le README dit aussi « 8 Go de mémoire au moins, 22 Go de
+    disque pour le plus petit modèle » : contradiction à lever par un essai.
+  - Installation : `git clone` + `./start-here.sh` (compile, ou télécharge un binaire),
+    modèles dans `~/colibri-models`, téléchargements repris. Seuls ses modèles et les GGUF
+    des architectures qu'il connaît marchent.
+  - [ ] F8a. Reconnaître un Colibrì déjà lancé (adresse réglable ; le port 8000 sert à bien
+        d'autres programmes : vérifier la réponse de `/v1/models` avant de s'en servir)
+  - [ ] F8b. Essai réel sur la machine d'Antsa (téléchargement à accorder : dépôt + un petit
+        modèle), mesures à froid et à chaud contre Ollama, vérifier la licence et les outils
+  - [ ] F8c. Si l'essai est bon : le proposer dans Réglages › Modèles locaux (un clic, jamais
+        installé tout seul), choisi d'après la mémoire de la machine
+
+Réponses d'Antsa (2026-12-11) : course entre en ligne et local seulement si la mémoire libre
+suffit et sur secteur (sinon préchargement) ; étudier Colibrì maintenant.
 
 ## ✅ 0.0.1 — le maki est là
 

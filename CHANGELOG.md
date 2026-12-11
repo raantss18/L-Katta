@@ -32,6 +32,9 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   proposés sur la tablette à son prochain relevé ; elle demande « Le copier ? » ou
   « L'accepter ? », range les fichiers dans Téléchargements › L Katta sans les ouvrir.
   `lkatta liaison envoyer <appareil> --texte <texte>` envoie un texte.
+- App Android (pas encore publiée) : une section « Notifications » à côté de Discussion et
+  Code. Ce qui arrive des ordinateurs liés (leurs notifications, les fichiers et les textes
+  envoyés, tes accords) y est rangé avec l'heure, et ne charge plus la discussion.
 - App Android (pas encore publiée) : « Lire le code QR » lie la tablette à un ordinateur avec
   l'appareil photo, sans rien taper ; la clé de l'ordinateur est vérifiée en plus du code à
   6 chiffres. Le décodeur est en Rust, sans bibliothèque de Google.

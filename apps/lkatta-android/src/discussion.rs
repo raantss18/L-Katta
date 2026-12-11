@@ -110,6 +110,11 @@ pub struct Discussion {
     pub terminal: Option<crate::terminal::Distant>,
     /// Colonnes et lignes du terminal qui tiennent dans la bulle (mesurées au dessin).
     pub term_taille: (usize, usize),
+    /// Section « Notifications » ouverte (à la place de la discussion) ; ses lignes, relues du
+    /// journal (`avis`) quand il a changé (`avis_tour`).
+    avis_ouverts: bool,
+    avis_lignes: Vec<Entry>,
+    avis_tour: u64,
     /// Texte ou fichier d'un ordinateur lié proposé en ce moment (Oui / Non dans la bulle).
     colis: Option<(Receiver<bool>, crate::liaison::Arrivee)>,
 }
@@ -159,6 +164,9 @@ impl Discussion {
             presse_vers: None,
             envoi_tx,
             envoi_rx,
+            avis_ouverts: false,
+            avis_lignes: vec![],
+            avis_tour: u64::MAX,
             fond_tx,
             fond_rx,
             terminal: None,
@@ -208,8 +216,35 @@ impl Discussion {
     }
 
     /// Le côté Code n'existe pas sur Android : on le dit une fois.
+    /// Ouvre la section « Notifications » : ce qui est arrivé des ordinateurs liés.
+    pub fn ouvrir_avis(&mut self) {
+        self.avis_ouverts = true;
+        self.panneau = None;
+        self.picker = None;
+        self.histo = None;
+        self.avis_lignes = crate::avis::entrees();
+        self.avis_tour = crate::avis::tour();
+        crate::avis::lues();
+        self.scroll = 0;
+    }
+
+    pub fn avis_ouverts(&self) -> bool {
+        self.avis_ouverts
+    }
+
+    /// Range dans la section « Notifications » (jamais dans la discussion).
+    fn noter_avis(&mut self, ok: bool, m: &str) {
+        crate::avis::deposer(ok, m);
+    }
+
     pub fn basculer_cote(&mut self, cote: Cote) {
+        let etait = std::mem::take(&mut self.avis_ouverts);
+        self.scroll = 0;
         if cote == Cote::Code {
+            // Retour de la section Notifications : la consigne n'est pas répétée.
+            if etait && matches!(self.entries.last(), Some(Entry::Info(_))) {
+                return;
+            }
             self.entries.push(Entry::Info(t!("Le côté Code travaille sur les fichiers d'un ordinateur : il viendra avec la liaison.").into()));
             self.scroll = 0;
         }
@@ -337,6 +372,8 @@ impl Discussion {
     }
 
     pub fn submit(&mut self) {
+        // Une question part toujours de la discussion.
+        self.avis_ouverts = false;
         let mut text = self.input.prendre().trim().to_string();
         self.scroll = 0;
         if text.is_empty() && !self.pieces.is_empty() && !self.busy {
@@ -658,7 +695,17 @@ impl Discussion {
     fn colis_arrives(&mut self) -> bool {
         let mut change = false;
         for (ok, m) in crate::liaison::ranges() {
-            self.signaler(ok, m);
+            self.noter_avis(ok, &m);
+            change = true;
+        }
+        // Le journal a changé (relevé, réception) : la section se relit ; ouverte, tout est lu.
+        if crate::avis::tour() != self.avis_tour {
+            self.avis_tour = crate::avis::tour();
+            self.avis_lignes = crate::avis::entrees();
+            if self.avis_ouverts {
+                crate::avis::lues();
+                self.scroll = 0;
+            }
             change = true;
         }
         if let Some((rx, _)) = &self.colis {
@@ -696,14 +743,13 @@ impl Discussion {
         match a {
             Arrivee::Texte { texte, .. } if oui => {
                 sorties::pousser(Sortie::Copier(texte));
-                self.signaler(true, t!("Copié : tu peux le coller.").into());
+                self.noter_avis(true, t!("Copié : tu peux le coller."));
             }
             Arrivee::Texte { .. } => {}
             Arrivee::Fichier { de, id, nom, .. } => {
                 if oui {
-                    self.signaler(true, t!("Je reçois {} de « {} »…", nom, de));
+                    self.noter_avis(true, &t!("Je reçois {} de « {} »…", nom, de));
                 }
-                let tx = self.envoi_tx.clone();
                 std::thread::spawn(move || {
                     if !oui {
                         crate::liaison::laisser(&de, &id);
@@ -711,10 +757,10 @@ impl Discussion {
                     }
                     // Une réception n'appartient à aucune question au modèle.
                     lkatta_coeur::demandes::adopter(u64::MAX);
-                    let _ = tx.send(match crate::liaison::prendre(&de, &id) {
-                        Ok(m) => (true, m),
-                        Err(e) => (false, t!("{} : pas reçu. {}", nom, e)),
-                    });
+                    match crate::liaison::prendre(&de, &id) {
+                        Ok(m) => crate::avis::deposer(true, &m),
+                        Err(e) => crate::avis::deposer(false, &t!("{} : pas reçu. {}", nom, e)),
+                    }
                 });
             }
         }
@@ -1023,7 +1069,13 @@ impl Discussion {
         if let Some(tx) = self.confirm_tx.take() {
             let _ = tx.send(yes);
             let q = self.confirm.take().unwrap_or_default();
-            self.entries.push(Entry::Info(format!("{} : {}", if yes { t!("Accepté") } else { t!("Refusé") }, q.lines().next().unwrap_or(""))));
+            let ligne = format!("{} : {}", if yes { t!("Accepté") } else { t!("Refusé") }, q.lines().next().unwrap_or(""));
+            // Réponse à ce qu'un ordinateur lié envoie : dans les notifications, pas la discussion.
+            if self.colis.is_some() {
+                self.noter_avis(true, &ligne);
+            } else {
+                self.entries.push(Entry::Info(ligne));
+            }
         }
     }
 
@@ -1328,7 +1380,10 @@ impl Vue for Discussion {
         &self.cfg
     }
     fn entries(&self) -> &[Entry] {
-        &self.entries
+        if self.avis_ouverts { &self.avis_lignes } else { &self.entries }
+    }
+    fn avis(&self) -> Option<(bool, usize)> {
+        Some((self.avis_ouverts, if self.avis_ouverts { 0 } else { crate::avis::non_lues() }))
     }
     fn scroll(&self) -> usize {
         self.scroll
@@ -1480,5 +1535,45 @@ mod tests {
         assert_eq!(d.histo.as_ref().unwrap().requete, "ab");
         d.basculer_histo();
         assert!(d.histo.is_none() && d.input.is_empty());
+    }
+
+    /// Ce qu'un ordinateur lié envoie se règle dans la section Notifications : la discussion
+    /// ne reçoit aucune ligne ; la section compte ce qui n'a pas été vu, puis le montre.
+    #[test]
+    fn arrivees_dans_la_section_notifications() {
+        crate::essai::hote();
+        let _g = crate::essai::seul();
+        crate::avis::vider();
+        let mut d = Discussion::new(Config::default());
+        let avant = d.entries.len();
+        assert_eq!(d.avis(), Some((false, 0)));
+        crate::liaison::remettre(crate::liaison::Arrivee::Texte { de: "pc".into(), texte: "Rendez-vous jeudi".into() });
+        d.poll();
+        assert!(d.confirm.is_some(), "la question « Le copier ? » est posée");
+        d.answer(true);
+        d.poll();
+        assert_eq!(d.entries.len(), avant, "rien dans la discussion");
+        assert_eq!(d.avis(), Some((false, 2)), "accord et copie comptés comme pas encore vus");
+        assert!(crate::sorties::prendre().iter().any(|s| matches!(s, Sortie::Copier(t) if t == "Rendez-vous jeudi")));
+        // La section s'ouvre : ses lignes remplacent la discussion à l'écran, tout est vu.
+        d.ouvrir_avis();
+        assert_eq!(d.avis(), Some((true, 0)));
+        assert_eq!(Vue::entries(&d).len(), 2);
+        assert!(matches!(Vue::entries(&d).last(), Some(Entry::Info(t)) if t.contains("Copié")));
+        // Une ligne qui arrive pendant qu'elle est ouverte est vue tout de suite.
+        crate::avis::deposer(true, "pc · Rappel");
+        d.poll();
+        assert_eq!(Vue::entries(&d).len(), 3);
+        assert_eq!(d.avis(), Some((true, 0)));
+        // Retour à la discussion : ses lignes sont intactes.
+        d.basculer_cote(Cote::Discussion);
+        assert_eq!(d.avis(), Some((false, 0)));
+        assert_eq!(Vue::entries(&d).len(), avant);
+        // Une question tapée depuis la section repart de la discussion.
+        d.ouvrir_avis();
+        d.taper("/aide");
+        d.entree();
+        assert!(!d.avis_ouverts());
+        crate::avis::vider();
     }
 }

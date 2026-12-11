@@ -65,6 +65,12 @@ pub trait Vue {
         &ONGLETS
     }
 
+    /// Section « Notifications » à côté de Discussion et Code (Android) : ouverte ?, nombre de
+    /// lignes pas encore vues. Sans section (bureau) : rien.
+    fn avis(&self) -> Option<(bool, usize)> {
+        None
+    }
+
     /// Écran tactile (Android) : « Touche ici pour écrire », sans parler d'Échap ni d'Entrée.
     fn tactile(&self) -> bool {
         false

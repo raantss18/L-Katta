@@ -18,6 +18,15 @@ pub fn vu_le(date: &str) -> Option<String> {
     chrono::DateTime::parse_from_rfc3339(date).ok().map(|d| d.with_timezone(&chrono::Local).format("%d/%m %H:%M").to_string())
 }
 
+/// Heure d'un instant (secondes depuis 1970), à l'heure d'ici : « 18:42 » aujourd'hui, sinon
+/// « 11/12 18:42 ».
+pub fn heure_de(secs: i64) -> String {
+    use chrono::TimeZone;
+    let Some(d) = chrono::Local.timestamp_opt(secs, 0).single() else { return String::new() };
+    let aujourd_hui = d.date_naive() == chrono::Local::now().date_naive();
+    d.format(if aujourd_hui { "%H:%M" } else { "%d/%m %H:%M" }).to_string()
+}
+
 /// Texte court, secrets masqués.
 pub fn couper(t: &str, n: usize) -> String {
     let t = crate::souvenirs::masquer(t.trim());

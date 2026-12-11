@@ -293,3 +293,9 @@
   à jour). Essai de bout en bout sans publier (fait le 2026-12-11) : fausse version servie sur
   cette machine, build d'essai signé débogage avec une clé publique d'essai, puis source remise
   à l'identique et APK reconstruit.
+  Section Notifications de l'app (bloc A1) : `apps/lkatta-android/src/avis.rs` (journal
+  `avis.json`, `deposer` depuis n'importe quel fil, `tour` pour redessiner), `Vue::avis`
+  (segment de l'en-tête, absent sur le bureau), `Discussion::ouvrir_avis` / `noter_avis` ; ce
+  qui vient d'un ordinateur lié va dans ce journal, jamais dans `entries`. Essais qui touchent
+  au journal : `crate::essai::seul()`. Aperçus : `LKATTA_APERCU_AVIS=x.png cargo test -p
+  lkatta-android segment`.

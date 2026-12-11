@@ -1462,6 +1462,7 @@ dependencies = [
  "lkatta-coeur",
  "lkatta-liaison",
  "rqrr",
+ "serde",
  "serde_json",
  "tiny-skia",
  "zeroize",

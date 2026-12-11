@@ -5,6 +5,7 @@
 #[macro_use]
 extern crate lkatta_coeur;
 
+pub mod avis;
 pub mod bord;
 pub mod discussion;
 pub mod ecran;
@@ -61,6 +62,13 @@ pub fn demarrer(dossier: PathBuf, langue: &str) {
 #[cfg(test)]
 pub(crate) mod essai {
     use std::sync::OnceLock;
+
+    /// Les essais qui touchent à un état commun au processus (journal des notifications)
+    /// passent un par un.
+    pub fn seul() -> std::sync::MutexGuard<'static, ()> {
+        static VERROU: std::sync::Mutex<()> = std::sync::Mutex::new(());
+        VERROU.lock().unwrap_or_else(|e| e.into_inner())
+    }
 
     pub fn hote() {
         static FAIT: OnceLock<()> = OnceLock::new();

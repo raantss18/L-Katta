@@ -395,6 +395,8 @@ pub fn relever() -> Vec<(String, String)> {
                 let age = if min < 60 { t!("il y a {} min", min).to_string() } else { t!("il y a {} h", min / 60).to_string() };
                 texte = format!("{texte}\n({age})");
             }
+            // Aussi dans la section « Notifications » de la bulle.
+            crate::avis::deposer(true, &format!("{titre}\n{texte}"));
             v.push((titre, texte));
         }
     }
