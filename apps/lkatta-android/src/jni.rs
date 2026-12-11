@@ -146,6 +146,26 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_presse(mut env: JNI
     avec(|e| e.discussion.presse_lue(&t));
 }
 
+/// Cherche un code d'appairage dans une image de l'appareil photo (plan Y, niveaux de gris ;
+/// `pas` : octets par ligne). Rend son texte, ou null. Appelé par `Scan.java` hors du fil de
+/// l'interface ; ne touche pas à l'état de la bulle.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_qr(env: JNIEnv, _: JClass, gris: JByteArray, largeur: jint, hauteur: jint, pas: jint) -> jstring {
+    let Ok(g) = env.convert_byte_array(&gris) else { return std::ptr::null_mut() };
+    let (l, h, p) = (largeur.max(0) as usize, hauteur.max(0) as usize, pas.max(0) as usize);
+    match catch_unwind(AssertUnwindSafe(|| crate::qr::lire(&g, l, h, p))) {
+        Ok(Some(t)) => env.new_string(t).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut()),
+        _ => std::ptr::null_mut(),
+    }
+}
+
+/// Code QR lu (`Scan.java`) : la tablette rejoint l'ordinateur qui l'affiche.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_qrLu(mut env: JNIEnv, _: JClass, texte: JString) {
+    let t = chaine(&mut env, &texte);
+    avec(|e| e.discussion.qr_lu(&t));
+}
+
 /// Dossier où Java copie les fichiers joints.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_dossierPieces(env: JNIEnv, _: JClass) -> jstring {

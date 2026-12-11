@@ -274,3 +274,12 @@
   lit PAS la variable `XDG_DOWNLOAD_DIR` : sans `$XDG_CONFIG_HOME/user-dirs.dirs` dans le
   profil d'essai, un fichier reçu va dans le vrai `~/Downloads/L Katta` (arrivé le 2026-12-11,
   effacé) ; écrire ce fichier avec `XDG_DOWNLOAD_DIR="<dossier d'essai>"` avant l'essai.
+  6c-2b : code QR par l'appareil photo (`Scan.java` → `Natif.qr` → `qr::lire`, décodeur `rqrr` ;
+  puis `Natif.qrLu` → `Discussion::qr_lu` → `liaison::rejoindre`). Essai : lancer l'émulateur
+  avec `ANDROID_SDK_ROOT=$HOME/Android/Sdk` (sinon il cherche /opt/android-sdk) et
+  `-camera-back imagefile:<image.png>` (relue à chaque ouverture de l'appareil photo, pas
+  pendant ; seule la partie gauche est filmée : placer le code à gauche) ; `adb -s emulator-5570 reverse tcp:47931
+  tcp:47931` pour que l'adresse 127.0.0.1 du code mène au profil d'essai ; image du code tirée
+  de la sortie de `lkatta liaison lier` (stdin par une fifo pour répondre « o »). Ne jamais
+  lancer `cargo fetch` : il télécharge les paquets de toutes les plateformes (Windows compris) ;
+  `cargo build` ne prend que ceux d'ici.

@@ -213,8 +213,13 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   dossier privé, puis `Rangement.java` le range dans Téléchargements › L Katta par le MediaStore
   (aucune permission ; avant Android 10, le dossier Téléchargements propre à l'app) et l'efface
   d'ici. Envoi depuis la tablette : 2 Go au plus par fichier (« Envoyer des fichiers »), s'il
-  reste la place de la copie ; les fichiers joints à une question restent à 16 Mo. Reste :
-  code QR.
+  reste la place de la copie ; les fichiers joints à une question restent à 16 Mo. Fait
+  (6c-2b) : « Lire le code QR » ouvre l'appareil photo (`Scan.java`, Camera2, permission
+  « Appareil photo » demandée la première fois) ; chaque image passe en niveaux de gris à
+  Rust (`qr::lire`, décodeur `rqrr`, sans bibliothèque de Google), qui ne rend qu'un code
+  d'appairage de L Katta (tout autre code est ignoré) ; la tablette rejoint alors
+  l'ordinateur et vérifie aussi sa clé, puis les 6 chiffres comme avant. Sans appareil photo
+  ou sans permission, on tape l'adresse et le code. Reste : l'essai sur une vraie tablette.
 - **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.
 - **6e. Messages** : répondre aux notifications, SMS, message préparé, contacts.
 - **6f. Réglages, alarmes, état de l'appareil, apps.**

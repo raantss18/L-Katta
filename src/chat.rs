@@ -2093,6 +2093,8 @@ impl Chat {
                     l.annuler();
                 }
             }
+            // Appareil photo : seulement sur Android.
+            Act::LireQr => {}
             Act::LierAdresse(a) => {
                 if let Some(p) = &mut self.panneau {
                     p.champs.insert(Champ::LierAdresse, a);

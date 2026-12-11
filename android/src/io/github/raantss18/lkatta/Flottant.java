@@ -367,6 +367,13 @@ public final class Flottant extends Service implements Hote {
     }
 
     @Override
+    public void scanner() {
+        // La bulle cacherait l'appareil photo : elle se ferme et se rouvre ensuite.
+        fermer();
+        Outils.scanner(this, true);
+    }
+
+    @Override
     public void flottant(boolean oui) {
         if (!oui) {
             // Retour à l'app en plein écran.

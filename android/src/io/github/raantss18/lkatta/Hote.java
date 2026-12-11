@@ -26,6 +26,9 @@ interface Hote {
     /** Trombone : le sélecteur de fichiers d'Android (`envoi` : pour un ordinateur lié). */
     void choisir(boolean envoi);
 
+    /** Appareil photo : lire le code QR de l'ordinateur à lier. */
+    void scanner();
+
     /** Le réglage « maki flottant » vient de changer. */
     void flottant(boolean oui);
 
@@ -67,6 +70,14 @@ interface Hote {
 
         static void choisir(Context c, boolean rouvrir, boolean envoi) {
             Intent i = new Intent(c, Choix.class).putExtra(Choix.ROUVRIR, rouvrir).putExtra(Choix.ENVOI, envoi);
+            if (!(c instanceof Activity)) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            c.startActivity(i);
+        }
+
+        static void scanner(Context c, boolean rouvrir) {
+            Intent i = new Intent(c, Scan.class).putExtra(Scan.ROUVRIR, rouvrir);
             if (!(c instanceof Activity)) {
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             }

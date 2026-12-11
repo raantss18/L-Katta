@@ -631,6 +631,22 @@ impl Discussion {
         self.envoyer_texte(&vers, texte.to_string());
     }
 
+    /// Code QR lu par l'appareil photo (`Scan.java`, déjà reconnu par `qr::lire`) : la tablette
+    /// rejoint l'ordinateur ; la clé de l'ordinateur est vérifiée en plus des 6 chiffres.
+    pub fn qr_lu(&mut self, texte: &str) {
+        if lkatta_liaison::lire_qr(texte).is_none() {
+            return;
+        }
+        if let Some(p) = &mut self.panneau {
+            p.champs.insert(Champ::LierAdresse, String::new());
+            p.champs.insert(Champ::LierCode, String::new());
+            p.message = None;
+        }
+        if let Err(e) = crate::liaison::rejoindre(texte, "") {
+            self.dire(false, e);
+        }
+    }
+
     // --- reçu d'un ordinateur lié -----------------------------------------------------------
 
     /// Ce qu'un ordinateur lié a envoyé ici (relevé par `Releve.java`) : proposé une chose à la
@@ -867,6 +883,14 @@ impl Discussion {
                 if let Err(e) = crate::liaison::rejoindre(&adr, &code) {
                     self.dire(false, e);
                 }
+            }
+            Act::LireQr => {
+                if let Some(p) = &mut self.panneau {
+                    p.focus = None;
+                    p.message = None;
+                }
+                sorties::pousser(Sortie::Clavier(false));
+                sorties::pousser(Sortie::Scanner);
             }
             Act::LierAdresse(ip) => {
                 if let Some(p) = &mut self.panneau {
@@ -1262,7 +1286,8 @@ impl Discussion {
                     Etat::Echec(m) => ui.note(&t!("Pas lié : {}", m)),
                     _ => {}
                 }
-                ui.note(t!("Sur l'ordinateur : bulle du maki › Réglages › Appareils › « Montrer un code ici ». Puis tape ici son adresse et ce code. Tout passe chiffré de bout en bout, par Tailscale s'il est là, sinon par ton réseau local ; jamais par un serveur."));
+                ui.note(t!("Sur l'ordinateur : bulle du maki › Réglages › Appareils › « Montrer un code ici ». Puis lis son code QR avec l'appareil photo, ou tape ici son adresse et le code. Tout passe chiffré de bout en bout, par Tailscale s'il est là, sinon par ton réseau local ; jamais par un serveur."));
+                ui.buttons(&[(t!("Lire le code QR"), Act::LireQr, true)]);
                 ui.field(self, Champ::LierAdresse, t!("Adresse de l'autre appareil (ex. 100.64.0.11)"), None);
                 ui.field(self, Champ::LierCode, t!("Code affiché sur l'autre appareil (ex. K7QM-2XRA)"), Some(t!("Rejoindre")));
             }

@@ -139,6 +139,10 @@ final class BulleVue extends View {
                     montrerClavier(false);
                     hote.choisir(valeur.equals("1"));
                     break;
+                case "scanner":
+                    montrerClavier(false);
+                    hote.scanner();
+                    break;
                 case "ranger":
                     Hote.Outils.ranger(getContext(), valeur);
                     break;

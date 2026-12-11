@@ -161,6 +161,8 @@ pub enum Act {
     /// Accepter ou refuser ici une copie proposée par un autre appareil.
     CopieDecider(bool),
     LierAdresse(String),
+    /// Lire le code QR de l'autre appareil par l'appareil photo (Android).
+    LireQr,
 }
 
 /// Étapes de l'assistant de premier lancement (libellés traduits à l'affichage).

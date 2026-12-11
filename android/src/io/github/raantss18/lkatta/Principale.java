@@ -115,6 +115,11 @@ public final class Principale extends Activity implements Hote {
     }
 
     @Override
+    public void scanner() {
+        Outils.scanner(this, false);
+    }
+
+    @Override
     public void langue() {
         // Plein écran : aucun texte de la coquille à refaire (le maki flottant a les siens).
     }

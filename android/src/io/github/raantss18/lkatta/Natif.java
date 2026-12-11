@@ -46,6 +46,12 @@ final class Natif {
 
     static native String dossierPieces();
 
+    /** Texte du code d'appairage trouvé dans une image en niveaux de gris, ou null (Scan). */
+    static native String qr(byte[] gris, int largeur, int hauteur, int pas);
+
+    /** Code QR lu : rejoindre l'ordinateur qui l'affiche. */
+    static native void qrLu(String texte);
+
     /**
      * Notifications relevées sur les ordinateurs liés (« titre\u0002texte » séparées par
      * \u0001). Bloquant : seulement depuis le fil de `Releve`, jamais celui de l'interface.

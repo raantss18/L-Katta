@@ -171,7 +171,9 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         agir passe par son maki, avec accord ici), envoyer fichiers et texte copié vers un
         ordinateur. Code commun : `lkatta_coeur::envoi`, `lkatta_coeur::vues`,
         `lkatta_bulle::emule`. Essayé sur `lkatta_tab` avec un profil d'essai du bureau (2026-12-10)
-      - [ ] 6c-2b : code QR par l'appareil photo (décodeur à télécharger : demander d'abord)
+      - [x] 6c-2b : code QR par l'appareil photo (`Scan.java`, Camera2 ; décodeur `rqrr` en Rust,
+        téléchargé avec l'accord d'Antsa) ; essayé sur `lkatta_tab` avec une image du code
+        montré par un profil d'essai du bureau (2026-12-11)
       - [x] 6c-2c : recevoir sur la tablette fichiers et texte d'un ordinateur : gardés par
         l'ordinateur (`colis.json`, 12 h), relevés avec les notifications (`colis`, `prendre`,
         `laisser`), « Le copier ? » / « L'accepter ? » dans la bulle, rangés dans

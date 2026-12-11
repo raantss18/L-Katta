@@ -11,6 +11,7 @@ pub mod ecran;
 pub mod hote;
 pub mod jni;
 pub mod liaison;
+pub mod qr;
 pub mod terminal;
 pub mod sorties;
 
