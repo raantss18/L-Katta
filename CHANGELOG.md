@@ -2,29 +2,29 @@
 
 Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
-## Pas encore publié
+## 0.4.1 — 2026-12-11
 
 - App Android : l'APK est signé par la clé de l'app et joint aux versions, au même numéro que
   le bureau ; le site le propose. L'app cherche sa mise à jour (Réglages › À propos, et une
   fois par jour), vérifie la signature de la version et l'empreinte du fichier, puis Android
   demande l'accord avant d'installer.
-- App Android (pas encore publiée) : le maki du bord se cache pendant une vidéo ou un jeu en
+- App Android : le maki du bord se cache pendant une vidéo ou un jeu en
   plein écran et pendant un appel, puis revient ; sa notification suit la langue choisie dans
   les réglages.
 - Les réglages communs au bureau et à Android (toi, cerveau, allure, à propos) sont écrits une
   seule fois ; rien ne change à l'écran du bureau.
-- App Android (pas encore publiée) : la tablette se lie à un ordinateur (adresse et code
+- App Android : la tablette se lie à un ordinateur (adresse et code
   montrés par l'ordinateur, code de vérification des deux côtés) et pose ses questions à son
   maki, avec les demandes d'accord dans la bulle ; son identité est gardée par l'Android
   Keystore.
 - Bureau : une tablette liée n'est plus appelée pour les notifications (elle n'écoute pas).
-- App Android (pas encore publiée) : depuis la tablette, envoyer des fichiers et du texte à un
+- App Android : depuis la tablette, envoyer des fichiers et du texte à un
   ordinateur lié (`/envoie`, boutons « Envoyer des fichiers » et « Envoyer le texte copié »,
   accord demandé là-bas) ; voir son état, ses services, son journal et ses processus
   (`/appareils`, `/etat`, `/services`, `/journal`, `/processus`, bouton « Son état ») ; suivre
   le terminal de sa bulle (`/terminal`, bouton « Son terminal »), y répondre Oui / Non et y
   taper un mot de passe, qui reste en points et n'est gardé nulle part.
-- App Android (pas encore publiée) : les notifications des ordinateurs liés (rappels, mails,
+- App Android : les notifications des ordinateurs liés (rappels, mails,
   système) arrivent en notifications d'Android ; la tablette va les chercher toutes les deux
   minutes tant que l'app vit (ordinateur : boîte de 12 h). `lkatta liaison ecouter <texte>`
   garde une notification d'essai pour les tablettes liées.
@@ -32,13 +32,13 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   proposés sur la tablette à son prochain relevé ; elle demande « Le copier ? » ou
   « L'accepter ? », range les fichiers dans Téléchargements › L Katta sans les ouvrir.
   `lkatta liaison envoyer <appareil> --texte <texte>` envoie un texte.
-- App Android (pas encore publiée) : une section « Notifications » à côté de Discussion et
+- App Android : une section « Notifications » à côté de Discussion et
   Code. Ce qui arrive des ordinateurs liés (leurs notifications, les fichiers et les textes
   envoyés, tes accords) y est rangé avec l'heure, et ne charge plus la discussion.
-- App Android (pas encore publiée) : « Lire le code QR » lie la tablette à un ordinateur avec
+- App Android : « Lire le code QR » lie la tablette à un ordinateur avec
   l'appareil photo, sans rien taper ; la clé de l'ordinateur est vérifiée en plus du code à
   6 chiffres. Le décodeur est en Rust, sans bibliothèque de Google.
-- App Android (pas encore publiée) : envoyer à un ordinateur des fichiers jusqu'à 2 Go (16 Mo
+- App Android : envoyer à un ordinateur des fichiers jusqu'à 2 Go (16 Mo
   auparavant).
 - Un « Arrêter » dans la bulle ne coupe plus un fichier qu'une tablette est en train de prendre.
 - Le code d'envoi, les vues de l'administration et l'émulation du terminal sont communs au

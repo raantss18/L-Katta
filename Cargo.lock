@@ -1415,7 +1415,7 @@ checksum = "4744e383959f0db86ede514b809b1c53251889093803c05267acc7d4e7030d70"
 
 [[package]]
 name = "lkatta"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "ab_glyph",
  "accesskit",
@@ -1453,7 +1453,7 @@ dependencies = [
 
 [[package]]
 name = "lkatta-android"
-version = "0.4.0"
+version = "0.4.1"
 dependencies = [
  "base64 0.22.1",
  "fastrand",
