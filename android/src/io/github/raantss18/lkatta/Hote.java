@@ -8,6 +8,7 @@ import android.os.Build;
 import android.provider.Settings;
 import android.view.View;
 
+import java.io.File;
 import java.util.Locale;
 
 /**
@@ -22,8 +23,8 @@ interface Hote {
 
     void ouvrir(String adresse);
 
-    /** Trombone : le sélecteur de fichiers d'Android. */
-    void choisir();
+    /** Trombone : le sélecteur de fichiers d'Android (`envoi` : pour un ordinateur lié). */
+    void choisir(boolean envoi);
 
     /** Le réglage « maki flottant » vient de changer. */
     void flottant(boolean oui);
@@ -64,12 +65,37 @@ interface Hote {
             }
         }
 
-        static void choisir(Context c, boolean rouvrir) {
-            Intent i = new Intent(c, Choix.class).putExtra(Choix.ROUVRIR, rouvrir);
+        static void choisir(Context c, boolean rouvrir, boolean envoi) {
+            Intent i = new Intent(c, Choix.class).putExtra(Choix.ROUVRIR, rouvrir).putExtra(Choix.ENVOI, envoi);
             if (!(c instanceof Activity)) {
                 i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
             }
             c.startActivity(i);
+        }
+
+        /**
+         * Range un fichier reçu d'un ordinateur lié (vérifié, dans le dossier privé de l'app)
+         * dans Téléchargements › L Katta, puis l'efface d'ici. Dans un fil à part : un gros
+         * fichier ne fige pas la bulle. `valeur` : « chemin\u0003appareil ».
+         */
+        static void ranger(Context c, String valeur) {
+            int i = valeur.indexOf('\u0003');
+            if (i < 0) {
+                return;
+            }
+            final String chemin = valeur.substring(0, i), de = valeur.substring(i + 1);
+            final Context app = c.getApplicationContext();
+            Thread t = new Thread(new Runnable() {
+                @Override
+                public void run() {
+                    File f = new File(chemin);
+                    String[] r = Rangement.ranger(app, f);
+                    f.delete();
+                    Natif.range(de, r[0], r[1]);
+                    BulleVue.reveiller();
+                }
+            }, "lkatta-ranger");
+            t.start();
         }
 
         static void lancerFlottant(Context c, boolean ouvrir) {

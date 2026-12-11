@@ -620,7 +620,7 @@ pub const T: &[(&str, &str)] = &[
     ("Texte trop long pour « {} » ({} au plus).", "Text too long for “{}” ({} at most)."),
     ("Trop gros pour « {} » (limite là-bas : {}).", "Too big for “{}” (limit over there: {})."),
     ("Trop tard : la proposition a expiré.", "Too late: the offer has expired."),
-    ("usage : lkatta liaison envoyer <appareil> <fichier>…", "usage: lkatta liaison envoyer <device> <file>…"),
+    ("usage : lkatta liaison envoyer <appareil> <fichier>… (ou --texte <texte>)", "usage: lkatta liaison envoyer <device> <file>… (or --texte <text>)"),
     ("{} ({}). Accepter ? Il ira dans ton dossier de téléchargement, sous « {} », sans être ouvert. Sans réponse dans les 2 minutes, il est refusé (dans la discussion : /accepte ou /refuse).", "{} ({}). Accept? It will go to your download folder, under “{}”, without being opened. With no answer within 2 minutes, it is refused (in the chat: /accept or /refuse)."),
     ("{} : accepte sur « {} » (2 minutes)…", "{}: accept on “{}” (2 minutes)…"),
     ("{} : pas envoyé. {}", "{}: not sent. {}"),

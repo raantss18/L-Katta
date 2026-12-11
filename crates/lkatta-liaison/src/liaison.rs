@@ -82,7 +82,7 @@ pub struct Liaison {
 }
 
 /// Écrit un fichier privé (droits 600), par un fichier temporaire renommé.
-fn ecrire_prive(chemin: &std::path::Path, contenu: &[u8]) -> std::io::Result<()> {
+pub fn ecrire_prive(chemin: &std::path::Path, contenu: &[u8]) -> std::io::Result<()> {
     use std::os::unix::fs::OpenOptionsExt;
     if let Some(d) = chemin.parent() {
         std::fs::create_dir_all(d)?;

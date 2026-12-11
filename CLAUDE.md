@@ -263,3 +263,14 @@
   `POST_NOTIFICATIONS` à l'app de l'émulateur (`pm grant`). Arrêter les processus d'essai par
   un PID lu avec `ps -eo pid,args | grep "[l]katta liaison ecouter"`, jamais `pgrep -f` (il
   trouve aussi la commande qui le lance).
+  6c-2c : colis pour une tablette (src/envoi.rs : `colis.json` du dossier de la liaison,
+  `garder_fichier`, `garder_texte`, `servir_colis`, `servir_prendre`, `servir_laisser`) ;
+  réception commune `lkatta_coeur::envoi::recevoir_fichier` (bureau et Android), côté tablette
+  `colis`, `prendre`, `laisser` ; Android : `liaison::Arrivee`, proposée par
+  `Discussion::colis_arrives` (accord Oui / Non), sortie `ranger` → `Rangement.java`
+  (MediaStore) → `Natif.range`. `servir_prendre` adopte `u64::MAX` (sinon un « Arrêter » passé
+  coupe l'envoi). Essai : `lkatta liaison envoyer <tablette> <fichier>` ou `--texte …` dans le
+  profil d'essai (le fichier des colis est partagé avec `ecouter`). Piège : `xdg-user-dir` ne
+  lit PAS la variable `XDG_DOWNLOAD_DIR` : sans `$XDG_CONFIG_HOME/user-dirs.dirs` dans le
+  profil d'essai, un fichier reçu va dans le vrai `~/Downloads/L Katta` (arrivé le 2026-12-11,
+  effacé) ; écrire ce fichier avec `XDG_DOWNLOAD_DIR="<dossier d'essai>"` avant l'essai.

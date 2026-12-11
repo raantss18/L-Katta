@@ -120,6 +120,13 @@ Messages courts (JSON dans les trames Noise), dans les deux sens :
 - `releve` (d'un appareil qui n'écoute pas : tablette, téléphone) → `notifs` (ce que la boîte
   de cet ordinateur garde pour lui : 12 h et 100 au plus) → `recu` (`ids`) : seulement alors
   elles quittent la boîte. Le facteur dépose dans la boîte au lieu d'appeler l'appareil.
+- `colis` (d'un appareil qui n'écoute pas) → `colis` (`liste` : ce qu'on lui a envoyé d'ici,
+  gardé dans `colis.json`, droits 600, 12 h et 20 au plus : textes avec leur contenu, fichiers
+  par `nom` et `taille` seulement) → `recu` (`ids` des textes, qui partent alors).
+- `prendre` (`id` : un fichier accepté par la personne devant la tablette) → le fichier est
+  relu ici (mêmes règles de chemins, même taille, même condensé qu'à l'envoi, sinon `refus`
+  `change` ; inconnu ou déjà pris : `refus` `introuvable`), puis l'échange `fichier?` habituel,
+  dans l'autre sens. `laisser` (`id` : refusé là-bas) → `ok`, le fichier est oublié ici.
 - `presence` : en ligne, occupé (visio, Ne pas déranger).
 
 ## Envoyer un fichier ou le texte copié (src/envoi.rs)
@@ -129,6 +136,10 @@ copié), les outils `envoyer_fichier` et `envoyer_presse_papiers` (accord Oui / 
 ou `lkatta liaison envoyer <appareil> <fichier>…`. Jamais de synchronisation en arrière-plan.
 Ces deux outils sont retirés quand la question vient d'un appareil lié (`brain::HORS_DISTANCE`).
 Un appareil qui n'est pas un ordinateur peut envoyer et recevoir : seules les clés lui sont interdites.
+Une tablette ou un téléphone n'écoute pas : ce qu'on lui envoie (`/envoie`, les outils, ou
+`lkatta liaison envoyer <appareil> <fichier>…` / `--texte <texte>`) est gardé ici, 12 h au plus,
+et proposé là-bas à son prochain relevé (`colis`) : texte à copier, fichier à accepter (2 Go au
+plus), rangé dans Téléchargements › L Katta sans être ouvert.
 
 Départ d'un fichier : mêmes règles de chemins que les autres outils (`regles::path_forbidden`,
 `~/.config/vivaldi` compris), vérifiées sur le chemin donné ET sur le vrai chemin (liens

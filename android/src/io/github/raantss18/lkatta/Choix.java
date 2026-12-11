@@ -17,13 +17,19 @@ import java.util.List;
 
 /**
  * Trombone : le sélecteur de fichiers d'Android (rien à autoriser : la personne choisit chaque
- * fichier). Les fichiers choisis sont copiés dans le dossier privé de l'app (16 Mo au plus
- * chacun) et passés à Rust, qui en joint le début au prochain message. Activité transparente,
+ * fichier). Les fichiers choisis sont copiés dans le dossier privé de l'app et passés à Rust :
+ * joints au prochain message (16 Mo au plus chacun, Rust en lit le début) ou envoyés à un
+ * ordinateur lié (2 Go au plus, s'il reste la place de la copie). Activité transparente,
  * le temps du choix ; elle rouvre ensuite la bulle flottante si elle venait de là.
  */
 public final class Choix extends Activity {
     static final String ROUVRIR = "rouvrir";
-    private static final long MAX = 16L * 1024 * 1024;
+    /** Choisis pour un ordinateur lié : gros fichiers permis (la copie part ensuite, puis est effacée). */
+    static final String ENVOI = "envoi";
+    private static final long MAX_JOINT = 16L * 1024 * 1024;
+    private static final long MAX_ENVOI = 2L * 1024 * 1024 * 1024;
+    /** Place gardée libre en plus de la copie. */
+    private static final long MARGE = 64L * 1024 * 1024;
 
     @Override
     protected void onCreate(Bundle etat) {
@@ -95,10 +101,14 @@ public final class Choix extends Activity {
             // Nom inconnu : « fichier ».
         }
         nom = nom.replaceAll("[/\\\\\\u0000-\\u001f]", "_");
-        if (taille > MAX) {
+        long max = getIntent().getBooleanExtra(ENVOI, false) ? MAX_ENVOI : MAX_JOINT;
+        if (taille > max) {
             return "!" + nom;
         }
         dossier.mkdirs();
+        if (taille > 0 && dossier.getUsableSpace() < taille + MARGE) {
+            return "!" + nom;
+        }
         File f = new File(dossier, nom);
         for (int n = 2; f.exists(); n++) {
             f = new File(dossier, n + "-" + nom);
@@ -112,7 +122,7 @@ public final class Choix extends Activity {
             int r;
             while ((r = in.read(b)) > 0) {
                 total += r;
-                if (total > MAX) {
+                if (total > max) {
                     out.close();
                     f.delete();
                     return "!" + nom;

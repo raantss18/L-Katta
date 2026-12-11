@@ -47,6 +47,8 @@ final class Releve {
                     }
                     if (s != null && !s.isEmpty()) {
                         montrer(app, s);
+                        // La bulle ouverte propose tout de suite ce qui est arrivé.
+                        BulleVue.reveiller();
                     }
                 }
             }

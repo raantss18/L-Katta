@@ -110,8 +110,8 @@ public final class Principale extends Activity implements Hote {
     }
 
     @Override
-    public void choisir() {
-        Outils.choisir(this, false);
+    public void choisir(boolean envoi) {
+        Outils.choisir(this, false, envoi);
     }
 
     @Override

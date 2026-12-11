@@ -7,6 +7,7 @@
 //! Texte copié : jamais un secret ([`secret`], vérifié au départ ET à l'arrivée).
 
 use std::io::Read;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use base64::Engine;
@@ -230,6 +231,140 @@ pub fn envoyer_fichier<F: Flux>(c: &mut Canal<F>, vers: &str, f: &mut impl Read,
     Ok(t!("« {} » a reçu {} ({}).", vers, final_, taille_lisible(taille)))
 }
 
+// --- Réception d'un fichier (après l'accord de la personne) -------------------------------------
+
+/// Chemin libre : `rapport.pdf`, sinon `rapport (2).pdf`… (un lien cassé compte comme pris).
+pub fn chemin_libre(dossier: &Path, nom: &str) -> PathBuf {
+    let pris = |p: &Path| p.symlink_metadata().is_ok();
+    let p = dossier.join(nom);
+    if !pris(&p) {
+        return p;
+    }
+    let (base, ext) = match nom.rsplit_once('.') {
+        Some((b, e)) if !b.is_empty() => (b.to_string(), format!(".{e}")),
+        _ => (nom.to_string(), String::new()),
+    };
+    (2..10_000).map(|i| dossier.join(format!("{base} ({i}){ext}"))).find(|p| !pris(p)).unwrap_or(p)
+}
+
+/// Efface le fichier partiel si la réception n'aboutit pas (refus, coupure, délai, erreur).
+struct Partiel {
+    chemin: PathBuf,
+    garde: bool,
+}
+
+impl Drop for Partiel {
+    fn drop(&mut self) {
+        if !self.garde {
+            let _ = std::fs::remove_file(&self.chemin);
+        }
+    }
+}
+
+/// Échec d'une réception : raison (pour l'autre appareil) ; `suite` : le canal est encore en
+/// phase (l'erreur est vue à la fin), on peut continuer à l'écouter.
+#[derive(Debug)]
+pub struct Echec {
+    pub raison: &'static str,
+    pub suite: bool,
+}
+
+fn echec(raison: &'static str) -> Echec {
+    Echec { raison, suite: false }
+}
+
+/// Le dossier de réception : créé au besoin, jamais un lien vers ailleurs.
+pub fn preparer(dossier: &Path) -> std::io::Result<()> {
+    std::fs::create_dir_all(dossier)?;
+    let m = dossier.symlink_metadata()?;
+    if m.file_type().is_symlink() || !m.is_dir() {
+        return Err(std::io::Error::other("le dossier de réception n'est pas un vrai dossier"));
+    }
+    Ok(())
+}
+
+/// Fichier partiel neuf (`nom.part`, jamais un fichier existant ni un lien), droits 644.
+fn creer_partiel(dossier: &Path, nom: &str) -> std::io::Result<(std::fs::File, PathBuf)> {
+    use std::os::unix::fs::OpenOptionsExt as _;
+    let mut dernier = None;
+    for _ in 0..20 {
+        let p = chemin_libre(dossier, &format!("{nom}.part"));
+        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).open(&p) {
+            Ok(f) => return Ok((f, p)),
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => dernier = Some(e),
+            Err(e) => return Err(e),
+        }
+    }
+    Err(dernier.unwrap_or_else(|| std::io::Error::other("pas de nom libre")))
+}
+
+/// Pose le fichier fini sous un nom libre, sans jamais écraser (lien dur : échoue si le nom
+/// est pris ; renommage seulement sur un disque sans liens durs, le nom venant d'être vu libre).
+pub fn poser(partiel: &Path, dossier: &Path, nom: &str) -> std::io::Result<PathBuf> {
+    for _ in 0..50 {
+        let cible = chemin_libre(dossier, nom);
+        match std::fs::hard_link(partiel, &cible) {
+            Ok(()) => {
+                let _ = std::fs::remove_file(partiel);
+                return Ok(cible);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(_) => {
+                std::fs::rename(partiel, &cible)?;
+                return Ok(cible);
+            }
+        }
+    }
+    Err(std::io::Error::other("pas de nom libre"))
+}
+
+/// Après l'accord de la personne : dit `accord` à l'appareil d'en face, reçoit les morceaux dans
+/// un fichier partiel de `dossier`, vérifie (jamais plus que `taille`, condensé `somme`), puis
+/// pose le fichier sous `nom` (ou un nom libre), jamais exécutable. `silence` : attente la plus
+/// longue entre deux morceaux. Rien ne reste en cas d'échec.
+pub fn recevoir_fichier<F: Flux>(c: &mut Canal<F>, dossier: &Path, nom: &str, taille: u64, somme: &str, silence: Duration) -> Result<PathBuf, Echec> {
+    use std::io::Write as _;
+    use std::os::unix::fs::PermissionsExt as _;
+    preparer(dossier).map_err(|_| echec("ecriture"))?;
+    let (mut f, chemin) = creer_partiel(dossier, nom).map_err(|_| echec("ecriture"))?;
+    let mut partiel = Partiel { chemin, garde: false };
+    // L'accord ne part qu'une fois le fichier partiel créé : sinon rien n'est envoyé pour rien.
+    c.envoyer(&json!({"type": "accord", "morceau": MORCEAU})).map_err(|_| echec("coupure"))?;
+    c.delai(Some(silence));
+    let mut h = Blake2s256::new();
+    let mut recu = 0u64;
+    loop {
+        let m = c.recevoir().map_err(|_| echec("coupure"))?;
+        match m["type"].as_str() {
+            Some("morceau") => {
+                let o = m["octets"].as_str().and_then(|o| B64.decode(o).ok()).ok_or_else(|| echec("taille"))?;
+                // Jamais plus que la taille annoncée et acceptée.
+                if o.is_empty() || recu + o.len() as u64 > taille {
+                    return Err(echec("taille"));
+                }
+                f.write_all(&o).map_err(|_| echec("ecriture"))?;
+                h.update(&o);
+                recu += o.len() as u64;
+            }
+            Some("fin") => break,
+            _ => return Err(echec("annule")),
+        }
+    }
+    if recu != taille {
+        return Err(Echec { raison: "taille", suite: true });
+    }
+    if !hexa(&h.finalize()).eq_ignore_ascii_case(somme) {
+        return Err(Echec { raison: "condense", suite: true });
+    }
+    f.sync_all().map_err(|_| Echec { raison: "ecriture", suite: true })?;
+    // Jamais exécutable, quel que soit le masque de création.
+    f.set_permissions(std::fs::Permissions::from_mode(0o644)).map_err(|_| Echec { raison: "ecriture", suite: true })?;
+    drop(f);
+    let fini = poser(&partiel.chemin, dossier, nom).map_err(|_| Echec { raison: "ecriture", suite: true })?;
+    partiel.garde = true;
+    Ok(fini)
+}
+
 /// Envoie un texte copié (vérifié ici d'abord) à l'appareil `vers`, par le canal `c`.
 pub fn envoyer_texte<F: Flux>(c: &mut Canal<F>, vers: &str, texte: &str) -> Result<String, String> {
     verifier_texte(texte).map_err(texte_refuse)?;
@@ -240,6 +375,97 @@ pub fn envoyer_texte<F: Flux>(c: &mut Canal<F>, vers: &str, texte: &str) -> Resu
         Some("recu") => Ok(t!("Texte envoyé à « {} » : « {} »", vers, apercu(texte, 80).replace('\n', " "))),
         Some("refus") => Err(raison(vers, &r)),
         _ => Err(ancien(vers)),
+    }
+}
+
+// --- Colis : ce qu'un ordinateur garde pour un appareil qui n'écoute pas ----------------------
+
+/// Plus gros fichier qu'une tablette accepte d'un ordinateur lié.
+pub const COLIS_MAX: u64 = 2 << 30;
+
+/// Un envoi gardé par un ordinateur pour une tablette (elle n'ouvre aucun port : elle vient le
+/// chercher, `colis`). Un texte voyage dans la liste ; un fichier seulement après l'accord de
+/// la personne devant la tablette (`prendre`), ou il est laissé (`laisser`).
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, PartialEq)]
+pub struct Colis {
+    pub id: String,
+    /// « texte » ou « fichier ».
+    pub genre: String,
+    #[serde(default)]
+    pub texte: String,
+    #[serde(default)]
+    pub nom: String,
+    #[serde(default)]
+    pub taille: u64,
+    /// Heure du dépôt (secondes Unix).
+    pub quand: i64,
+}
+
+/// Côté tablette : ce que l'ordinateur garde pour elle. Les textes sont rendus (et l'ordinateur
+/// les oublie) ; les fichiers restent là-bas jusqu'à `prendre` ou `laisser`. Un ordinateur qui
+/// ne connaît pas encore `colis` rend une liste vide.
+pub fn colis<F: Flux>(c: &mut Canal<F>) -> Result<Vec<Colis>, String> {
+    c.delai(Some(Duration::from_secs(15)));
+    c.envoyer(&json!({"type": "colis"})).map_err(|e| traduire(&e))?;
+    let r = c.recevoir().map_err(|e| traduire(&e))?;
+    if r["type"] != "colis" {
+        return Ok(vec![]);
+    }
+    let liste: Vec<Colis> = serde_json::from_value(r["liste"].clone()).unwrap_or_default();
+    // Jamais un secret, même venu d'un ordinateur lié : un texte refusé est oublié là-bas aussi.
+    let liste: Vec<Colis> = liste.into_iter().filter(|x| x.genre != "texte" || verifier_texte(&x.texte).is_ok()).collect();
+    let ids: Vec<&str> = r["liste"].as_array().into_iter().flatten().filter(|x| x["genre"] == "texte").filter_map(|x| x["id"].as_str()).collect();
+    c.envoyer(&json!({"type": "recu", "ids": ids})).map_err(|e| traduire(&e))?;
+    Ok(liste)
+}
+
+/// Côté tablette : la personne a refusé ce fichier ; l'ordinateur l'oublie.
+pub fn laisser<F: Flux>(c: &mut Canal<F>, id: &str) -> Result<(), String> {
+    c.delai(Some(Duration::from_secs(15)));
+    c.envoyer(&json!({"type": "laisser", "id": id})).map_err(|e| traduire(&e))?;
+    c.recevoir().map(|_| ()).map_err(|e| traduire(&e))
+}
+
+/// Côté tablette, après l'accord de la personne : demande le fichier `id` à l'ordinateur `de`,
+/// le reçoit et le vérifie dans `dossier` (`max` octets au plus). Rend son chemin.
+pub fn prendre<F: Flux>(c: &mut Canal<F>, de: &str, id: &str, dossier: &Path, max: u64) -> Result<PathBuf, String> {
+    c.delai(Some(SILENCE));
+    c.envoyer(&json!({"type": "prendre", "id": id})).map_err(|e| traduire(&e))?;
+    let m = c.recevoir().map_err(|_| t!("« {} » n'a pas répondu à temps", de).to_string())?;
+    if m["type"] == "refus" {
+        return Err(match m["raison"].as_str() {
+            Some("introuvable") => t!("« {} » ne le propose plus (gardé 12 h au plus, ou déjà pris).", de),
+            Some("change") => t!("Le fichier a changé ou disparu sur « {} » depuis l'envoi : rien n'est reçu.", de),
+            _ => raison(de, &m),
+        });
+    }
+    let (Some(brut), Some(taille), Some(somme)) = (m["nom"].as_str(), m["taille"].as_u64(), m["blake2s"].as_str()) else {
+        let _ = c.envoyer(&json!({"type": "refus", "raison": "illisible"}));
+        return Err(ancien(de));
+    };
+    if somme.len() != 64 || !somme.chars().all(|x| x.is_ascii_hexdigit()) {
+        let _ = c.envoyer(&json!({"type": "refus", "raison": "illisible"}));
+        return Err(ancien(de));
+    }
+    if taille > max {
+        let _ = c.envoyer(&json!({"type": "refus", "raison": "trop_gros", "max": max}));
+        return Err(t!("Trop gros pour cet appareil ({} au plus).", taille_lisible(max)));
+    }
+    let nom = nom_sur(brut);
+    match recevoir_fichier(c, dossier, &nom, taille, somme, SILENCE) {
+        Ok(p) => {
+            let fini = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let _ = c.envoyer(&json!({"type": "recu", "nom": fini}));
+            Ok(p)
+        }
+        Err(e) => {
+            let _ = c.envoyer(&json!({"type": "erreur", "raison": e.raison}));
+            Err(match e.raison {
+                "condense" | "taille" => t!("Fichier différent de celui annoncé par « {} » : effacé.", de),
+                "ecriture" => t!("Je n'ai pas pu écrire le fichier ici (place ?).").into(),
+                _ => t!("Réception depuis « {} » interrompue : rien n'est gardé.", de),
+            })
+        }
     }
 }
 

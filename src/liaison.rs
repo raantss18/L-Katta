@@ -324,6 +324,20 @@ pub fn repondre(l: &Liaison, mut c: Canal) {
                 }
                 continue;
             }
+            // Une tablette vient chercher ce qui l'attend : fichiers et textes (src/envoi.rs).
+            Some("colis") => {
+                if crate::envoi::servir_colis(l, &mut c).is_err() {
+                    break;
+                }
+                continue;
+            }
+            Some("prendre") => {
+                if crate::envoi::servir_prendre(l, &m, &mut c).is_err() {
+                    break;
+                }
+                continue;
+            }
+            Some("laisser") => crate::envoi::servir_laisser(l, &m, &c),
             // Une tablette vient chercher ses notifications (elle n'écoute pas).
             Some("releve") => {
                 if l.servir_releve(&mut c).is_err() {

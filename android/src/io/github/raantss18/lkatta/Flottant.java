@@ -360,10 +360,10 @@ public final class Flottant extends Service implements Hote {
     }
 
     @Override
-    public void choisir() {
+    public void choisir(boolean envoi) {
         // La bulle cacherait le sélecteur : elle se ferme et se rouvre ensuite.
         fermer();
-        Outils.choisir(this, true);
+        Outils.choisir(this, true, envoi);
     }
 
     @Override

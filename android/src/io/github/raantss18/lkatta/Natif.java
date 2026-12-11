@@ -52,6 +52,9 @@ final class Natif {
      */
     static native String releve();
 
+    /** Fichier reçu de l'appareil `de` rangé sous `nom` dans `lieu` (vide : pas rangé). */
+    static native void range(String de, String nom, String lieu);
+
     /** Texte copié, lu à la demande de Rust (sortie « presse ») ; vide s'il n'y en a pas. */
     static native void presse(String texte);
 

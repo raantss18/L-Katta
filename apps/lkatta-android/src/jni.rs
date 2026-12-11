@@ -132,6 +132,13 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_releve(env: JNIEnv,
     env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
+/// Java a rangé (ou pas : `lieu` vide) un fichier reçu de `de` (`Sortie::Ranger`).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_range(mut env: JNIEnv, _: JClass, de: JString, nom: JString, lieu: JString) {
+    let (de, nom, lieu) = (chaine(&mut env, &de), chaine(&mut env, &nom), chaine(&mut env, &lieu));
+    let _ = catch_unwind(AssertUnwindSafe(|| crate::liaison::range(&de, &nom, &lieu)));
+}
+
 /// Texte copié lu par Java à la demande (`Sortie::LirePresse`) ; vide s'il n'y en a pas.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_presse(mut env: JNIEnv, _: JClass, texte: JString) {

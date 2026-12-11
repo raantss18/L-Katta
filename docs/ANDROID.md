@@ -206,7 +206,15 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   tablette attendent dans sa boîte (12 h, 100 au plus) ; `Releve.java` demande toutes les deux
   minutes, tant que l'app vit (ouverte ou maki au bord), `Natif.releve` (fil à part) ; elles
   deviennent des notifications d'Android (canal « Ordinateurs liés »), filtrées par les
-  réglages `[liaison]`, jamais deux fois. Reste : code QR, recevoir fichiers et texte.
+  réglages `[liaison]`, jamais deux fois. Fait (6c-2c) : recevoir d'un ordinateur. Ce qu'il
+  envoie attend chez lui (`colis.json`, 12 h) ; le même relevé le rapporte : une notification
+  d'Android, puis dans la bulle « Le copier ? » (texte) ou « L'accepter ? » (fichier, 2 Go au
+  plus, `[liaison] fichiers` et `fichier_max_mo`). Un fichier accepté est reçu et vérifié dans le
+  dossier privé, puis `Rangement.java` le range dans Téléchargements › L Katta par le MediaStore
+  (aucune permission ; avant Android 10, le dossier Téléchargements propre à l'app) et l'efface
+  d'ici. Envoi depuis la tablette : 2 Go au plus par fichier (« Envoyer des fichiers »), s'il
+  reste la place de la copie ; les fichiers joints à une question restent à 16 Mo. Reste :
+  code QR.
 - **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.
 - **6e. Messages** : répondre aux notifications, SMS, message préparé, contacts.
 - **6f. Réglages, alarmes, état de l'appareil, apps.**

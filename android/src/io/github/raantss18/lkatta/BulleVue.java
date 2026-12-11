@@ -33,8 +33,31 @@ final class BulleVue extends View {
     private boolean glisse;
     private boolean clavier;
 
+    /** Bulles vivantes (plein écran, flottante), à redessiner quand quelque chose arrive. */
+    private static final java.util.List<java.lang.ref.WeakReference<BulleVue>> VUES = new java.util.ArrayList<java.lang.ref.WeakReference<BulleVue>>();
+
+    /** Quelque chose est arrivé d'un ordinateur lié (depuis n'importe quel fil) : redessiner. */
+    static void reveiller() {
+        synchronized (VUES) {
+            for (java.lang.ref.WeakReference<BulleVue> r : VUES) {
+                BulleVue v = r.get();
+                if (v != null) {
+                    v.postInvalidate();
+                }
+            }
+        }
+    }
+
     BulleVue(Context c, Hote hote, boolean flottante) {
         super(c);
+        synchronized (VUES) {
+            for (int i = VUES.size() - 1; i >= 0; i--) {
+                if (VUES.get(i).get() == null) {
+                    VUES.remove(i);
+                }
+            }
+            VUES.add(new java.lang.ref.WeakReference<BulleVue>(this));
+        }
         this.hote = hote;
         this.flottante = flottante;
         setFocusable(true);
@@ -114,7 +137,10 @@ final class BulleVue extends View {
                     break;
                 case "choisir":
                     montrerClavier(false);
-                    hote.choisir();
+                    hote.choisir(valeur.equals("1"));
+                    break;
+                case "ranger":
+                    Hote.Outils.ranger(getContext(), valeur);
                     break;
                 case "flottant":
                     hote.flottant(valeur.equals("1"));

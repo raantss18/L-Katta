@@ -172,8 +172,12 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         ordinateur. Code commun : `lkatta_coeur::envoi`, `lkatta_coeur::vues`,
         `lkatta_bulle::emule`. Essayé sur `lkatta_tab` avec un profil d'essai du bureau (2026-12-10)
       - [ ] 6c-2b : code QR par l'appareil photo (décodeur à télécharger : demander d'abord)
-      - [ ] 6c-2c : recevoir sur la tablette fichiers et texte d'un ordinateur (elle n'écoute
-        pas : relevé, comme 6c-3) ; envoi de plus de 16 Mo (copie par le sélecteur bornée)
+      - [x] 6c-2c : recevoir sur la tablette fichiers et texte d'un ordinateur : gardés par
+        l'ordinateur (`colis.json`, 12 h), relevés avec les notifications (`colis`, `prendre`,
+        `laisser`), « Le copier ? » / « L'accepter ? » dans la bulle, rangés dans
+        Téléchargements › L Katta (MediaStore) ; envoi depuis la tablette jusqu'à 2 Go.
+        Essayé sur `lkatta_tab` (2026-12-11) : 1,4 Mo reçu identique, refus, texte copié,
+        20 Mo envoyé à l'ordinateur identique
       - [ ] Essayer « Envoyer le texte copié » sur une vraie tablette (presse-papiers de
         l'émulateur non rempli par adb)
       - [x] 6c-3 : notifications des ordinateurs relevées par la tablette (elle n'écoute pas) :

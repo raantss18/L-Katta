@@ -108,6 +108,8 @@ pub struct Discussion {
     pub terminal: Option<crate::terminal::Distant>,
     /// Colonnes et lignes du terminal qui tiennent dans la bulle (mesurées au dessin).
     pub term_taille: (usize, usize),
+    /// Texte ou fichier d'un ordinateur lié proposé en ce moment (Oui / Non dans la bulle).
+    colis: Option<(Receiver<bool>, crate::liaison::Arrivee)>,
 }
 
 impl Discussion {
@@ -158,6 +160,7 @@ impl Discussion {
             fond_rx,
             terminal: None,
             term_taille: (60, 14),
+            colis: None,
         };
         d.accueillir();
         d
@@ -441,7 +444,7 @@ impl Discussion {
     pub fn joindre(&mut self) {
         if !self.choix {
             self.choix = true;
-            sorties::pousser(Sortie::Choisir);
+            sorties::pousser(Sortie::Choisir(false));
         }
     }
 
@@ -453,7 +456,7 @@ impl Discussion {
             let mut fichiers = vec![];
             for e in liste.split('\u{1}').filter(|e| !e.is_empty()) {
                 match e.strip_prefix('!') {
-                    Some(nom) => self.signaler(false, t!("{} est trop gros pour l'instant (16 Mo au plus) : pas envoyé.", nom)),
+                    Some(nom) => self.signaler(false, t!("{} est trop gros, ou la place manque ici pour le préparer (2 Go au plus) : pas envoyé.", nom)),
                     None => fichiers.push(PathBuf::from(e)),
                 }
             }
@@ -626,6 +629,76 @@ impl Discussion {
             return;
         }
         self.envoyer_texte(&vers, texte.to_string());
+    }
+
+    // --- reçu d'un ordinateur lié -----------------------------------------------------------
+
+    /// Ce qu'un ordinateur lié a envoyé ici (relevé par `Releve.java`) : proposé une chose à la
+    /// fois, quand la bulle n'attend pas déjà une réponse. Un texte : le copier ? Un fichier :
+    /// l'accepter ? Rien n'est copié ni reçu sans « Oui ».
+    fn colis_arrives(&mut self) -> bool {
+        let mut change = false;
+        for (ok, m) in crate::liaison::ranges() {
+            self.signaler(ok, m);
+            change = true;
+        }
+        if let Some((rx, _)) = &self.colis {
+            match rx.try_recv() {
+                Ok(oui) => {
+                    if let Some((_, a)) = self.colis.take() {
+                        self.colis_decide(a, oui);
+                    }
+                    change = true;
+                }
+                // La question a été remplacée (une autre demande d'accord) : reposée plus tard.
+                Err(mpsc::TryRecvError::Disconnected) => {
+                    if let Some((_, a)) = self.colis.take() {
+                        crate::liaison::remettre(a);
+                    }
+                }
+                Err(mpsc::TryRecvError::Empty) => {}
+            }
+        }
+        if self.colis.is_none() && !self.busy && self.confirm.is_none() {
+            if let Some(a) = crate::liaison::arrivee() {
+                let (tx, rx) = mpsc::channel();
+                self.confirm = Some(a.question());
+                self.confirm_tx = Some(tx);
+                self.colis = Some((rx, a));
+                self.scroll = 0;
+                change = true;
+            }
+        }
+        change
+    }
+
+    fn colis_decide(&mut self, a: crate::liaison::Arrivee, oui: bool) {
+        use crate::liaison::Arrivee;
+        match a {
+            Arrivee::Texte { texte, .. } if oui => {
+                sorties::pousser(Sortie::Copier(texte));
+                self.signaler(true, t!("Copié : tu peux le coller.").into());
+            }
+            Arrivee::Texte { .. } => {}
+            Arrivee::Fichier { de, id, nom, .. } => {
+                if oui {
+                    self.signaler(true, t!("Je reçois {} de « {} »…", nom, de));
+                }
+                let tx = self.envoi_tx.clone();
+                std::thread::spawn(move || {
+                    if !oui {
+                        crate::liaison::laisser(&de, &id);
+                        return;
+                    }
+                    // Une réception n'appartient à aucune question au modèle.
+                    lkatta_coeur::demandes::adopter(u64::MAX);
+                    let _ = tx.send(match crate::liaison::prendre(&de, &id) {
+                        Ok(m) => (true, m),
+                        Err(e) => (false, t!("{} : pas reçu. {}", nom, e)),
+                    });
+                });
+            }
+        }
     }
 
     /// Un résultat d'envoi : dans le panneau s'il est ouvert, sinon dans la discussion.
@@ -839,9 +912,9 @@ impl Discussion {
             }
             Act::EnvoyerFichiers(nom) => {
                 self.envoi_vers = Some(nom.clone());
-                self.dire(true, t!("Choisis les fichiers à envoyer à « {} » (16 Mo au plus chacun) ; il faudra accepter là-bas.", nom));
+                self.dire(true, t!("Choisis les fichiers à envoyer à « {} » (2 Go au plus chacun) ; il faudra accepter là-bas.", nom));
                 self.choix = true;
-                sorties::pousser(Sortie::Choisir);
+                sorties::pousser(Sortie::Choisir(true));
             }
             Act::EnvoyerPresse(nom) => {
                 self.presse_vers = Some(nom.clone());
@@ -1075,6 +1148,7 @@ impl Discussion {
             self.signaler(ok, m);
             change = true;
         }
+        change |= self.colis_arrives();
         let etat = format!("{:?}", crate::liaison::etat());
         if etat != self.etat_vu {
             if etat.starts_with("Lie") {

@@ -252,9 +252,129 @@ fn a_montrer(cfg: &lkatta_coeur::config::LiaisonCfg, n: &lkatta_liaison::Notif) 
     cfg.recevoir && genre
 }
 
-/// Relève les notifications que chaque ordinateur lié garde pour cette tablette (elle n'écoute
-/// pas : docs/LIAISON.md, `releve`). Rend (titre, texte) de celles à montrer. Appelé par Java
-/// dans un fil à part, toutes les quelques minutes ; un ordinateur éteint est simplement sauté.
+/// Ce qu'un ordinateur lié a envoyé à cette tablette (relevé avec les notifications), en
+/// attendant que la discussion le propose : un texte à copier, un fichier à accepter.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Arrivee {
+    Texte { de: String, texte: String },
+    Fichier { de: String, id: String, nom: String, taille: u64 },
+}
+
+impl Arrivee {
+    /// La question posée dans la bulle (Oui / Non).
+    pub fn question(&self) -> String {
+        match self {
+            Arrivee::Texte { de, texte } => t!("Texte reçu de « {} » :\n« {} »\nLe copier dans le presse-papiers ?", de, lkatta_coeur::envoi::apercu(texte, 400)),
+            Arrivee::Fichier { de, nom, taille, .. } => t!("« {} » veut t'envoyer {} ({}). L'accepter ? Il ira dans Téléchargements › L Katta, sans être ouvert.", de, nom, lkatta_coeur::envoi::taille_lisible(*taille)),
+        }
+    }
+}
+
+static ARRIVEES: Mutex<std::collections::VecDeque<Arrivee>> = Mutex::new(std::collections::VecDeque::new());
+
+/// La prochaine chose arrivée d'un ordinateur lié, à proposer dans la bulle.
+pub fn arrivee() -> Option<Arrivee> {
+    ARRIVEES.lock().unwrap_or_else(|e| e.into_inner()).pop_front()
+}
+
+/// Remet en tête ce qui n'a pas pu être proposé jusqu'au bout.
+pub fn remettre(a: Arrivee) {
+    ARRIVEES.lock().unwrap_or_else(|e| e.into_inner()).push_front(a);
+}
+
+/// Fichier proposé déjà vu ici (il reste proposé là-bas jusqu'à l'accord ou au refus).
+fn deja_propose(id: &str) -> bool {
+    static VUS: Mutex<Vec<String>> = Mutex::new(vec![]);
+    let mut v = VUS.lock().unwrap_or_else(|e| e.into_inner());
+    if v.iter().any(|x| x == id) {
+        return true;
+    }
+    v.push(id.to_string());
+    if v.len() > 300 {
+        v.drain(..100);
+    }
+    false
+}
+
+/// Où arrivent les fichiers acceptés, avant que Java les range dans Téléchargements.
+pub fn dossier_recus() -> PathBuf {
+    lkatta_coeur::paths::data_dir().join("recus")
+}
+
+/// Plus gros fichier accepté ici (réglage `[liaison] fichier_max_mo`, 2 Go au plus).
+fn max_fichier() -> u64 {
+    lkatta_coeur::config::Config::load().liaison.fichier_max_mo.saturating_mul(1 << 20).min(lkatta_coeur::envoi::COLIS_MAX)
+}
+
+/// La personne a accepté le fichier `id` de l'ordinateur `de` : il est reçu, vérifié, puis
+/// Java le range dans Téléchargements › L Katta (`Sortie::Ranger`).
+pub fn prendre(de: &str, id: &str) -> Result<String, String> {
+    let l = locale()?;
+    let a = lie(&l, de)?;
+    let mut c = l.connecter(&a).map_err(|e| lkatta_coeur::distant::traduire(&e))?;
+    let p = lkatta_coeur::envoi::prendre(&mut c, &a.nom, id, &dossier_recus(), max_fichier())?;
+    l.noter(&format!("fichier reçu de {}", a.nom));
+    let nom = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    sorties::pousser(Sortie::Ranger { chemin: p.to_string_lossy().into_owned(), de: a.nom.clone() });
+    Ok(t!("Je range {} dans Téléchargements › L Katta…", nom))
+}
+
+/// La personne a refusé le fichier `id` : l'ordinateur `de` l'oublie.
+pub fn laisser(de: &str, id: &str) {
+    let Ok(l) = locale() else { return };
+    let Ok(a) = lie(&l, de) else { return };
+    if let Ok(mut c) = l.connecter(&a) {
+        let _ = lkatta_coeur::envoi::laisser(&mut c, id);
+    }
+}
+
+/// Fichiers rangés par Java (ou pas) : message pour la discussion.
+static RANGES: Mutex<Vec<(bool, String)>> = Mutex::new(vec![]);
+
+/// Java a rangé (ou pas) un fichier reçu de `de` ; `lieu` : où il est, vide en cas d'échec.
+pub fn range(de: &str, nom: &str, lieu: &str) {
+    let m = if lieu.is_empty() {
+        (false, t!("{} (de « {} ») n'a pas pu être rangé dans Téléchargements.", nom, de))
+    } else {
+        (true, t!("Fichier reçu de « {} » : {}, dans {}. Je ne l'ai pas ouvert : vérifie d'où il vient avant de l'ouvrir.", de, nom, lieu))
+    };
+    RANGES.lock().unwrap_or_else(|e| e.into_inner()).push(m);
+}
+
+pub fn ranges() -> Vec<(bool, String)> {
+    std::mem::take(&mut *RANGES.lock().unwrap_or_else(|e| e.into_inner()))
+}
+
+/// Les colis d'un ordinateur : textes et fichiers mis de côté pour la discussion, et une
+/// notification d'Android pour chacun (sans le contenu d'un fichier).
+fn colis_de(c: &mut lkatta_liaison::Canal, a: &Appareil, cfg: &lkatta_coeur::config::LiaisonCfg, v: &mut Vec<(String, String)>) {
+    let Ok(liste) = lkatta_coeur::envoi::colis(c) else { return };
+    let de = lkatta_coeur::distant::couper(&a.nom, 60);
+    for x in liste {
+        match x.genre.as_str() {
+            "texte" if cfg.presse_papiers => {
+                v.push((t!("{} · Texte reçu", de), lkatta_coeur::envoi::apercu(&x.texte, 300)));
+                ARRIVEES.lock().unwrap_or_else(|e| e.into_inner()).push_back(Arrivee::Texte { de: a.nom.clone(), texte: x.texte });
+            }
+            "fichier" if !deja_propose(&x.id) => {
+                let nom = lkatta_coeur::envoi::nom_sur(&x.nom);
+                if !cfg.fichiers || x.taille > max_fichier() {
+                    // Réglage coupé ici, ou trop gros : refusé tout de suite, sans rien recevoir.
+                    let _ = lkatta_coeur::envoi::laisser(c, &x.id);
+                    continue;
+                }
+                v.push((t!("{} veut t'envoyer un fichier", de), t!("{} ({}). Ouvre L Katta pour l'accepter ou le refuser.", nom, lkatta_coeur::envoi::taille_lisible(x.taille))));
+                ARRIVEES.lock().unwrap_or_else(|e| e.into_inner()).push_back(Arrivee::Fichier { de: a.nom.clone(), id: x.id, nom, taille: x.taille });
+            }
+            _ => {}
+        }
+    }
+}
+
+/// Relève ce que chaque ordinateur lié garde pour cette tablette (elle n'écoute pas :
+/// docs/LIAISON.md, `releve` et `colis`) : notifications, textes et fichiers envoyés. Rend
+/// (titre, texte) des notifications d'Android à montrer. Appelé par Java dans un fil à part,
+/// toutes les quelques minutes ; un ordinateur éteint est simplement sauté.
 pub fn relever() -> Vec<(String, String)> {
     let ordinateurs: Vec<Appareil> = appareils().into_iter().filter(|a| a.genre.ordinateur()).collect();
     if ordinateurs.is_empty() {
@@ -265,6 +385,7 @@ pub fn relever() -> Vec<(String, String)> {
     let mut v = vec![];
     for a in ordinateurs {
         let Ok(mut c) = l.connecter(&a) else { continue };
+        colis_de(&mut c, &a, &cfg, &mut v);
         let Ok(liste) = lkatta_coeur::distant::relever(&mut c, &a.nom) else { continue };
         for n in liste.into_iter().filter(|n| a_montrer(&cfg, n)) {
             let titre = format!("{} · {}", lkatta_coeur::distant::couper(&a.nom, 60), lkatta_coeur::distant::couper(&n.titre, 120));

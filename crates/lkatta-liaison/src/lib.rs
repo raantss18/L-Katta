@@ -33,6 +33,6 @@ pub use echange::{
     nouveau_code, nouveau_coffre, nouvelle_paire, pake, psk, publique_de, secret_de_paire, verification,
 };
 pub use erreur::Erreur;
-pub use liaison::{CONFIRMATION, Etat, INVITATION, Liaison};
+pub use liaison::{CONFIRMATION, Etat, INVITATION, Liaison, ecrire_prive};
 pub use trames::{Echeance, Flux, POIGNEE, ecrire_trame, lire_tout, lire_trame};
 pub use types::{Appareil, Genre, Notif, PORT, adresse_complete, lire_qr, privee, qr_modules, qr_texte, tailscale};

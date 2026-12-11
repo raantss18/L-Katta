@@ -24,6 +24,13 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   système) arrivent en notifications d'Android ; la tablette va les chercher toutes les deux
   minutes tant que l'app vit (ordinateur : boîte de 12 h). `lkatta liaison ecouter <texte>`
   garde une notification d'essai pour les tablettes liées.
+- Envoyer à une tablette liée : fichiers et texte copié sont gardés par l'ordinateur (12 h) et
+  proposés sur la tablette à son prochain relevé ; elle demande « Le copier ? » ou
+  « L'accepter ? », range les fichiers dans Téléchargements › L Katta sans les ouvrir.
+  `lkatta liaison envoyer <appareil> --texte <texte>` envoie un texte.
+- App Android (pas encore publiée) : envoyer à un ordinateur des fichiers jusqu'à 2 Go (16 Mo
+  auparavant).
+- Un « Arrêter » dans la bulle ne coupe plus un fichier qu'une tablette est en train de prendre.
 - Le code d'envoi, les vues de l'administration et l'émulation du terminal sont communs au
   bureau et à Android ; rien ne change à l'écran du bureau.
 

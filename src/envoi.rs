@@ -20,15 +20,12 @@ use std::sync::mpsc::{Sender, channel};
 use std::sync::{Mutex, OnceLock};
 use std::time::Instant;
 
-use base64::Engine;
-use base64::engine::general_purpose::STANDARD as B64;
-use blake2::{Blake2s256, Digest};
 use serde_json::{Value, json};
 
 use crate::liaison::{ACCORD, Appareil, Canal, Liaison};
 
 // Ce qui est commun avec Android (départ, noms, tailles, secrets) : lkatta_coeur::envoi.
-pub use lkatta_coeur::envoi::{MORCEAU, apercu, hexa, nom_sur, taille_lisible, texte_refuse, verifier_texte};
+pub use lkatta_coeur::envoi::{apercu, hexa, nom_sur, taille_lisible, texte_refuse, verifier_texte};
 /// Silence le plus long accepté entre deux morceaux (3 s dans les essais d'ici).
 const SILENCE: std::time::Duration = std::time::Duration::from_secs(if cfg!(test) { 3 } else { 60 });
 /// Place gardée libre sur le disque en plus de la taille du fichier.
@@ -152,20 +149,6 @@ pub fn dossier_recu(id: u64) -> Option<PathBuf> {
 
 // --- Petits outils -----------------------------------------------------------------------------
 
-/// Chemin libre : `rapport.pdf`, sinon `rapport (2).pdf`… (un lien cassé compte comme pris).
-fn chemin_libre(dossier: &Path, nom: &str) -> PathBuf {
-    let pris = |p: &Path| p.symlink_metadata().is_ok();
-    let p = dossier.join(nom);
-    if !pris(&p) {
-        return p;
-    }
-    let (base, ext) = match nom.rsplit_once('.') {
-        Some((b, e)) if !b.is_empty() => (b.to_string(), format!(".{e}")),
-        _ => (nom.to_string(), String::new()),
-    };
-    (2..10_000).map(|i| dossier.join(format!("{base} ({i}){ext}"))).find(|p| !pris(p)).unwrap_or(p)
-}
-
 /// Dossier où ranger les fichiers reçus : téléchargements de l'utilisateur, sous « L Katta ».
 pub fn dossier_reception() -> PathBuf {
     let home = crate::paths::home_dir();
@@ -232,6 +215,10 @@ fn envoyer_fichier_avec(l: &Liaison, a: &Appareil, chemin: &Path, regles: &crate
     let nom = chemin.file_name().or(reel.file_name()).map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let somme = lkatta_coeur::envoi::condense(&mut f)?;
     f.rewind().map_err(|e| e.to_string())?;
+    // Une tablette n'écoute pas : le fichier l'attend ici (le vrai chemin, revérifié à l'envoi).
+    if !a.genre.ordinateur() {
+        return garder_fichier(l, a, &nom, &reel, taille, somme);
+    }
     let mut c = l.connecter(a)?;
     let r = lkatta_coeur::envoi::envoyer_fichier(&mut c.0, &a.nom, &mut f, &nom, taille, &somme);
     l.noter(&match &r {
@@ -269,119 +256,6 @@ impl Drop for FinPoste {
     fn drop(&mut self) {
         postes().retain(|p| p.attente.id != self.0);
     }
-}
-
-/// Efface le fichier partiel si la réception n'aboutit pas (refus, coupure, délai, erreur).
-struct Partiel {
-    chemin: PathBuf,
-    garde: bool,
-}
-
-impl Drop for Partiel {
-    fn drop(&mut self) {
-        if !self.garde {
-            let _ = std::fs::remove_file(&self.chemin);
-        }
-    }
-}
-
-/// Échec d'une réception : raison (pour l'autre appareil) ; `suite` : le canal est encore en
-/// phase (l'erreur est vue à la fin), on peut continuer à l'écouter.
-struct Echec {
-    raison: &'static str,
-    suite: bool,
-}
-
-fn echec(raison: &'static str) -> Echec {
-    Echec { raison, suite: false }
-}
-
-/// Le dossier de réception : créé au besoin, jamais un lien vers ailleurs.
-fn preparer(dossier: &Path) -> std::io::Result<()> {
-    std::fs::create_dir_all(dossier)?;
-    let m = dossier.symlink_metadata()?;
-    if m.file_type().is_symlink() || !m.is_dir() {
-        return Err(std::io::Error::other("le dossier de réception n'est pas un vrai dossier"));
-    }
-    Ok(())
-}
-
-/// Fichier partiel neuf (`nom.part`, jamais un fichier existant ni un lien), droits 644.
-fn creer_partiel(dossier: &Path, nom: &str) -> std::io::Result<(std::fs::File, PathBuf)> {
-    use std::os::unix::fs::OpenOptionsExt as _;
-    let mut dernier = None;
-    for _ in 0..20 {
-        let p = chemin_libre(dossier, &format!("{nom}.part"));
-        match std::fs::OpenOptions::new().write(true).create_new(true).mode(0o644).open(&p) {
-            Ok(f) => return Ok((f, p)),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => dernier = Some(e),
-            Err(e) => return Err(e),
-        }
-    }
-    Err(dernier.unwrap_or_else(|| std::io::Error::other("pas de nom libre")))
-}
-
-/// Pose le fichier fini sous un nom libre, sans jamais écraser (lien dur : échoue si le nom
-/// est pris ; renommage seulement sur un disque sans liens durs, le nom venant d'être vu libre).
-fn poser(partiel: &Path, dossier: &Path, nom: &str) -> std::io::Result<PathBuf> {
-    for _ in 0..50 {
-        let cible = chemin_libre(dossier, nom);
-        match std::fs::hard_link(partiel, &cible) {
-            Ok(()) => {
-                let _ = std::fs::remove_file(partiel);
-                return Ok(cible);
-            }
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => continue,
-            Err(_) => {
-                std::fs::rename(partiel, &cible)?;
-                return Ok(cible);
-            }
-        }
-    }
-    Err(std::io::Error::other("pas de nom libre"))
-}
-
-/// Après l'accord : reçoit les morceaux dans un fichier partiel, vérifie, pose le fichier.
-fn recevoir_dans(c: &mut Canal, dossier: &Path, nom: &str, taille: u64, somme: &str) -> Result<PathBuf, Echec> {
-    use std::os::unix::fs::PermissionsExt as _;
-    preparer(dossier).map_err(|_| echec("ecriture"))?;
-    let (mut f, chemin) = creer_partiel(dossier, nom).map_err(|_| echec("ecriture"))?;
-    let mut partiel = Partiel { chemin, garde: false };
-    // L'accord ne part qu'une fois le fichier partiel créé : sinon rien n'est envoyé pour rien.
-    c.envoyer(&json!({"type": "accord", "morceau": MORCEAU})).map_err(|_| echec("coupure"))?;
-    c.delai(Some(SILENCE));
-    let mut h = Blake2s256::new();
-    let mut recu = 0u64;
-    loop {
-        let m = c.recevoir().map_err(|_| echec("coupure"))?;
-        match m["type"].as_str() {
-            Some("morceau") => {
-                let o = m["octets"].as_str().and_then(|o| B64.decode(o).ok()).ok_or_else(|| echec("taille"))?;
-                // Jamais plus que la taille annoncée et acceptée.
-                if o.is_empty() || recu + o.len() as u64 > taille {
-                    return Err(echec("taille"));
-                }
-                f.write_all(&o).map_err(|_| echec("ecriture"))?;
-                h.update(&o);
-                recu += o.len() as u64;
-            }
-            Some("fin") => break,
-            _ => return Err(echec("annule")),
-        }
-    }
-    if recu != taille {
-        return Err(Echec { raison: "taille", suite: true });
-    }
-    if !hexa(&h.finalize()).eq_ignore_ascii_case(somme) {
-        return Err(Echec { raison: "condense", suite: true });
-    }
-    f.sync_all().map_err(|_| Echec { raison: "ecriture", suite: true })?;
-    // Jamais exécutable, quel que soit le masque de création.
-    f.set_permissions(std::fs::Permissions::from_mode(0o644)).map_err(|_| Echec { raison: "ecriture", suite: true })?;
-    drop(f);
-    let fini = poser(&partiel.chemin, dossier, nom).map_err(|_| Echec { raison: "ecriture", suite: true })?;
-    partiel.garde = true;
-    Ok(fini)
 }
 
 /// Fichier proposé par l'appareil `de` : accord demandé ici, puis réception vérifiée.
@@ -426,7 +300,7 @@ pub(crate) fn accueillir_fichier(l: &Liaison, de: &str, m: &Value, c: &mut Canal
         l.noter(&format!("fichier de {de} refusé ici"));
         return refus(c, "refuse");
     }
-    match recevoir_dans(c, &r.dossier, &nom, taille, somme) {
+    match lkatta_coeur::envoi::recevoir_fichier(&mut c.0, &r.dossier, &nom, taille, somme, SILENCE) {
         Ok(chemin) => {
             let fini = chemin.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
             l.noter(&format!("fichier reçu de {de} ({taille} octets)"));
@@ -469,6 +343,9 @@ pub fn presse_courant() -> Result<String, String> {
 /// Envoie un texte à un appareil lié (jamais un secret ; vérifié encore là-bas).
 pub fn envoyer_texte(l: &Liaison, a: &Appareil, texte: &str) -> Result<String, String> {
     verifier_texte(texte).map_err(texte_refuse)?;
+    if !a.genre.ordinateur() {
+        return Ok(garder_texte(l, a, texte));
+    }
     let mut c = l.connecter(a)?;
     let r = lkatta_coeur::envoi::envoyer_texte(&mut c.0, &a.nom, texte);
     if r.is_ok() {
@@ -515,6 +392,172 @@ pub(crate) fn accueillir(l: &Liaison, m: &Value, c: &mut Canal) -> Result<(), St
         return accueillir_fichier(l, &de, m, c, &Reception::reglee(&cfg.liaison));
     }
     accueillir_texte(l, &de, m, c, cfg.liaison.presse_papiers, &|t| ranger_presse(t, &cfg.presse_papiers))
+}
+
+// --- Colis pour une tablette (elle n'écoute pas) --------------------------------------------------
+//
+// Une tablette ou un téléphone n'ouvre aucun port : ce qu'on lui envoie est gardé ici (fichier
+// `colis.json` du dossier de la liaison, droits 600 : le maki et la ligne de commande le
+// partagent), puis elle vient le chercher (`colis`). Un texte part avec la liste ; un fichier
+// n'est noté que par son chemin, relu et revérifié quand la personne l'accepte là-bas (`prendre`).
+
+/// Combien de temps un colis attend, et combien au plus par appareil.
+const GARDE_COLIS: i64 = 12 * 3600;
+const COLIS_PAR_APPAREIL: usize = 20;
+
+#[derive(serde::Serialize, serde::Deserialize, Clone)]
+struct ColisGarde {
+    /// Clé de l'appareil à qui il est destiné.
+    cle: String,
+    colis: lkatta_coeur::envoi::Colis,
+    /// Fichier : chemin choisi ici et condensé au moment de l'envoi.
+    #[serde(default)]
+    chemin: Option<PathBuf>,
+    #[serde(default)]
+    somme: String,
+}
+
+static COLIS_VERROU: Mutex<()> = Mutex::new(());
+
+fn maintenant() -> i64 {
+    chrono::Local::now().timestamp()
+}
+
+fn fichier_colis(l: &Liaison) -> PathBuf {
+    l.dossier().join("colis.json")
+}
+
+/// Lit, change et réécrit les colis (les trop vieux partent ; rien n'est écrit sans changement).
+fn colis_avec<R>(l: &Liaison, f: impl FnOnce(&mut Vec<ColisGarde>) -> R) -> R {
+    let _v = COLIS_VERROU.lock().unwrap_or_else(|e| e.into_inner());
+    let chemin = fichier_colis(l);
+    let brut = std::fs::read(&chemin).unwrap_or_default();
+    let mut v: Vec<ColisGarde> = serde_json::from_slice(&brut).unwrap_or_default();
+    v.retain(|g| maintenant() - g.colis.quand < GARDE_COLIS);
+    let r = f(&mut v);
+    let neuf = serde_json::to_vec(&v).unwrap_or_default();
+    if neuf != brut && !(brut.is_empty() && v.is_empty()) {
+        let _ = lkatta_liaison::ecrire_prive(&chemin, &neuf);
+    }
+    r
+}
+
+fn nouvel_id() -> String {
+    let mut b = [0u8; 9];
+    let _ = getrandom::fill(&mut b);
+    hexa(&b)
+}
+
+/// Garde un colis pour l'appareil `a` (le plus ancien part s'il y en a trop).
+fn deposer_colis(l: &Liaison, a: &Appareil, colis: lkatta_coeur::envoi::Colis, chemin: Option<PathBuf>, somme: String) {
+    let cle = a.cle.clone();
+    colis_avec(l, |v| {
+        v.push(ColisGarde { cle: cle.clone(), colis, chemin, somme });
+        while v.iter().filter(|g| g.cle == cle).count() > COLIS_PAR_APPAREIL {
+            if let Some(i) = v.iter().position(|g| g.cle == cle) {
+                v.remove(i);
+            }
+        }
+    });
+}
+
+/// Ce qu'on dit à la personne qui envoie à une tablette.
+fn garde_pour(a: &Appareil, quoi: &str) -> String {
+    t!("Gardé pour « {} » : {}. Elle le proposera à son prochain relevé (toutes les 2 minutes quand L Katta y est ouvert ; gardé 12 h).", a.nom, quoi)
+}
+
+/// Fichier pour une tablette : vérifié ici (règles, taille), noté avec son condensé.
+fn garder_fichier(l: &Liaison, a: &Appareil, nom: &str, chemin: &Path, taille: u64, somme: String) -> Result<String, String> {
+    if taille > lkatta_coeur::envoi::COLIS_MAX {
+        return Err(t!("Trop gros pour « {} » ({} au plus).", a.nom, taille_lisible(lkatta_coeur::envoi::COLIS_MAX)));
+    }
+    let colis = lkatta_coeur::envoi::Colis { id: nouvel_id(), genre: "fichier".into(), texte: String::new(), nom: nom.to_string(), taille, quand: maintenant() };
+    deposer_colis(l, a, colis, Some(chemin.to_path_buf()), somme);
+    l.noter(&format!("fichier gardé pour {} ({} octets)", a.nom, taille));
+    Ok(garde_pour(a, &format!("{nom} ({})", taille_lisible(taille))))
+}
+
+/// Texte pour une tablette (déjà vérifié : jamais un secret).
+fn garder_texte(l: &Liaison, a: &Appareil, texte: &str) -> String {
+    let colis = lkatta_coeur::envoi::Colis { id: nouvel_id(), genre: "texte".into(), texte: texte.to_string(), nom: String::new(), taille: texte.len() as u64, quand: maintenant() };
+    deposer_colis(l, a, colis, None, String::new());
+    l.noter(&format!("texte copié gardé pour {} ({} octets)", a.nom, texte.len()));
+    garde_pour(a, &format!("« {} »", apercu(texte, 80).replace('\n', " ")))
+}
+
+/// `colis` d'un appareil lié : sa liste, puis son accusé de réception (les textes partent).
+pub(crate) fn servir_colis(l: &Liaison, c: &mut Canal) -> Result<(), String> {
+    let Some(a) = l.connu(&c.distante) else { return Err("inconnu".into()) };
+    let liste: Vec<lkatta_coeur::envoi::Colis> = colis_avec(l, |v| v.iter().filter(|g| g.cle == a.cle).map(|g| g.colis.clone()).collect());
+    c.envoyer(&json!({"type": "colis", "liste": liste}))?;
+    let r = c.recevoir()?;
+    if r["type"] == "recu" {
+        let ids: Vec<String> = r["ids"].as_array().into_iter().flatten().filter_map(|i| i.as_str().map(str::to_string)).collect();
+        // Seuls les textes partent avec l'accusé de réception ; un fichier attend `prendre`.
+        let n = colis_avec(l, |v| {
+            let avant = v.len();
+            v.retain(|g| g.cle != a.cle || g.colis.genre != "texte" || !ids.contains(&g.colis.id));
+            avant - v.len()
+        });
+        if n > 0 {
+            l.noter(&format!("{n} texte(s) relevé(s) par {}", a.nom));
+        }
+    }
+    Ok(())
+}
+
+/// `laisser` : la personne a refusé ce fichier sur la tablette.
+pub(crate) fn servir_laisser(l: &Liaison, m: &Value, c: &Canal) -> Value {
+    let (Some(a), Some(id)) = (l.connu(&c.distante), m["id"].as_str()) else { return json!({"type": "ok"}) };
+    if colis_avec(l, |v| {
+        let avant = v.len();
+        v.retain(|g| g.cle != a.cle || g.colis.id != id);
+        avant != v.len()
+    }) {
+        l.noter(&format!("fichier refusé par {}", a.nom));
+    }
+    json!({"type": "ok"})
+}
+
+/// `prendre` : la personne a accepté ce fichier sur la tablette. Il est relu ici (mêmes règles
+/// qu'à l'envoi, même condensé), puis envoyé comme d'habitude ; il quitte la liste une fois reçu.
+pub(crate) fn servir_prendre(l: &Liaison, m: &Value, c: &mut Canal) -> Result<(), String> {
+    servir_prendre_avec(l, m, c, &crate::regles::load())
+}
+
+fn servir_prendre_avec(l: &Liaison, m: &Value, c: &mut Canal, regles: &crate::regles::Regles) -> Result<(), String> {
+    // Un envoi demandé par la tablette n'appartient à aucune question au modèle d'ici : un
+    // « Arrêter » de la bulle (passé ou en cours) ne le coupe pas.
+    crate::controle::adopter(u64::MAX);
+    let Some(a) = l.connu(&c.distante) else { return Err("inconnu".into()) };
+    let id = m["id"].as_str().unwrap_or("");
+    let g = colis_avec(l, |v| v.iter().find(|g| g.cle == a.cle && g.colis.id == id && g.colis.genre == "fichier").cloned());
+    let refus = |c: &mut Canal, r: &str| c.envoyer(&json!({"type": "refus", "raison": r}));
+    let Some(g) = g else { return refus(c, "introuvable") };
+    let Some(chemin) = g.chemin.clone() else { return refus(c, "introuvable") };
+    let ouvert = ouvrir_source(&chemin, regles).and_then(|(_, mut f, taille)| {
+        let somme = lkatta_coeur::envoi::condense(&mut f)?;
+        f.rewind().map_err(|e| e.to_string())?;
+        Ok((f, taille, somme))
+    });
+    let (mut f, taille, somme) = match ouvert {
+        Ok((f, t, s)) if t == g.colis.taille && s == g.somme => (f, t, s),
+        _ => {
+            colis_avec(l, |v| v.retain(|x| x.colis.id != g.colis.id));
+            l.noter(&format!("fichier pour {} : changé ou disparu depuis l'envoi", a.nom));
+            return refus(c, "change");
+        }
+    };
+    let r = lkatta_coeur::envoi::envoyer_fichier(&mut c.0, &a.nom, &mut f, &g.colis.nom, taille, &somme);
+    match &r {
+        Ok(_) => {
+            colis_avec(l, |v| v.retain(|x| x.colis.id != g.colis.id));
+            l.noter(&format!("fichier pris par {} ({} octets)", a.nom, taille));
+        }
+        Err(_) => l.noter(&format!("fichier pour {} : pas reçu", a.nom)),
+    }
+    // Le canal reste utilisable seulement si l'échange s'est fini proprement.
+    r.map(|_| ())
 }
 
 // --- Bulle du maki ---------------------------------------------------------------------------
@@ -592,7 +635,13 @@ pub fn lancer(nom: &str, pieces: &[PathBuf], dire: impl Fn(String) + Send + 'sta
     };
     let pieces = pieces.to_vec();
     let fichiers: Vec<String> = pieces.iter().map(|p| p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()).collect();
-    let debut = if pieces.is_empty() { t!("J'envoie le texte copié à « {} »…", vrai) } else { t!("J'envoie {} à « {} » : accepte là-bas (2 minutes par fichier)…", fichiers.join(", "), vrai) };
+    // Une tablette n'écoute pas : l'envoi l'attend ici, l'accord se donnera là-bas plus tard.
+    let tablette = crate::liaison::locale().ok().and_then(|l| appareil(&l, &vrai).ok()).is_some_and(|a| !a.genre.ordinateur());
+    let debut = match (pieces.is_empty(), tablette) {
+        (true, _) => t!("J'envoie le texte copié à « {} »…", vrai),
+        (false, true) => t!("Je garde {} pour « {} »…", fichiers.join(", "), vrai),
+        (false, false) => t!("J'envoie {} à « {} » : accepte là-bas (2 minutes par fichier)…", fichiers.join(", "), vrai),
+    };
     std::thread::spawn(move || {
         // Un envoi de la bulle n'appartient à aucune question au modèle : un « Arrêter » passé
         // (ou celui d'une réponse en cours) ne le coupe pas.
@@ -637,18 +686,25 @@ pub fn outil(nom: &str, a: &Value, host: &mut dyn crate::brain::Host) -> Result<
 
 // --- Ligne de commande ----------------------------------------------------------------------
 
-/// `lkatta liaison envoyer <appareil> <fichier>…`
+/// `lkatta liaison envoyer <appareil> <fichier>…` ou `… <appareil> --texte <texte>`
 pub fn cli(args: &[String]) -> Result<(), String> {
     let (Some(nom), true) = (args.first(), args.len() >= 2) else {
-        return Err(t!("usage : lkatta liaison envoyer <appareil> <fichier>…").into());
+        return Err(t!("usage : lkatta liaison envoyer <appareil> <fichier>… (ou --texte <texte>)").into());
     };
     let l = crate::liaison::locale()?;
     let a = appareil(&l, nom)?;
+    if args[1] == "--texte" {
+        let m = envoyer_texte(&l, &a, &args[2..].join(" "))?;
+        println!("{m}");
+        return Ok(());
+    }
     let ici = std::env::current_dir().unwrap_or_default();
     let mut echecs = 0;
     for f in &args[1..] {
         let p = if Path::new(f).is_absolute() { PathBuf::from(f) } else { ici.join(f) };
-        println!("{}", t!("{} : accepte sur « {} » (2 minutes)…", f, a.nom));
+        if a.genre.ordinateur() {
+            println!("{}", t!("{} : accepte sur « {} » (2 minutes)…", f, a.nom));
+        }
         match envoyer_fichier(&l, &a, &p) {
             Ok(m) => println!("{m}"),
             Err(e) => {
@@ -683,7 +739,10 @@ pub fn demander_cli() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use lkatta_coeur::envoi::{NOM_MAX, TEXTE_MAX};
+    use base64::Engine;
+    use base64::engine::general_purpose::STANDARD as B64;
+    use blake2::{Blake2s256, Digest};
+    use lkatta_coeur::envoi::{NOM_MAX, TEXTE_MAX, chemin_libre, poser, preparer};
     use std::time::Duration;
     use crate::liaison::{Etat, essai_paire};
     use std::net::SocketAddr;
@@ -793,6 +852,101 @@ mod tests {
             std::thread::sleep(Duration::from_millis(30));
         }
         false
+    }
+
+    /// Une tablette n'écoute pas : l'ordinateur A garde fichiers et textes pour B, qui vient les
+    /// chercher (`colis`) ; un texte part tout de suite, un fichier à `prendre` (revérifié) ou à
+    /// `laisser`. Rien d'un autre appareil ; un fichier changé depuis l'envoi n'est pas donné.
+    #[test]
+    fn colis_gardes_pour_une_tablette() {
+        crate::controle::adopter(u64::MAX);
+        let d = std::env::temp_dir().join(format!("lkatta-envoi-colis-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&d);
+        let a = essai_paire(&d.join("a"), "pc-a");
+        let b = essai_paire(&d.join("b"), "tablette-b");
+        let loc = SocketAddr::from(([127, 0, 0, 1], 0));
+        let moi = a.clone();
+        a.ecouter(
+            &[loc],
+            Arc::new(move |mut c: Canal| {
+                while let Ok(m) = c.recevoir() {
+                    let fait = match m["type"].as_str() {
+                        Some("colis") => servir_colis(&moi, &mut c),
+                        Some("prendre") => servir_prendre_avec(&moi, &m, &mut c, &crate::regles::Regles::default()),
+                        Some("laisser") => {
+                            let r = servir_laisser(&moi, &m, &c);
+                            c.envoyer(&r)
+                        }
+                        _ => break,
+                    };
+                    if fait.is_err() {
+                        break;
+                    }
+                }
+            }),
+        )
+        .unwrap();
+        b.ecouter(&[loc], Arc::new(|_c: Canal| {})).unwrap();
+        let (code, _) = a.inviter();
+        b.rejoindre(&a.ecoute.lock().unwrap()[0].to_string(), &code);
+        attendre(&a, |e| matches!(e, Etat::Verifier { .. }));
+        attendre(&b, |e| matches!(e, Etat::Verifier { .. }));
+        a.decider(true);
+        b.decider(true);
+        attendre(&a, |e| matches!(e, Etat::Lie { .. }));
+        attendre(&b, |e| matches!(e, Etat::Lie { .. }));
+        let (vers_b, vers_a) = (a.appareils().pop().unwrap(), b.appareils().pop().unwrap());
+
+        let src = d.join("src");
+        std::fs::create_dir_all(&src).unwrap();
+        let octets = contenu(300_000);
+        let (f1, f2) = (src.join("photo.bin"), src.join("refusé.txt"));
+        std::fs::write(&f1, &octets).unwrap();
+        std::fs::write(&f2, b"non merci").unwrap();
+        let m = garder_fichier(&a, &vers_b, "photo.bin", &f1, octets.len() as u64, somme(&octets)).unwrap();
+        assert!(m.contains("tablette-b") && m.contains("photo.bin"), "{m}");
+        garder_fichier(&a, &vers_b, "refusé.txt", &f2, 9, somme(b"non merci")).unwrap();
+        garder_texte(&a, &vers_b, "Rendez-vous à 15 h devant la gare");
+        // Pour un autre appareil : jamais montré à B.
+        let autre = Appareil { cle: "une-autre-cle".into(), ..vers_b.clone() };
+        garder_texte(&a, &autre, "pas pour B");
+        assert!(garder_fichier(&a, &vers_b, "énorme.iso", &f1, lkatta_coeur::envoi::COLIS_MAX + 1, String::new()).is_err());
+
+        let mut c = b.connecter(&vers_a).unwrap();
+        let liste = lkatta_coeur::envoi::colis(&mut c.0).unwrap();
+        let genres: Vec<(&str, &str)> = liste.iter().map(|x| (x.genre.as_str(), if x.genre == "texte" { x.texte.as_str() } else { x.nom.as_str() })).collect();
+        assert_eq!(genres, vec![("fichier", "photo.bin"), ("fichier", "refusé.txt"), ("texte", "Rendez-vous à 15 h devant la gare")]);
+        let (id1, id2) = (liste[0].id.clone(), liste[1].id.clone());
+        // Le texte est parti ; les fichiers attendent l'accord.
+        let liste = lkatta_coeur::envoi::colis(&mut c.0).unwrap();
+        assert_eq!(liste.len(), 2);
+        lkatta_coeur::envoi::laisser(&mut c.0, &id2).unwrap();
+        let recus = d.join("tablette");
+        let p = lkatta_coeur::envoi::prendre(&mut c.0, "pc-a", &id1, &recus, 1 << 20).unwrap();
+        assert_eq!((p.file_name().unwrap().to_str(), std::fs::read(&p).unwrap()), (Some("photo.bin"), octets.clone()));
+        drop(c);
+        let mut c = b.connecter(&vers_a).unwrap();
+        assert!(lkatta_coeur::envoi::colis(&mut c.0).unwrap().is_empty(), "pris et laissé : plus rien pour B");
+        // Déjà pris : plus proposé.
+        assert!(lkatta_coeur::envoi::prendre(&mut c.0, "pc-a", &id1, &recus, 1 << 20).unwrap_err().contains("ne le propose plus"));
+        drop(c);
+
+        // Changé depuis l'envoi : rien n'est donné, et le colis est oublié.
+        garder_fichier(&a, &vers_b, "photo.bin", &f1, octets.len() as u64, somme(&octets)).unwrap();
+        std::fs::write(&f1, b"autre chose").unwrap();
+        let mut c = b.connecter(&vers_a).unwrap();
+        let id = lkatta_coeur::envoi::colis(&mut c.0).unwrap()[0].id.clone();
+        assert!(lkatta_coeur::envoi::prendre(&mut c.0, "pc-a", &id, &recus, 1 << 20).unwrap_err().contains("a changé"));
+        assert!(lkatta_coeur::envoi::colis(&mut c.0).unwrap().is_empty());
+        // Trop gros pour la tablette : refusé avant tout contenu.
+        garder_fichier(&a, &vers_b, "x.bin", &f2, 9, somme(b"non merci")).unwrap();
+        let id = lkatta_coeur::envoi::colis(&mut c.0).unwrap()[0].id.clone();
+        assert!(lkatta_coeur::envoi::prendre(&mut c.0, "pc-a", &id, &recus, 4).is_err());
+        assert_eq!(ranges(&recus), vec!["photo.bin"], "rien d'autre, pas de .part");
+        // Le fichier des colis est privé.
+        use std::os::unix::fs::PermissionsExt as _;
+        assert_eq!(std::fs::metadata(fichier_colis(&a)).unwrap().permissions().mode() & 0o777, 0o600);
+        let _ = std::fs::remove_dir_all(&d);
     }
 
     /// Offre, accord, réception vérifiée ; jamais exécutable ; jamais écrasé ; nom nettoyé.
