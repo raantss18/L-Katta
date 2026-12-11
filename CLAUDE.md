@@ -232,7 +232,8 @@
   `adb shell appops set io.github.raantss18.lkatta SYSTEM_ALERT_WINDOW allow` ; taille de
   téléphone : `adb shell wm size 1080x2400` + `wm density 420`, puis `wm size reset` et
   `wm density reset`. APK : `tool/android-apk.sh` (arm64 + x86_64, icône par
-  `lkatta icone`, clé de débogage d'Android) → target/android/apk/. Essais : AVD `lkatta_tab`
+  `lkatta icone`, clé de l'app `release-keys/lkatta-android.p12` ; `LKATTA_APK_DEBUG=1` : clé de
+  débogage, essais seulement) → target/android/apk/lkatta-android-X.Y.Z.apk. Essais : AVD `lkatta_tab`
   (Pixel Tablet, android-36), port 5570, sans fenêtre (`emulator -avd lkatta_tab -port 5570
   -no-window`) ; jamais les AVD des autres projets. Aperçu sans émulateur :
   `LKATTA_APERCU=/chemin.png cargo test -p lkatta-android dessine`. Essais du crate : hôte dans un
@@ -283,3 +284,12 @@
   de la sortie de `lkatta liaison lier` (stdin par une fifo pour répondre « o »). Ne jamais
   lancer `cargo fetch` : il télécharge les paquets de toutes les plateformes (Windows compris) ;
   `cargo build` ne prend que ceux d'ici.
+  6j : publication. Vérification des versions commune dans `lkatta_coeur::maj` (clé publique,
+  `signature_valide`, `empreinte_attendue`, `verifier`, `paquet_de`, `chercher`, `telecharger`) ;
+  src/maj.rs garde l'installation du bureau. Android : `maj.rs` (`Etat`, `verifier`,
+  `installer`, `ronde` appelée par `Natif_releve`), sortie `installer` → `Installation.java`
+  (PackageInstaller ; Android demande l'accord). L'app a le numéro du bureau. Clé de l'app :
+  `tool/android-cle.sh`, lancé une seule fois (avec une autre clé, Android refuserait les mises
+  à jour). Essai de bout en bout sans publier (fait le 2026-12-11) : fausse version servie sur
+  cette machine, build d'essai signé débogage avec une clé publique d'essai, puis source remise
+  à l'identique et APK reconstruit.

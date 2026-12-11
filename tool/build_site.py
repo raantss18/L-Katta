@@ -3,7 +3,8 @@
 
 Le site est du HTML statique. Ce script y écrit ce qui change à chaque version, à partir de la liste des versions publiées
 sur GitHub (JSON de `gh api repos/<dépôt>/releases`) : numéro, date, taille, empreinte, liens de téléchargement de la
-dernière version qui a une AppImage, et un court résumé des nouveautés de la dernière version. Il écrit aussi version.json.
+dernière version qui a une AppImage, l'app Android (dernière version qui a un lkatta-android-*.apk, sinon « bientôt »),
+et un court résumé des nouveautés de la dernière version. Il écrit aussi version.json.
 Il remplit deux pages : site/index.html (français) et site/en/index.html (anglais, servie sous /en/, qui reprend
 style.css, app.js et img/ de la racine par des chemins ../).
 Les images du lémurien (img/lemuriens/) sont dessinées ensuite par l'application : `lkatta site-images _site/img/lemuriens`.
@@ -63,6 +64,14 @@ LANGUES = {
         'publiee': 'Publiée le',
         'cette_version': 'Notes complètes',
         'toutes': 'toutes les versions',
+        'android_titre': 'Tablette ou téléphone Android',
+        'android': ('<p><a href="{url}">Télécharger {nom}</a> (version {version}, {taille}, Android 8 ou plus récent).</p>'
+                    '<p>Ouvre ce fichier sur la tablette : Android demande d\'autoriser l\'installation. L\'app se lie '
+                    'ensuite à ton ordinateur par un code QR, et se met à jour depuis ses réglages (À propos), après '
+                    'avoir vérifié la signature de la version.</p>'
+                    '<p>Empreinte SHA-256 : <span class="empreinte">{sha256}</span></p>'),
+        'android_bientot': ('<p>L\'app pour tablette et téléphone arrive bientôt : le même maki, lié à ton ordinateur '
+                            'par un code QR. Elle sera proposée ici dès sa première version publiée.</p>'),
     },
     'en': {
         'modele': 'en/index.html',
@@ -79,6 +88,14 @@ LANGUES = {
         'publiee': 'Released',
         'cette_version': 'Full notes',
         'toutes': 'all releases',
+        'android_titre': 'Android tablet or phone',
+        'android': ('<p><a href="{url}">Download {nom}</a> (version {version}, {taille}, Android 8 or later).</p>'
+                    '<p>Open this file on the tablet: Android asks you to allow the installation. The app then links to '
+                    'your computer with a QR code, and updates from its settings (About), after checking the release '
+                    'signature.</p>'
+                    '<p>SHA-256 checksum: <span class="empreinte">{sha256}</span></p>'),
+        'android_bientot': ('<p>The app for tablets and phones is coming soon: the same maki, linked to your computer '
+                            'with a QR code. It will be offered here as soon as its first release is published.</p>'),
     },
 }
 
@@ -115,6 +132,35 @@ def derniere_appimage(rs):
             'archive': archive['browser_download_url'] if archive else None,
         }
     return None
+
+
+def dernier_apk(rs):
+    """La dernière version publiée qui contient l'app Android (lkatta-android-*.apk), ou None."""
+    for r in rs:
+        apk = next((a for a in r.get('assets', [])
+                    if a['name'].startswith('lkatta-android-') and a['name'].endswith('.apk')), None)
+        if apk:
+            return {
+                'version': numero(r),
+                'url': apk['browser_download_url'],
+                'nom': apk['name'],
+                'taille': apk['size'],
+                'sha256': (apk.get('digest') or '').removeprefix('sha256:'),
+            }
+    return None
+
+
+def html_android(apk, langue='fr') -> str:
+    """Bloc dépliable « Android » : le lien vers l'APK de la dernière version qui en a un, sinon « bientôt »."""
+    t = LANGUES[langue]
+    if apk:
+        corps = t['android'].format(url=e(apk['url']), nom=e(apk['nom']), version=e(apk['version']),
+                                    taille=t['taille'](apk['taille']), sha256=e(apk['sha256'] or t['sha_absente']))
+    else:
+        corps = t['android_bientot']
+    ouvert = ' open' if apk else ''
+    return (f'<details class="verifier" id="android"{ouvert}>\n      <summary>{t["android_titre"]}</summary>\n'
+            f'      {corps}\n    </details>')
 
 
 def en_ligne(texte: str) -> str:
@@ -216,6 +262,7 @@ def main():
         releases = []
     rs = publiees(releases)
     dernier = derniere_appimage(rs)
+    apk = dernier_apk(rs)
 
     out = Path(a.out)
     if out.exists():
@@ -242,6 +289,7 @@ def main():
                            APPIMAGE_URL=f'{DEPOT}/releases', APPIMAGE_NOM='LKatta-*-x86_64.AppImage',
                            ARCHIVE_URL=f'{DEPOT}/releases', RELEASE_URL=f'{DEPOT}/releases')
         valeurs['NOUVEAUTES'] = html_nouveautes(rs, langue)
+        valeurs['ANDROID'] = html_android(apk, langue)
 
         page = (SITE / t['modele']).read_text(encoding='utf-8')
         for cle, val in valeurs.items():
@@ -261,6 +309,8 @@ def main():
         'sha256': (dernier['sha256'] or None) if dernier else None,
         'archive': dernier['archive'] if dernier else None,
         'notes': dernier['url'] if dernier else f'{DEPOT}/releases',
+        'android': ({'version': apk['version'], 'apk': apk['url'], 'taille': apk['taille'],
+                     'sha256': apk['sha256'] or None} if apk else None),
         'construit': datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ'),
     }
     (out / 'version.json').write_text(json.dumps(version, ensure_ascii=False, indent=2) + '\n', encoding='utf-8')

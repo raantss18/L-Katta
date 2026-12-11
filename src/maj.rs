@@ -13,30 +13,8 @@ use serde_json::Value;
 
 use crate::paths;
 
-const REPO: &str = "raantss18/L-Katta";
-
-/// Clé publique Ed25519 des versions (la clé privée : `release-keys/ed25519.pem`, hors Git).
-const CLE_PUBLIQUE: [u8; 32] = [
-    0x52, 0x41, 0xc7, 0xcb, 0xe0, 0x1d, 0x0f, 0x06, 0xdf, 0x7c, 0x89, 0xcf, 0xd7, 0x5d, 0x7c, 0xec, 0x09, 0x6c, 0xc8, 0x44, 0x8c, 0x48, 0x41, 0xdd, 0x11, 0x1f,
-    0x31, 0x92, 0x50, 0x7d, 0x29, 0x29,
-];
-
-/// `sommes` (contenu de SHA256SUMS) est-il signé par `cle` ? `sig_b64` : 64 octets en base64.
-fn signature_valide(cle: &[u8; 32], sommes: &[u8], sig_b64: &str) -> bool {
-    use base64::Engine;
-    let Ok(sig) = base64::engine::general_purpose::STANDARD.decode(sig_b64.split_whitespace().collect::<String>()) else { return false };
-    let (Ok(pk), Ok(sig)) = (ed25519_compact::PublicKey::from_slice(cle), ed25519_compact::Signature::from_slice(&sig)) else { return false };
-    pk.verify(sommes, &sig).is_ok()
-}
-
-/// Empreinte attendue d'un fichier : la ligne de SHA256SUMS qui porte exactement son nom.
-fn empreinte_attendue(sommes: &str, nom: &str) -> Option<String> {
-    sommes.lines().find_map(|l| {
-        let (h, n) = l.split_once(char::is_whitespace)?;
-        let n = n.trim().trim_start_matches('*');
-        (n == nom && h.len() == 64 && h.chars().all(|c| c.is_ascii_hexdigit())).then(|| h.to_lowercase())
-    })
-}
+use lkatta_coeur::maj::{CLE_PUBLIQUE, DEPOT as REPO, empreinte_attendue, signature_valide};
+pub use lkatta_coeur::maj::newer;
 
 /// Vérifie un fichier téléchargé : signature des empreintes, puis empreinte de ce fichier.
 fn verifier(dir: &std::path::Path, nom: &str) -> Result<(), String> {
@@ -64,12 +42,6 @@ pub fn verifier_fichiers(sommes: &str, sig: &str) -> Result<(), String> {
 pub fn current() -> String {
     // LKATTA_FAUX_VERSION : uniquement pour essayer la mise à jour dans un dossier de test.
     std::env::var("LKATTA_FAUX_VERSION").unwrap_or_else(|_| env!("CARGO_PKG_VERSION").to_string())
-}
-
-/// « 0.0.10 » > « 0.0.9 » ; préfixe « v » ignoré.
-pub fn newer(remote: &str, local: &str) -> bool {
-    let parse = |v: &str| v.trim_start_matches('v').split('.').map(|x| x.parse::<u32>().unwrap_or(0)).collect::<Vec<_>>();
-    parse(remote) > parse(local)
 }
 
 #[derive(Debug, Clone)]
@@ -338,34 +310,5 @@ mod tests {
         let j = serde_json::to_string(&s).unwrap();
         assert_eq!(serde_json::from_str::<Suivi>(&j).unwrap(), s);
         assert_eq!(serde_json::from_str::<Suivi>("{}").unwrap(), Suivi::default());
-    }
-
-    #[test]
-    fn signature_and_checksums() {
-        use base64::Engine;
-        let kp = ed25519_compact::KeyPair::from_seed(ed25519_compact::Seed::new([7u8; 32]));
-        let sommes = b"aaaa  autre\n0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef  LKatta-0.2.1-x86_64.AppImage\n";
-        let sig = base64::engine::general_purpose::STANDARD.encode(kp.sk.sign(sommes, None).as_ref());
-        let pk: [u8; 32] = kp.pk.as_ref().try_into().unwrap();
-        assert!(signature_valide(&pk, sommes, &format!("{sig}\n")));
-        // Un octet changé, une autre clé, une signature abîmée : refus.
-        assert!(!signature_valide(&pk, b"aaaa  autre\n", &sig));
-        assert!(!signature_valide(&CLE_PUBLIQUE, sommes, &sig));
-        assert!(!signature_valide(&pk, sommes, "pas-du-base64"));
-        assert!(!signature_valide(&pk, sommes, ""));
-        let s = String::from_utf8_lossy(sommes);
-        assert_eq!(empreinte_attendue(&s, "LKatta-0.2.1-x86_64.AppImage").as_deref(), Some("0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"));
-        // Le nom doit être exact (un fichier absent de la liste n'est jamais accepté).
-        assert_eq!(empreinte_attendue(&s, "LKatta-0.2.1"), None);
-        assert_eq!(empreinte_attendue(&s, "autre"), None);
-    }
-
-    #[test]
-    fn versions() {
-        assert!(newer("v0.0.2", "0.0.1"));
-        assert!(newer("0.1.0", "0.0.9"));
-        assert!(newer("1.0.0", "0.9.9"));
-        assert!(!newer("v0.0.1", "0.0.1"));
-        assert!(!newer("0.0.1", "0.0.2"));
     }
 }

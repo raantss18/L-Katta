@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Publie la version de Cargo.toml, signée : tests, AppImage, archive, empreintes, signature
+# Publie la version de Cargo.toml, signée : tests, AppImage, archive, APK Android, empreintes, signature
 # Ed25519 de SHA256SUMS, étiquette Git, version GitHub.
 #
 #   tool/publier.sh notes.md        (notes de version, en Markdown)
@@ -57,6 +57,19 @@ if flatpak info --user org.flatpak.Builder >/dev/null 2>&1; then
 else
   echo "(org.flatpak.Builder absent : pas de paquet Flatpak pour $v)" >&2
 fi
+# App Android : APK signé par la clé de publication (tool/android-cle.sh), au même numéro.
+# Sans cette clé ou sans le SDK, la version part sans APK (jamais un APK signé « débogage »).
+apk_out=""
+if [ -f release-keys/lkatta-android.p12 ] && ls -d "$HOME"/Android/Sdk/ndk/* >/dev/null 2>&1; then
+  va="$(sed -n 's/^version = "\(.*\)"/\1/p' apps/lkatta-android/Cargo.toml | head -1)"
+  [ "$va" = "$v" ] || { echo "l'app Android est en $va, le bureau en $v : tool/version.py --bump les avance ensemble" >&2; exit 1; }
+  apk="$(LKATTA_APK_DEBUG=0 tool/android-apk.sh | tail -n1)"
+  apk_out="lkatta-android-$v.apk"
+  cp "$apk" "dist/$apk_out"
+  (cd dist && sha256sum "$apk_out" >> SHA256SUMS)
+else
+  echo "(clé Android ou SDK absent : pas d'APK pour $v)" >&2
+fi
 # Signature : 64 octets Ed25519 sur le contenu exact de SHA256SUMS, en base64.
 openssl pkeyutl -sign -inkey "$cle" -rawin -in dist/SHA256SUMS | base64 -w0 > dist/SHA256SUMS.sig
 echo >> dist/SHA256SUMS.sig
@@ -65,5 +78,5 @@ target/release/lkatta verifier-signature dist/SHA256SUMS dist/SHA256SUMS.sig
 
 git tag "v$v"
 git push origin main "v$v"
-gh release create "v$v" "$appimage" "dist/lkatta-$v-x86_64-linux.tar.gz" ${flatpak_out:+"dist/$flatpak_out"} ${depot_out:+"dist/$depot_out"} dist/SHA256SUMS dist/SHA256SUMS.sig --title "L Katta $v" --notes-file "$notes"
+gh release create "v$v" "$appimage" "dist/lkatta-$v-x86_64-linux.tar.gz" ${flatpak_out:+"dist/$flatpak_out"} ${depot_out:+"dist/$depot_out"} ${apk_out:+"dist/$apk_out"} dist/SHA256SUMS dist/SHA256SUMS.sig --title "L Katta $v" --notes-file "$notes"
 echo "Publié : v$v (signée)"

@@ -2,8 +2,8 @@
 """Passe à la version suivante : chaque chiffre va de 0 à 9, avec retenue (0.0.9 → 0.1.0).
 
     tool/version.py            affiche la version et la suivante
-    tool/version.py --bump     écrit la suivante dans Cargo.toml, Cargo.lock, CHANGELOG.md
-                               (« ## À venir » devient « ## X.Y.Z — date ») et le metainfo Flatpak
+    tool/version.py --bump     écrit la suivante dans Cargo.toml (bureau et app Android), Cargo.lock, CHANGELOG.md
+                               (« ## À venir » ou « ## Pas encore publié » devient « ## X.Y.Z — date ») et le metainfo Flatpak
 """
 import datetime
 import pathlib
@@ -38,7 +38,10 @@ def main() -> None:
     jour = datetime.date.today().isoformat()
     remplacer("Cargo.toml", rf'^version = "{re.escape(v)}"', f'version = "{s}"')
     remplacer("Cargo.lock", rf'(name = "lkatta"\nversion = "){re.escape(v)}"', rf'\g<1>{s}"')
-    remplacer("CHANGELOG.md", r"^## À venir$", f"## {s} — {jour}")
+    # L'app Android porte le même numéro (son APK est joint à la même version).
+    remplacer("apps/lkatta-android/Cargo.toml", rf'^version = "{re.escape(v)}"', f'version = "{s}"')
+    remplacer("Cargo.lock", rf'(name = "lkatta-android"\nversion = "){re.escape(v)}"', rf'\g<1>{s}"')
+    remplacer("CHANGELOG.md", r"^## (À venir|Pas encore publié)$", f"## {s} — {jour}")
     remplacer(
         "packaging/flatpak/io.github.raantss18.LKatta.metainfo.xml",
         r"^(\s*)<releases>\n",

@@ -193,9 +193,84 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
     - [ ] 6g. Fichiers : recherche, lecture, résumé, ménage
     - [ ] 6h. Mails et agenda
     - [ ] 6i. Assistant par défaut, tuile, partage, sélection de texte
-    - [ ] 6j. APK signé publié, mise à jour vérifiée
+    - [x] 6j. APK signé par la clé de l'app (`tool/android-cle.sh`, copie sur le NAS), joint aux
+      versions par `tool/publier.sh` (même numéro que le bureau, dans SHA256SUMS signé), mise à
+      jour vérifiée dans l'app (Réglages › À propos), bloc Android du site. Essayé sur
+      `lkatta_tab` avec une fausse version locale (2026-12-11). Reste : publier la première
+      version qui joint l'APK (avec l'accord d'Antsa)
     - [ ] 7. Palier 2 : service d'accessibilité, garde-fous, revue de sécurité d'abord
     - [ ] À trancher : la tablette d'essai ; téléphone ou tablette d'abord
+
+## App en trois sections, et fonctions de KDE Connect / Syncthing (demandé par Antsa le 2026-12-11)
+
+Pourquoi : la discussion de l'app est trop chargée (arrivées de fichiers, notifications, états
+des ordinateurs s'y mélangent aux questions). Et L Katta doit faire ce que font KDE Connect,
+Syncthing et les outils du même genre, en plus intelligent, sur la liaison chiffrée qui existe
+(docs/LIAISON.md), sans serveur. Réponses d'Antsa (2026-12-11) : Code = piloter l'ordinateur
+ET fichiers de la tablette ; Notifications = ordinateurs liés, fichiers et textes reçus,
+notifications de la tablette, état des appareils ; les quatre familles de fonctions sont
+voulues ; dossiers : piloter Syncthing s'il est là, sinon synchro intégrée.
+
+Ordre proposé (à confirmer par Antsa ; après 6j, qui touche les mêmes fichiers) :
+
+- [ ] A. Trois sections dans l'app : Discussion, Code, Notifications
+  - [ ] A1. Les trois sections en haut de la bulle ; les arrivées (« L'accepter ? », « Le
+        copier ? »), les notifications des ordinateurs et l'état des appareils quittent la
+        discussion pour Notifications (historique, pastille du nombre à voir)
+  - [ ] A2. Code : parler au côté Code du maki d'un ordinateur lié (il travaille là-bas, accords
+        demandés ici)
+  - [ ] A3. Temps réel : connexion gardée ouverte avec l'ordinateur tant que l'app vit (au lieu
+        du relevé toutes les 2 minutes) ; mesurer la batterie
+  - [ ] A4. Notifications de la tablette triées par le maki (= 6d ; autorisation « accès aux
+        notifications » d'Android)
+  - [ ] A5. Code sur les fichiers de la tablette (dossier choisi par la personne)
+- [ ] B. Presse-papiers partagé : ce qui est copié sur un appareil se colle sur l'autre, jamais
+      un secret (`secret`). Limite d'Android : une app ne lit le presse-papiers que lorsqu'elle
+      est à l'écran ; de la tablette vers l'ordinateur, ce sera donc à l'ouverture de la bulle
+      ou par le menu Partager.
+- [ ] C. Le téléphone sur l'ordinateur : batterie et état, faire sonner l'appareil, ses
+      notifications dans la bulle du bureau (après A4), SMS lus et réponse depuis le clavier
+      (= 6e, accord à chaque envoi)
+- [ ] D. Télécommande : médias de l'ordinateur (MPRIS), verrouiller, puis pavé tactile et
+      clavier (portail RemoteDesktop sous Wayland ; essais sans jamais injecter de touches sur
+      la session d'Antsa)
+- [ ] E. Dossiers synchronisés
+  - [ ] E1. Piloter Syncthing s'il est installé (le régler, le surveiller, expliquer ses conflits)
+  - [ ] E2. Synchro intégrée, par étapes : un sens d'abord (photos de la tablette vers
+        l'ordinateur), puis deux sens (index, reprise, conflits expliqués au lieu de copies en
+        double, Wi-Fi et charge, jamais les secrets)
+
+## Repli local rapide et fiable, d'après Colibrì (demandé par Antsa le 2026-12-11)
+
+Colibrì (Vincenzo Fornaro, github.com/JustVugg/colibri, Apache-2.0) : moteur local qui traite
+carte graphique, mémoire vive et disque comme une seule mémoire à étages ; ce qui sert le plus
+reste au chaud (appris de l'usage), le reste est lu à la demande, la suite est préchargée
+pendant que le calcul en cours tourne, et l'emplacement change la vitesse, jamais la réponse.
+Aujourd'hui, notre repli (crates/lkatta-coeur/src/moteur.rs, src/local.rs) essaie le modèle
+local EN DERNIER, après les échecs en ligne (jusqu'à 200 s perdues), et à froid (Ollama charge
+le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À faire après le bloc A :
+
+- [ ] F1. Hors ligne : aller droit au modèle local (réseau testé avant la chaîne, état gardé),
+      au lieu d'attendre les échecs en ligne
+- [ ] F2. Préchargement (le « lookahead » de Colibrì) : dès le premier signe de peine en ligne
+      (échec, premier mot qui tarde, réseau perdu), charger le modèle local en parallèle, pour
+      qu'il soit chaud quand son tour vient
+- [ ] F3. Course : si le premier mot en ligne tarde plus que le délai mesuré sur cette
+      machine, lancer le local en même temps et garder le premier qui écrit ; l'autre est
+      arrêté. Jamais pour une demande avec outils déjà lancés deux fois.
+- [ ] F4. Au chaud selon l'usage (le « hot set ») : garder le modèle en mémoire seulement
+      quand il va servir (réseau douteux, heures où il a servi), le rendre sinon ; jamais si
+      la mémoire libre manque (garde.rs)
+- [ ] F5. Mesurer au lieu de supposer : temps de chargement à froid, mots par seconde à chaud,
+      mémoire prise, sur CETTE machine ; choisir le modèle et ses réglages (part sur la carte
+      graphique, taille du contexte) d'après ces mesures et la mémoire libre du moment
+- [ ] F6. Contexte court pour le local : historique résumé, moins d'outils, pour répondre vite
+- [ ] F7. Fiabilité : essai du modèle après installation, délai de garde sur le premier mot,
+      reprise des téléchargements, et toujours dire quel modèle a répondu (jamais de repli
+      silencieux vers un modèle plus faible)
+- [ ] F8. Plus tard, à décider : Colibrì lui-même comme moteur facultatif sur les machines
+      de 16 Go et plus (ses petits modèles demandent 10 à 20 Go ; hors cible 8 Go ;
+      téléchargement à accorder)
 
 ## ✅ 0.0.1 — le maki est là
 

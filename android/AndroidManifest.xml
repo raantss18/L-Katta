@@ -19,6 +19,9 @@
          sans appareil photo, on tape l'adresse et le code. -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-feature android:name="android.hardware.camera.any" android:required="false" />
+    <!-- Mise à jour de l'app (6j) : l'APK vérifié est remis à l'installeur d'Android, qui
+         demande son accord à la personne à chaque fois. -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <application
         android:label="L Katta"
@@ -47,6 +50,9 @@
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.DeviceDefault.NoActionBar.Fullscreen" />
+        <receiver
+            android:name=".Installation$Recu"
+            android:exported="false" />
         <service
             android:name=".Flottant"
             android:exported="false"

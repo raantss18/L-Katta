@@ -139,6 +139,9 @@ final class BulleVue extends View {
                     montrerClavier(false);
                     hote.choisir(valeur.equals("1"));
                     break;
+                case "installer":
+                    Installation.lancer(getContext(), valeur);
+                    break;
                 case "scanner":
                     montrerClavier(false);
                     hote.scanner();

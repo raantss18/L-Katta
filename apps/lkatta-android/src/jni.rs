@@ -127,7 +127,9 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_pieces(mut env: JNI
 /// secondes) : « titre\u{2}texte » séparées par \u{1} ; vide s'il n'y a rien.
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_releve(env: JNIEnv, _: JClass) -> jstring {
-    let v = catch_unwind(crate::liaison::relever).unwrap_or_default();
+    let mut v = catch_unwind(crate::liaison::relever).unwrap_or_default();
+    // Avec le relevé : une version plus récente de l'app, cherchée une fois par jour au plus.
+    v.extend(catch_unwind(crate::maj::ronde).ok().flatten());
     let s = v.iter().map(|(t, x)| format!("{}\u{2}{}", t.replace(['\u{1}', '\u{2}'], " "), x.replace(['\u{1}', '\u{2}'], " "))).collect::<Vec<_>>().join("\u{1}");
     env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
 }
@@ -164,6 +166,13 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_qr(env: JNIEnv, _: 
 pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_qrLu(mut env: JNIEnv, _: JClass, texte: JString) {
     let t = chaine(&mut env, &texte);
     avec(|e| e.discussion.qr_lu(&t));
+}
+
+/// Android n'a pas installé la mise à jour (`Installation.java`) : son message.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_majRefusee(mut env: JNIEnv, _: JClass, message: JString) {
+    let m = chaine(&mut env, &message);
+    let _ = catch_unwind(AssertUnwindSafe(|| crate::maj::refusee(&m)));
 }
 
 /// Dossier où Java copie les fichiers joints.

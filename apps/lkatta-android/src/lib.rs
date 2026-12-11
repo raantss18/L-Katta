@@ -11,6 +11,7 @@ pub mod ecran;
 pub mod hote;
 pub mod jni;
 pub mod liaison;
+pub mod maj;
 pub mod qr;
 pub mod terminal;
 pub mod sorties;
@@ -48,6 +49,7 @@ pub fn demarrer(dossier: PathBuf, langue: &str) {
     lkatta_coeur::hote::installer(Box::new(hote::Android { dossier }));
     let cfg = lkatta_coeur::config::Config::load();
     regler_langue(&cfg.langue);
+    maj::nettoyer();
     // Catalogue des modèles gratuits : rafraîchi en arrière-plan s'il a plus de 12 h (comme
     // le démon du bureau), pour que la première question ne l'attende pas.
     if !cfg!(test) {

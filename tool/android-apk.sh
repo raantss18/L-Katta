@@ -4,11 +4,14 @@
 # (android/) par javac et d8, les ressources par aapt2, puis zipalign et apksigner.
 #
 # Il faut : la chaîne Rust de rustup avec les cibles Android, le NDK et les build-tools du SDK
-# (Android Studio), un JDK 17. Signature : clé de débogage d'Android (~/.android/debug.keystore)
-# tant que l'app n'est pas publiée (étape 6j : clé de publication, hors de Git).
+# (Android Studio), un JDK 17. Signature : clé de publication (release-keys/lkatta-android.p12,
+# hors Git, créée par tool/android-cle.sh ; mot de passe lu au trousseau, sinon dans
+# release-keys/android.properties). Sans elle, ou avec LKATTA_APK_DEBUG=1 : clé de débogage
+# d'Android (~/.android/debug.keystore), pour les essais seulement (jamais publiée).
+# Version : celle de l'app, la même que celle de l'ordinateur (tool/version.py les avance ensemble).
 #
 # Usage : tool/android-apk.sh [cible…]   (défaut : aarch64-linux-android x86_64-linux-android)
-# Sortie : target/android/apk/lkatta-<version>.apk
+# Sortie : target/android/apk/lkatta-android-<version>.apk (dernière ligne : son chemin)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 racine="$PWD"
@@ -71,9 +74,23 @@ javac -nowarn -Xlint:-options -source 1.8 -target 1.8 -bootclasspath "$jar" -d "
 cp "$travail/base.apk" "$travail/non-aligne.apk"
 (cd "$travail/dex" && zip -q -X "$travail/non-aligne.apk" classes.dex)
 (cd "$travail/apk" && zip -q -X -0 -r "$travail/non-aligne.apk" lib)
-sortie="$CARGO_TARGET_DIR/apk/lkatta-$version.apk"
+sortie="$CARGO_TARGET_DIR/apk/lkatta-android-$version.apk"
 "$outils/zipalign" -f -P 16 4 "$travail/non-aligne.apk" "$travail/aligne.apk"
-"$outils/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey \
-    --out "$sortie" "$travail/aligne.apk"
+ks="$racine/release-keys/lkatta-android.p12"
+if [ -f "$ks" ] && [ "${LKATTA_APK_DEBUG:-0}" != 1 ]; then
+    LKATTA_KS_MDP="$(secret-tool lookup lkatta cle-android 2>/dev/null || true)"
+    [ -n "$LKATTA_KS_MDP" ] || LKATTA_KS_MDP="$(sed -n 's/^storePassword=//p' "$racine/release-keys/android.properties" 2>/dev/null)"
+    [ -n "$LKATTA_KS_MDP" ] || { echo "mot de passe de la clé Android introuvable (trousseau : lkatta=cle-android)" >&2; exit 1; }
+    export LKATTA_KS_MDP
+    "$outils/apksigner" sign --ks "$ks" --ks-type PKCS12 --ks-key-alias lkatta --ks-pass env:LKATTA_KS_MDP \
+        --out "$sortie" "$travail/aligne.apk"
+    unset LKATTA_KS_MDP
+    echo "signé avec la clé de publication" >&2
+else
+    "$outils/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android --ks-key-alias androiddebugkey \
+        --out "$sortie" "$travail/aligne.apk"
+    echo "signé avec la clé de débogage (essais seulement)" >&2
+fi
 "$outils/apksigner" verify "$sortie"
-echo "$sortie ($(du -h "$sortie" | cut -f1))"
+du -h "$sortie" | cut -f1 >&2
+echo "$sortie"

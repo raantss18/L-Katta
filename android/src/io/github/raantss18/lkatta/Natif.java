@@ -49,6 +49,9 @@ final class Natif {
     /** Texte du code d'appairage trouvé dans une image en niveaux de gris, ou null (Scan). */
     static native String qr(byte[] gris, int largeur, int hauteur, int pas);
 
+    /** Android n'a pas installé la mise à jour : son message. */
+    static native void majRefusee(String message);
+
     /** Code QR lu : rejoindre l'ordinateur qui l'affiche. */
     static native void qrLu(String texte);
 

@@ -25,6 +25,7 @@ pub mod fils;
 pub mod flux;
 pub mod fr;
 pub mod hote;
+pub mod maj;
 pub mod markdown;
 pub mod memoire;
 pub mod moteur;

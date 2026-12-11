@@ -31,6 +31,9 @@ pub enum Sortie {
     /// Ouvrir l'appareil photo pour lire le code QR de l'ordinateur ; Java rend le texte par
     /// `Natif.qrLu`.
     Scanner,
+    /// APK d'une version plus récente, téléchargé et vérifié (dossier privé) : Java le remet à
+    /// l'installeur d'Android, qui demande son accord à la personne.
+    Installer(String),
 }
 
 static FILE: Mutex<Vec<Sortie>> = Mutex::new(vec![]);
@@ -58,6 +61,7 @@ pub fn encoder(v: &[Sortie]) -> String {
             Sortie::Identite => "identite\u{2}".to_string(),
             Sortie::LirePresse => "presse\u{2}".to_string(),
             Sortie::Scanner => "scanner\u{2}".to_string(),
+            Sortie::Installer(c) => format!("installer\u{2}{c}"),
             Sortie::Ranger { chemin, de } => format!("ranger\u{2}{chemin}\u{3}{}", de.replace(['\u{1}', '\u{2}', '\u{3}'], " ")),
         })
         .collect::<Vec<_>>()
@@ -73,6 +77,6 @@ mod tests {
         let v = [Sortie::Ouvrir("https://exemple.org".into()), Sortie::Clavier(true), Sortie::Fermer, Sortie::Flottant(false), Sortie::Langue("en".into())];
         assert_eq!(encoder(&v), "ouvrir\u{2}https://exemple.org\u{1}clavier\u{2}1\u{1}fermer\u{2}\u{1}flottant\u{2}0\u{1}langue\u{2}en");
         assert_eq!(encoder(&[]), "");
-        assert_eq!(encoder(&[Sortie::Choisir(true), Sortie::Ranger { chemin: "/d/a.pdf".into(), de: "pc\u{2}x".into() }, Sortie::Scanner]), "choisir\u{2}1\u{1}ranger\u{2}/d/a.pdf\u{3}pc x\u{1}scanner\u{2}");
+        assert_eq!(encoder(&[Sortie::Choisir(true), Sortie::Ranger { chemin: "/d/a.pdf".into(), de: "pc\u{2}x".into() }, Sortie::Scanner, Sortie::Installer("/d/maj/a.apk".into())]), "choisir\u{2}1\u{1}ranger\u{2}/d/a.pdf\u{3}pc x\u{1}scanner\u{2}\u{1}installer\u{2}/d/maj/a.apk");
     }
 }

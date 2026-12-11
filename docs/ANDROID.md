@@ -227,6 +227,21 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
 - **6h. Mails et agenda** : notifications, agenda du système, mails complets par un ordinateur lié.
 - **6i. Portes d'entrée** : assistant par défaut, tuile, partage, sélection de texte.
 - **6j. Publication** : APK signé, mise à jour vérifiée, page du site.
+  Fait : l'app porte le numéro du bureau (`tool/version.py --bump` avance les deux) ; l'APK
+  `lkatta-android-X.Y.Z.apk` est signé par la clé de l'app (`release-keys/lkatta-android.p12`,
+  hors Git, créée une fois par `tool/android-cle.sh`, mot de passe au trousseau ; la perdre
+  empêche toute mise à jour par-dessus l'app installée) et joint à la version par
+  `tool/publier.sh`, avec son empreinte dans `SHA256SUMS` signé Ed25519. Dans l'app
+  (`maj.rs`, vérification commune `lkatta_coeur::maj`) : Réglages › À propos › « Vérifier
+  maintenant », et une recherche par jour au plus avec le relevé (une notification par
+  version). « Installer la X » télécharge l'APK dans le dossier privé, vérifie la signature
+  de `SHA256SUMS` puis le SHA-256 du fichier, et le remet à l'installeur d'Android
+  (`Installation.java`, PackageInstaller, permission `REQUEST_INSTALL_PACKAGES`) : Android
+  demande l'accord de la personne à chaque fois et refuse un APK signé par une autre clé.
+  Rien ne s'installe en silence ; un fichier refusé est effacé. Le site montre l'APK de la
+  dernière version qui en a un (`tool/build_site.py`, bloc « Android »), sinon « bientôt ».
+  Un APK d'essai signé par la clé de débogage (`LKATTA_APK_DEBUG=1`) doit être désinstallé
+  avant d'installer la version signée.
 - **7. Palier 2** : service d'accessibilité, avec ses garde-fous, après une revue de sécurité.
 
 ## Points ouverts

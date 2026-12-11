@@ -4,6 +4,10 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- App Android : l'APK est signé par la clé de l'app et joint aux versions, au même numéro que
+  le bureau ; le site le propose. L'app cherche sa mise à jour (Réglages › À propos, et une
+  fois par jour), vérifie la signature de la version et l'empreinte du fichier, puis Android
+  demande l'accord avant d'installer.
 - App Android (pas encore publiée) : le maki du bord se cache pendant une vidéo ou un jeu en
   plein écran et pendant un appel, puis revient ; sa notification suit la langue choisie dans
   les réglages.

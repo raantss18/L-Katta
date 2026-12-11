@@ -86,6 +86,8 @@ pub struct Discussion {
     pub fini: bool,
     /// Rafraîchissement du catalogue des modèles en cours.
     catalogue_rx: Option<Receiver<(bool, String)>>,
+    /// Dernier état de la mise à jour dessiné (`maj::tour`).
+    maj_tour: u64,
     /// Ordinateur lié qui répond à la place du moteur gratuit (« sur : … »).
     pub distant: Option<String>,
     /// Ordinateurs liés (relus après chaque appairage ou retrait).
@@ -148,6 +150,7 @@ impl Discussion {
             superposition: false,
             fini: false,
             catalogue_rx: None,
+            maj_tour: 0,
             distant: None,
             lies: crate::liaison::appareils().into_iter().map(|a| a.nom).collect(),
             etat_vu: String::new(),
@@ -884,6 +887,8 @@ impl Discussion {
                     self.dire(false, e);
                 }
             }
+            Act::VerifierMaj => crate::maj::verifier(),
+            Act::InstallerMaj => crate::maj::installer(),
             Act::LireQr => {
                 if let Some(p) = &mut self.panneau {
                     p.focus = None;
@@ -1145,6 +1150,11 @@ impl Discussion {
                 self.dire(ok, m);
                 change = true;
             }
+        }
+        let tour = crate::maj::tour();
+        if tour != self.maj_tour {
+            self.maj_tour = tour;
+            change = true;
         }
         // Le maki d'un ordinateur lié vient d'ouvrir une commande dans son terminal.
         if let Some(n) = crate::liaison::terminal_annonce() {
@@ -1410,7 +1420,31 @@ impl Vue for Discussion {
                 }
             }
             2 => self.onglet_appareils(ui),
-            _ => reglages::apropos(ui, &t!("Version {} pour Android · licence Apache-2.0. Le petit lémurien assistant, dans ta poche.", env!("CARGO_PKG_VERSION"))),
+            _ => {
+                use crate::maj::Etat as M;
+                ui.section(t!("Mises à jour"));
+                let verifier = (t!("Vérifier maintenant"), Act::VerifierMaj, false);
+                match crate::maj::etat() {
+                    M::Rien => ui.buttons(&[verifier]),
+                    M::Recherche => ui.note(t!("Je regarde sur GitHub…")),
+                    M::AJour => {
+                        ui.note(&t!("Tu as la dernière version ({}).", crate::maj::version()));
+                        ui.buttons(&[verifier]);
+                    }
+                    M::Disponible(p) => {
+                        ui.note(&t!("Version {} disponible.", p.version));
+                        ui.note(t!("Je la télécharge, je vérifie sa signature, puis Android te demande de l'installer. L'app se ferme pendant l'installation : rouvre-la ensuite."));
+                        ui.buttons(&[(&t!("Installer la {}", p.version), Act::InstallerMaj, true), verifier]);
+                    }
+                    M::Telechargement(v) => ui.note(&t!("Je télécharge la version {}…", v)),
+                    M::Remise(v) => ui.note(&t!("Version {} téléchargée et vérifiée : Android te demande de l'installer.", v)),
+                    M::Echec(m) => {
+                        ui.note(&t!("Mise à jour impossible : {}", m));
+                        ui.buttons(&[verifier]);
+                    }
+                }
+                reglages::apropos(ui, &t!("Version {} pour Android · licence Apache-2.0. Le petit lémurien assistant, dans ta poche.", env!("CARGO_PKG_VERSION")));
+            }
         }
     }
     fn etape_accueil(&self, _ui: &mut Ui, _e: usize) {}
