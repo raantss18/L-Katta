@@ -18,7 +18,6 @@ use lkatta_bulle::terminal::{Act as TermAct, Terminal as _};
 use lkatta_bulle::vue::Vue;
 use lkatta_coeur::config::Config;
 use lkatta_coeur::especes::Espece;
-use lkatta_coeur::fils::Entry;
 
 use crate::bord::{Bord, Humeur};
 use crate::discussion::Discussion;
@@ -382,6 +381,10 @@ impl Ecran {
             if d.histo.is_some() {
                 self.clavier_ouvert(true);
             }
+        } else if lay.colonne_tout.is_some_and(|r| hit(r, p)) {
+            d.panneau = None;
+            d.basculer_histo();
+            self.clavier_ouvert(true);
         } else if lay.avis.is_some_and(|r| hit(r, p)) {
             d.ouvrir_avis();
         } else if lay.avis_effacer.is_some_and(|r| hit(r, p)) {
@@ -431,7 +434,7 @@ impl Ecran {
             }
         } else if let Some((_, t)) = lay.copy.iter().find(|(r, _)| hit(*r, p)) {
             sorties::pousser(Sortie::Copier(t.clone()));
-            d.entries.push(Entry::Info(t!("Réponse copiée dans le presse-papiers.").into()));
+            d.bref(t!("Réponse copiée dans le presse-papiers."));
         } else if hit(lay.input, p) || lay.histo_champ.is_some_and(|r| hit(r, p)) {
             if let Some(pn) = &mut d.panneau {
                 pn.focus = None;

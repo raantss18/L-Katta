@@ -230,6 +230,12 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   discussion n'en reçoit plus ; en tête, l'état de chaque ordinateur lié. Fait (A2) : la section
   Code fait travailler le maki d'un ordinateur lié dans un projet de là-bas, accords demandés
   sur la tablette. Suite dans docs/TODO.md (A3 à A5).
+- **Fils rangés (A6)** : `Vue::colonne_fils` / `fils_colonne` / `marque_fil` / `non_lus` /
+  `statut` (défauts vides : le bureau ne change pas) ; `draw_colonne` dans lkatta-bulle, montrée
+  seulement si la bulle fait au moins 640 px logiques. Côté app : `Discussion::bref` (ligne
+  d'état), `info` (une ligne d'information va à la ligne d'état), `detacher` / `rattacher` /
+  `suivre_fond` / `finir_en_fond` (réponse qui continue dans un autre fil, enregistrée sur le
+  disque, fil marqué non lu), arrêt par numéro (`demandes::arreter_numero`).
 - **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`. Fait
   (A4) : `Ecoute.java` (NotificationListenerService, lancé par Android seulement si la
   personne donne « l'accès aux notifications » ; il démarre Rust lui-même) →

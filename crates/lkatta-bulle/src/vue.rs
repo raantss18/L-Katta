@@ -10,7 +10,7 @@ use lkatta_coeur::config::Config;
 use lkatta_coeur::fils::{Entry, Fil, Resume};
 
 use crate::draw::Ui;
-use crate::etat::{CATS, Histo, ONGLETS, Panneau, Picker};
+use crate::etat::{CATS, Histo, Marque, ONGLETS, Panneau, Picker};
 use crate::saisie::Saisie;
 use crate::terminal::Terminal;
 
@@ -68,6 +68,34 @@ pub trait Vue {
     /// Section « Notifications » à côté de Discussion et Code (Android) : ouverte ?, nombre de
     /// lignes pas encore vues. Sans section (bureau) : rien.
     fn avis(&self) -> Option<(bool, usize)> {
+        None
+    }
+
+    /// Colonne des fils à gauche (tablette) : la plateforme la veut-elle maintenant ? Le dessin
+    /// ne la montre que si la bulle est assez large, et jamais sur le bureau (défaut).
+    fn colonne_fils(&self) -> bool {
+        false
+    }
+
+    /// Fils de la colonne : ceux de la section ouverte, du plus récent au plus ancien.
+    fn fils_colonne(&self) -> Vec<Resume> {
+        vec![]
+    }
+
+    /// Marque d'un fil : réponse pas encore lue, réponse en cours, accord attendu.
+    fn marque_fil(&self, _id: &str) -> Option<Marque> {
+        None
+    }
+
+    /// Fils d'une section qui ont du nouveau (réponse arrivée ou accord attendu) ailleurs que
+    /// dans le fil ouvert.
+    fn non_lus(&self, _cote: Cote) -> usize {
+        0
+    }
+
+    /// Ligne d'état au-dessus de la saisie (aide de la section, accord donné, envoi en cours…) :
+    /// ce qui ne mérite pas de rester dans le fil.
+    fn statut(&self) -> Option<String> {
         None
     }
 

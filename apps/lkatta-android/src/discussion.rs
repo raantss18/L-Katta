@@ -37,6 +37,26 @@ enum Work {
     Done(Result<String, String>, Vec<Value>),
 }
 
+/// Une réponse qui continue dans un autre fil : on en a ouvert un autre pendant qu'elle
+/// s'écrivait. Ses étapes s'ajoutent au fil, qui reçoit la réponse sur le disque ; on la
+/// retrouve en rouvrant le fil (et un accord demandé entre-temps attend là).
+struct EnFond {
+    fil: String,
+    cote: Cote,
+    rx: Receiver<Work>,
+    /// Numéro de la demande (« Arrêter » n'arrête qu'elle).
+    n: u64,
+    debut: Option<Instant>,
+    question: String,
+    etapes: Vec<String>,
+    /// Étapes arrivées depuis (pas encore dans le fil enregistré).
+    nouvelles: Vec<Entry>,
+    confirm: Option<(String, Sender<bool>)>,
+}
+
+/// Temps pendant lequel la ligne d'état reste affichée.
+const STATUT_DUREE: Duration = Duration::from_secs(12);
+
 struct WorkHost(Sender<Work>);
 
 impl Host for WorkHost {
@@ -128,6 +148,19 @@ pub struct Discussion {
     etats_vus: Option<Instant>,
     /// Texte ou fichier d'un ordinateur lié proposé en ce moment (Oui / Non dans la bulle).
     colis: Option<(Receiver<bool>, crate::liaison::Arrivee)>,
+    /// Numéro de la demande en cours (« Arrêter » n'arrête qu'elle, pas celles des autres fils).
+    demande_n: u64,
+    /// Réponses qui continuent dans d'autres fils.
+    en_fond: Vec<EnFond>,
+    /// Fils où une réponse est arrivée pendant qu'on était ailleurs, et leur section.
+    non_lus: std::collections::BTreeMap<String, Cote>,
+    /// Ligne d'état (hors du fil) et son heure.
+    statut: Option<(String, Instant)>,
+    /// Fils de la colonne, relus quand un fil change (`None` : à relire).
+    colonne: std::cell::RefCell<Option<(Cote, Vec<Resume>)>>,
+    /// Titres trouvés pour les fils finis en arrière-plan.
+    titres_tx: Sender<(String, String)>,
+    titres_rx: Receiver<(String, String)>,
 }
 
 impl Discussion {
@@ -139,6 +172,7 @@ impl Discussion {
         let history = std::mem::take(&mut fil.history);
         let (envoi_tx, envoi_rx) = mpsc::channel();
         let (fond_tx, fond_rx) = mpsc::channel();
+        let (titres_tx, titres_rx) = mpsc::channel();
         let mut d = Self {
             cfg,
             input: Saisie::default(),
@@ -188,6 +222,13 @@ impl Discussion {
             terminal: None,
             term_taille: (60, 14),
             colis: None,
+            demande_n: 0,
+            en_fond: vec![],
+            non_lus: Default::default(),
+            statut: None,
+            colonne: Default::default(),
+            titres_tx,
+            titres_rx,
         };
         d.accueillir();
         d
@@ -209,11 +250,154 @@ impl Discussion {
         fils::enregistrer(&mut f);
         self.fil.titre = f.titre;
         self.fil.maj = f.maj;
+        self.colonne.replace(None);
+    }
+
+    /// Ligne d'état : ce qui ne mérite pas de rester dans le fil (aide, accord donné, envoi…).
+    pub fn bref(&mut self, t: impl Into<String>) {
+        self.statut = Some((t.into(), Instant::now()));
+    }
+
+    /// Une ligne d'information va à la ligne d'état ; le reste (réponse, erreur) dans le fil.
+    fn info(&mut self, e: Entry) {
+        match e {
+            Entry::Info(t) => self.bref(t),
+            e => {
+                self.entries.push(e);
+                self.scroll = 0;
+            }
+        }
+    }
+
+    /// La réponse en cours continue en arrière-plan : on change de fil.
+    fn detacher(&mut self) {
+        let Some(rx) = self.rx.take() else { return };
+        let question = self.history.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("").to_string();
+        self.en_fond.push(EnFond {
+            fil: self.fil.id.clone(),
+            cote: self.fil.cote,
+            rx,
+            n: self.demande_n,
+            debut: self.debut.take(),
+            question,
+            etapes: std::mem::take(&mut self.etapes),
+            nouvelles: vec![],
+            confirm: self.confirm.take().zip(self.confirm_tx.take()),
+        });
+        // Plus de demande en cours ici : « Arrêter » ne doit pas viser celle qui part.
+        self.demande_n = 0;
+        self.busy = false;
+        self.flux.clear();
+        self.question_saisie = None;
+        self.en_file.clear();
+        memoire::en_cours_fin();
+    }
+
+    /// Le fil ouvert avait une réponse en arrière-plan : elle revient ici.
+    fn rattacher(&mut self) {
+        let Some(i) = self.en_fond.iter().position(|t| t.fil == self.fil.id) else { return };
+        let t = self.en_fond.remove(i);
+        self.entries.extend(t.nouvelles);
+        self.rx = Some(t.rx);
+        self.busy = true;
+        self.debut = t.debut;
+        self.etapes = t.etapes;
+        self.demande_n = t.n;
+        if let Some((q, tx)) = t.confirm {
+            self.confirm = Some(q);
+            self.confirm_tx = Some(tx);
+        }
+    }
+
+    /// Suit les réponses des autres fils ; rend vrai si quelque chose a changé.
+    fn suivre_fond(&mut self) -> bool {
+        let mut change = false;
+        let mut finis = vec![];
+        for (i, t) in self.en_fond.iter_mut().enumerate() {
+            loop {
+                match t.rx.try_recv() {
+                    Ok(Work::Ev(Event::Tool(_, s))) => {
+                        let s = format!("› {s}");
+                        t.etapes.push(s.clone());
+                        t.nouvelles.push(Entry::Info(s));
+                    }
+                    Ok(Work::Ev(Event::ToolDone(_, a))) if !a.is_empty() => {
+                        let s = format!("  ↳ {a}");
+                        t.etapes.push(s.clone());
+                        t.nouvelles.push(Entry::Info(s));
+                    }
+                    Ok(Work::Ev(_)) => {}
+                    Ok(Work::Confirm(q, tx)) => {
+                        t.confirm = Some((q, tx));
+                        change = true;
+                    }
+                    Ok(Work::Done(r, h)) => {
+                        finis.push((i, r, h));
+                        break;
+                    }
+                    Err(mpsc::TryRecvError::Empty) => break,
+                    Err(mpsc::TryRecvError::Disconnected) => {
+                        finis.push((i, Err(t!("La réponse s'est interrompue.").to_string()), vec![]));
+                        break;
+                    }
+                }
+            }
+        }
+        for (i, r, h) in finis.into_iter().rev() {
+            let t = self.en_fond.remove(i);
+            self.finir_en_fond(t, r, h);
+            change = true;
+        }
+        while let Ok((id, titre)) = self.titres_rx.try_recv() {
+            fils::renommer(&id, &titre);
+            if id == self.fil.id {
+                self.fil.titre = titre;
+            }
+            self.colonne.replace(None);
+            change = true;
+        }
+        change
+    }
+
+    /// Une réponse d'un autre fil est arrivée : elle va dans ce fil, marqué non lu.
+    fn finir_en_fond(&mut self, t: EnFond, r: Result<String, String>, hist: Vec<Value>) {
+        let Some(mut f) = fils::charger(&t.fil) else { return };
+        f.entries.extend(t.nouvelles);
+        match r {
+            Ok(rep) => {
+                let rep = if rep.is_empty() { t!("(réponse vide)").to_string() } else { rep };
+                memoire::journaliser_etapes(&t.question, &rep, &t.etapes);
+                if !hist.is_empty() {
+                    f.history = hist;
+                }
+                f.entries.push(Entry::Maki(rep));
+            }
+            Err(e) if demandes::est_arret(&e) => {}
+            Err(e) => f.entries.push(Entry::Error(e)),
+        }
+        if f.entries.len() > ENTREES_MAX {
+            let cut = f.entries.len() - ENTREES_MAX;
+            f.entries.drain(..cut);
+        }
+        let titrer = fils::questions_dans(&f.entries) == 1 && f.titre.trim().is_empty();
+        fils::enregistrer(&mut f);
+        if titrer {
+            let (tx, id, h) = (self.titres_tx.clone(), f.id.clone(), f.history.clone());
+            std::thread::spawn(move || {
+                if let Ok(t) = fils::titrer(&h) {
+                    let _ = tx.send((id, t));
+                }
+            });
+        }
+        self.non_lus.insert(t.fil, t.cote);
+        self.colonne.replace(None);
+        self.fini = true;
     }
 
     fn charger_fil(&mut self, mut f: Fil) {
+        // Une réponse en cours continue dans son fil, en arrière-plan.
         if self.busy {
-            self.arreter();
+            self.detacher();
         }
         self.sauver();
         self.entries = std::mem::take(&mut f.entries);
@@ -225,6 +409,9 @@ impl Discussion {
         self.scroll = 0;
         self.cote = self.fil.cote;
         fils::retenir_cote(self.cote);
+        self.non_lus.remove(&self.fil.id);
+        self.colonne.replace(None);
+        self.rattacher();
     }
 
     pub fn nouveau_fil(&mut self) {
@@ -235,10 +422,8 @@ impl Discussion {
     /// Nouveau fil de la section ouverte ; section Code : dans le projet `dossier` de l'ordinateur.
     fn nouveau_fil_dans(&mut self, dossier: Option<String>) {
         self.charger_fil(fils::nouveau(self.cote, dossier));
-        if self.cote == Cote::Code {
-            let e = self.aide_code();
-            self.entries.push(e);
-        } else {
+        // Section Code : l'aide reste dans la ligne d'état tant que le fil est vide.
+        if self.cote == Cote::Discussion {
             self.accueillir();
         }
     }
@@ -253,11 +438,12 @@ impl Discussion {
     }
 
     /// Ce que fait la section Code, et sur quel ordinateur.
-    fn aide_code(&mut self) -> Entry {
-        match (self.ordinateur_code(), self.fil.dossier.clone()) {
-            (None, _) => Entry::Info(t!("La section Code fait travailler le maki d'un ordinateur lié sur ses fichiers. Lie d'abord un ordinateur : Réglages › Appareils.").into()),
-            (Some(n), Some(d)) => Entry::Info(t!("Section Code, projet {} sur « {} » : son maki manipule les fichiers de ce dossier, avec un plan puis un compte rendu. Chaque changement te sera demandé ici.", d, n)),
-            (Some(n), None) => Entry::Info(t!("Section Code sur « {} » : son maki manipule ses fichiers, et chaque changement te sera demandé ici. Choisis un projet par le bouton Historique ou /dossier ~/chemin ; sans projet, il travaille depuis son dossier personnel.", n)),
+    fn aide_code(&self) -> String {
+        let cible = self.cible_code.clone().filter(|c| self.lies.contains(c)).or_else(|| self.distant.clone().filter(|d| self.lies.contains(d))).or_else(|| self.lies.first().cloned());
+        match (cible, self.fil.dossier.clone()) {
+            (None, _) => t!("La section Code fait travailler le maki d'un ordinateur lié sur ses fichiers. Lie d'abord un ordinateur : Réglages › Appareils.").into(),
+            (Some(n), Some(d)) => t!("Section Code, projet {} sur « {} » : son maki manipule les fichiers de ce dossier, avec un plan puis un compte rendu. Chaque changement te sera demandé ici.", d, n),
+            (Some(n), None) => t!("Section Code sur « {} » : son maki manipule ses fichiers, et chaque changement te sera demandé ici. Choisis un projet par le bouton Historique ou /dossier ~/chemin ; sans projet, il travaille depuis son dossier personnel.", n)
         }
     }
 
@@ -330,18 +516,17 @@ impl Discussion {
         if cote == self.cote {
             return;
         }
-        // Chaque section rouvre son dernier fil.
+        // Chaque section rouvre son dernier fil ; une réponse en cours continue dans le sien.
         self.histo = None;
         self.picker = None;
+        if self.busy {
+            self.detacher();
+        }
         self.sauver();
         self.cote = cote;
         match fils::actif(cote).and_then(|id| fils::charger(&id)).filter(|f| f.cote == cote) {
             Some(f) => self.charger_fil(f),
             None => self.nouveau_fil_dans(None),
-        }
-        if cote == Cote::Code && self.entries.is_empty() {
-            let e = self.aide_code();
-            self.entries.push(e);
         }
         self.accueillir_si_vide();
     }
@@ -531,7 +716,7 @@ impl Discussion {
             if self.en_file.len() < 5 {
                 self.en_file.push_back(text.clone());
                 self.entries.push(Entry::User(text));
-                self.entries.push(Entry::Info(t!("Je m'en occupe juste après.").into()));
+                self.bref(t!("Je m'en occupe juste après."));
             }
             return;
         }
@@ -543,12 +728,12 @@ impl Discussion {
         match cmd {
             "/ici" | "/here" => {
                 let e = self.parler_ici();
-                self.entries.push(e);
+                self.info(e);
                 return;
             }
             "/parler" | "/talk" if !rest.is_empty() => {
                 let e = self.parler_a(rest);
-                self.entries.push(e);
+                self.info(e);
                 return;
             }
             "/nouveau" | "/new" => {
@@ -571,7 +756,7 @@ impl Discussion {
                         }
                         self.nouveau_fil_dans(Some(d));
                     }
-                    Err(e) => self.entries.push(Entry::Info(e)),
+                    Err(e) => self.bref(e),
                 }
                 return;
             }
@@ -585,7 +770,7 @@ impl Discussion {
                     _ => "processus",
                 };
                 let e = self.voir(rest, quoi);
-                self.entries.push(e);
+                self.info(e);
                 self.scroll = 0;
                 return;
             }
@@ -593,14 +778,14 @@ impl Discussion {
                 self.entries.push(Entry::User(text.clone()));
                 match self.ordinateur(rest) {
                     Ok(n) => self.terminal_de(&n, false),
-                    Err(e) => self.entries.push(Entry::Info(e)),
+                    Err(e) => self.bref(e),
                 }
                 self.scroll = 0;
                 return;
             }
             "/appareils" | "/devices" => {
                 self.entries.push(Entry::User(text.clone()));
-                self.entries.push(Entry::Info(t!("J'interroge les ordinateurs liés…").into()));
+                self.bref(t!("J'interroge les ordinateurs liés…"));
                 let tx = self.fond_tx.clone();
                 std::thread::spawn(move || {
                     let _ = tx.send(Entry::Maki(crate::liaison::tableau()));
@@ -613,7 +798,7 @@ impl Discussion {
                 self.entries.push(Entry::User(text.clone()));
                 let (nom, texte) = rest.split_once(' ').map(|(n, t)| (n, t.trim())).unwrap_or((rest, ""));
                 let e = self.envoie(nom, texte);
-                self.entries.push(e);
+                self.info(e);
                 self.scroll = 0;
                 return;
             }
@@ -672,12 +857,12 @@ impl Discussion {
         }
         for e in liste.split('\u{1}').filter(|e| !e.is_empty()) {
             if let Some(nom) = e.strip_prefix('!') {
-                self.entries.push(Entry::Info(t!("📎 {} est trop gros (16 Mo au plus).", nom)));
+                self.bref(t!("📎 {} est trop gros (16 Mo au plus).", nom));
                 continue;
             }
             let p = PathBuf::from(e);
             if self.pieces.len() >= pieces::MAX_PIECES {
-                self.entries.push(Entry::Info(t!("{} fichiers au plus par question.", pieces::MAX_PIECES)));
+                self.bref(t!("{} fichiers au plus par question.", pieces::MAX_PIECES));
                 break;
             }
             if p.is_file() && !self.pieces.contains(&p) {
@@ -737,7 +922,7 @@ impl Discussion {
             return;
         }
         self.terminal = Some(crate::terminal::Distant::suivre(nom, attendre, self.term_taille.0, self.term_taille.1));
-        self.entries.push(Entry::Info(t!("Je cherche le terminal de « {} »…", nom)));
+        self.bref(t!("Je cherche le terminal de « {} »…", nom));
         self.scroll = 0;
     }
 
@@ -748,7 +933,7 @@ impl Discussion {
         match a {
             T::Copier => {
                 sorties::pousser(Sortie::Copier(c.texte()));
-                self.entries.push(Entry::Info(t!("Terminal copié dans le presse-papiers.").into()));
+                self.bref(t!("Terminal copié dans le presse-papiers."));
             }
             T::Reduire => {
                 c.reduite = true;
@@ -951,8 +1136,7 @@ impl Discussion {
         if self.panneau.is_some() {
             self.dire(ok, m);
         } else {
-            self.entries.push(if ok { Entry::Info(m) } else { Entry::Error(m) });
-            self.scroll = 0;
+            self.info(if ok { Entry::Info(m) } else { Entry::Error(m) });
         }
     }
 
@@ -1000,9 +1184,8 @@ impl Discussion {
             let i = self.cible_code.as_ref().and_then(|c| self.lies.iter().position(|n| n == c)).map_or(0, |i| i + 1);
             self.cible_code = self.lies.get(i).or(self.lies.first()).cloned();
             if self.lies.len() > 1 {
-                let e = self.aide_code();
-                self.entries.push(e);
-                self.scroll = 0;
+                let a = self.aide_code();
+                self.bref(a);
             }
             return;
         }
@@ -1014,7 +1197,7 @@ impl Discussion {
             Some(n) => self.parler_a(&n),
             None => self.parler_ici(),
         };
-        self.entries.push(e);
+        self.info(e);
     }
 
     /// Un appairage attend le réseau ou l'autre appareil : la bulle se redessine plus souvent.
@@ -1212,12 +1395,12 @@ impl Discussion {
         } else {
             t!("Mode discussion : je réponds simplement, avec un outil au besoin.")
         };
-        self.entries.push(Entry::Info(aide.into()));
-        self.scroll = 0;
+        self.bref(aide);
     }
 
     fn envoyer(&mut self, text: String, mode: Mode) {
         let n = demandes::nouvelle_demande();
+        self.demande_n = n;
         self.debut = Some(Instant::now());
         self.history.push(json!({"role": "user", "content": text}));
         if self.history.len() > HISTOIRE_MAX {
@@ -1275,14 +1458,17 @@ impl Discussion {
             if self.colis.is_some() {
                 self.noter_avis(true, &ligne);
             } else {
-                self.entries.push(Entry::Info(ligne));
+                self.bref(ligne);
             }
         }
     }
 
     /// Bouton « Arrêter » : la question revient dans la saisie, ce qui était écrit reste.
     pub fn arreter(&mut self) {
-        demandes::arreter();
+        // Seulement la demande de ce fil : celles des autres fils continuent.
+        if self.demande_n > 0 {
+            demandes::arreter_numero(self.demande_n);
+        }
         if let Some(tx) = self.confirm_tx.take() {
             let _ = tx.send(false);
             self.confirm = None;
@@ -1311,7 +1497,7 @@ impl Discussion {
             msg.push(' ');
             msg.push_str(t!("Ta demande est revenue dans la saisie : corrige-la et renvoie-la (Entrée)."));
         }
-        self.entries.push(Entry::Info(msg));
+        self.bref(msg);
         memoire::en_cours_fin();
         self.scroll = 0;
         self.sauver();
@@ -1356,7 +1542,7 @@ impl Discussion {
                         self.cfg = cfg;
                         self.picker = None;
                         let what = if key.is_none() { t!("{} choisit lui-même le meilleur modèle", nom) } else { t!("{} utilisera {}", nom, value) };
-                        self.entries.push(Entry::Info(t!("C'est noté : {}.", what)));
+                        self.bref(t!("C'est noté : {}.", what));
                     }
                     Err(e) => self.entries.push(Entry::Error(e)),
                 }
@@ -1436,6 +1622,11 @@ impl Discussion {
             change = true;
         }
         change |= self.colis_arrives();
+        change |= self.suivre_fond();
+        if self.statut.as_ref().is_some_and(|(_, t)| t.elapsed() > STATUT_DUREE) {
+            self.statut = None;
+            change = true;
+        }
         let etat = format!("{:?}", crate::liaison::etat());
         if etat != self.etat_vu {
             if etat.starts_with("Lie") {
@@ -1662,6 +1853,39 @@ impl Vue for Discussion {
     fn tactile(&self) -> bool {
         true
     }
+    fn colonne_fils(&self) -> bool {
+        true
+    }
+    fn fils_colonne(&self) -> Vec<Resume> {
+        let mut c = self.colonne.borrow_mut();
+        if c.as_ref().is_none_or(|(cote, _)| *cote != self.cote) {
+            *c = Some((self.cote, fils::liste(self.cote)));
+        }
+        c.as_ref().map(|(_, v)| v.clone()).unwrap_or_default()
+    }
+    fn marque_fil(&self, id: &str) -> Option<lkatta_bulle::etat::Marque> {
+        use lkatta_bulle::etat::Marque;
+        match self.en_fond.iter().find(|t| t.fil == id) {
+            Some(t) if t.confirm.is_some() => Some(Marque::Accord),
+            Some(_) => Some(Marque::EnCours),
+            None if self.non_lus.contains_key(id) => Some(Marque::NonLu),
+            None => None,
+        }
+    }
+    fn non_lus(&self, cote: Cote) -> usize {
+        let attente = self.en_fond.iter().filter(|t| t.cote == cote && t.confirm.is_some() && !self.non_lus.contains_key(&t.fil)).count();
+        self.non_lus.values().filter(|c| **c == cote).count() + attente
+    }
+    fn statut(&self) -> Option<String> {
+        if let Some((t, _)) = self.statut.as_ref().filter(|(_, t)| t.elapsed() <= STATUT_DUREE) {
+            return Some(t.clone());
+        }
+        // Section Code, fil sans question : ce qu'elle fait et sur quel ordinateur.
+        if self.cote == Cote::Code && !self.avis_ouverts && !self.entries.iter().any(|e| matches!(e, Entry::User(_))) {
+            return Some(self.aide_code());
+        }
+        None
+    }
     fn onglet(&self, ui: &mut Ui, n: usize) {
         let cfg = &self.cfg;
         match n {
@@ -1722,9 +1946,85 @@ impl Vue for Discussion {
 mod tests {
     use super::*;
 
+    /// Changer de fil pendant une réponse : elle continue et arrive dans son fil, marqué non lu
+    /// (dans la colonne et sur la section) ; le rouvrir le marque lu. « Arrêter » ailleurs ne
+    /// l'arrête pas.
+    #[test]
+    fn reponse_en_arriere_plan() {
+        // Les fils et leur index sont communs au processus d'essai.
+        let _g = crate::essai::seul();
+        use lkatta_bulle::etat::Marque;
+        crate::essai::hote();
+        let mut d = Discussion::new(Config::default());
+        // Une question en cours dans un premier fil.
+        let (tx, rx) = mpsc::channel();
+        d.entries.push(Entry::User("première question".into()));
+        d.history.push(json!({"role": "user", "content": "première question"}));
+        d.rx = Some(rx);
+        d.busy = true;
+        d.demande_n = demandes::nouvelle_demande();
+        let premier = d.fil.id.clone();
+        d.nouveau_fil();
+        assert!(!d.busy && d.fil.id != premier);
+        assert_eq!(Vue::marque_fil(&d, &premier), Some(Marque::EnCours));
+        // « Arrêter » dans le nouveau fil n'arrête pas la demande du premier.
+        let n = d.en_fond[0].n;
+        d.arreter();
+        demandes::adopter(n);
+        assert!(!demandes::arrete(), "la demande de l'autre fil continue");
+        demandes::adopter(0);
+        // Une étape, puis la réponse.
+        tx.send(Work::Ev(Event::Tool("lire".into(), "je lis".into()))).unwrap();
+        tx.send(Work::Done(Ok("la réponse".into()), vec![json!({"role": "user", "content": "première question"}), json!({"role": "assistant", "content": "la réponse"})])).unwrap();
+        assert!(d.poll());
+        assert!(d.en_fond.is_empty());
+        assert_eq!(Vue::marque_fil(&d, &premier), Some(Marque::NonLu));
+        assert_eq!(Vue::non_lus(&d, Cote::Discussion), 1);
+        assert!(Vue::fils_colonne(&d).iter().any(|r| r.id == premier));
+        let f = fils::charger(&premier).expect("fil enregistré");
+        assert!(matches!(f.entries.last(), Some(Entry::Maki(t)) if t == "la réponse"));
+        assert!(f.entries.iter().any(|e| matches!(e, Entry::Info(t) if t.contains("je lis"))));
+        // Le rouvrir : lu.
+        d.histo_act(HistoAct::Ouvrir(premier.clone()));
+        assert_eq!(d.fil.id, premier);
+        assert_eq!(Vue::non_lus(&d, Cote::Discussion), 0);
+        assert!(matches!(d.entries.last(), Some(Entry::Maki(t)) if t == "la réponse"));
+    }
+
+    /// Un accord demandé pendant qu'on est ailleurs attend dans son fil et revient en le
+    /// rouvrant.
+    #[test]
+    fn accord_attend_dans_son_fil() {
+        // Les fils et leur index sont communs au processus d'essai.
+        let _g = crate::essai::seul();
+        use lkatta_bulle::etat::Marque;
+        crate::essai::hote();
+        let mut d = Discussion::new(Config::default());
+        let (tx, rx) = mpsc::channel();
+        d.entries.push(Entry::User("écris un fichier".into()));
+        d.rx = Some(rx);
+        d.busy = true;
+        let premier = d.fil.id.clone();
+        d.nouveau_fil();
+        let (rtx, rrx) = mpsc::channel();
+        tx.send(Work::Confirm("Créer notes.md ?".into(), rtx)).unwrap();
+        d.poll();
+        assert_eq!(Vue::marque_fil(&d, &premier), Some(Marque::Accord));
+        assert_eq!(Vue::non_lus(&d, Cote::Discussion), 1);
+        d.histo_act(HistoAct::Ouvrir(premier.clone()));
+        assert!(d.busy && d.confirm.as_deref() == Some("Créer notes.md ?"));
+        d.answer(true);
+        assert_eq!(rrx.recv().ok(), Some(true));
+        // L'accord donné va dans la ligne d'état, pas dans le fil.
+        assert!(!d.entries.iter().any(|e| matches!(e, Entry::Info(t) if t.contains("Accepté"))));
+        assert!(Vue::statut(&d).is_some_and(|t| t.contains("Accepté")));
+    }
+
     /// Une discussion neuve accueille, la saisie part dans la question, /nouveau ouvre un fil vide.
     #[test]
     fn saisie_et_commandes() {
+        // Les fils et leur index sont communs au processus d'essai.
+        let _g = crate::essai::seul();
         crate::essai::hote();
         let mut d = Discussion::new(Config::default());
         assert!(matches!(d.entries.first(), Some(Entry::Maki(_))));
@@ -1737,12 +2037,14 @@ mod tests {
         d.entree();
         assert_ne!(d.fil.id, id);
         assert_eq!(d.entries.len(), 1);
-        // La section Code s'ouvre sur son propre fil et explique ce qu'elle fait.
+        // La section Code s'ouvre sur son propre fil, vide ; ce qu'elle fait est dans la ligne
+        // d'état, pas dans le fil.
         let disc = d.fil.id.clone();
         d.basculer_cote(Cote::Code);
         assert_eq!(d.cote(), Cote::Code);
         assert!(d.fil.id != disc && d.fil.cote == Cote::Code);
-        assert!(matches!(d.entries.as_slice(), [Entry::Info(_)]));
+        assert!(d.entries.is_empty());
+        assert!(Vue::statut(&d).is_some_and(|t| t.contains("Code")));
         // Sans ordinateur lié, une question ne part nulle part et le dit.
         d.taper("range ce dossier");
         d.entree();
@@ -1802,7 +2104,7 @@ mod tests {
         d.ouvrir_avis();
         assert_eq!(d.avis(), Some((true, 0)));
         assert_eq!(Vue::entries(&d).len(), 2);
-        assert!(matches!(Vue::entries(&d).last(), Some(Entry::Info(t)) if t.contains("Copié")));
+        assert!(matches!(Vue::entries(&d).last(), Some(Entry::Info(t)) if t.contains("Copié")) || Vue::statut(&d).is_some_and(|t| t.contains("Copié")));
         // Une ligne qui arrive pendant qu'elle est ouverte est vue tout de suite.
         crate::avis::deposer(true, "pc · Rappel");
         d.poll();

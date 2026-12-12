@@ -16,6 +16,11 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   quelques secondes au lieu de 2 minutes au plus. L'app garde une connexion ouverte avec
   chaque ordinateur tant qu'elle vit ; l'ordinateur lui fait signe dès que quelque chose
   l'attend. Un ordinateur éteint ou plus ancien est relevé toutes les 2 minutes, comme avant.
+- App Android : les fils sont rangés. Sur tablette, la liste des fils de la section est à
+  gauche : un appui pour passer de l'un à l'autre. Un point marque le fil où une réponse est
+  arrivée, et la section qui en a (« Chat 1 »). Changer de fil n'arrête plus une réponse :
+  elle continue et t'attend dans son fil. Les petites lignes (aide, accord donné, envoi en
+  cours) passent dans une ligne au-dessus de la saisie, qui s'efface d'elle-même.
 - App Android : le maki trie les notifications de la tablette, si tu lui donnes « l'accès aux
   notifications » (Réglages › Toi › Autoriser…). L'urgent (rendez-vous, mail, appel, alarme,
   panne) arrive tout de suite dans la section Notifications, le reste en un résumé toutes les

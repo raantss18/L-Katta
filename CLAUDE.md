@@ -322,3 +322,7 @@
   Jamais de contenu vers un modèle ni un ordinateur. Essai : accorder l'accès par la page
   d'Android (Réglages › Toi › Autoriser…) ou `cmd notification allow_listener
   io.github.raantss18.lkatta/.Ecoute`, puis `cmd notification post -t titre tag texte`.
+  Fils rangés (A6) : colonne des fils (`Vue::colonne_fils`, `draw_colonne`, tablette seulement),
+  ligne d'état (`Vue::statut`, `Discussion::bref` / `info` : jamais d'`Entry::Info` passagère
+  dans le fil), réponses en arrière-plan (`EnFond` ; changer de fil appelle `detacher`, jamais
+  `arreter` ; « Arrêter » passe par `demandes::arreter_numero`, qui laisse les autres fils).

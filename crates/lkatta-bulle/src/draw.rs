@@ -728,6 +728,8 @@ pub struct ChatLayout {
     /// Bouton de l'historique des fils, et ligne du fil ouvert (un clic ouvre l'historique).
     pub histo_btn: R,
     pub fil: R,
+    /// Bas de la colonne des fils : ouvre l'historique complet.
+    pub colonne_tout: Option<R>,
     /// Pastille « → appareil » : un clic ramène les questions au maki d'ici.
     pub distant: Option<R>,
     /// Bouton « Arrêter » pendant qu'il travaille.
@@ -1172,10 +1174,12 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
     let lh = text.line_height(size);
     let mut lay = ChatLayout::default();
 
-    let lines = chat_lines(text, chat, size, inner);
+    // Colonne des fils à gauche (tablette) : la discussion prend la place qui reste.
+    let col_w = colonne_w(chat, w, s);
+    let lines = chat_lines(text, chat, size, inner - col_w);
     let console_h = console_h(text, chat, s);
 
-    let confirm_lines = confirm_lignes(text, chat, size, inner - 16.0 * s);
+    let confirm_lines = confirm_lignes(text, chat, size, inner - col_w - 16.0 * s);
     let confirm_h = if confirm_lines.is_empty() { 0.0 } else { confirm_lines.len() as f32 * lh + 48.0 * s };
     // En-tête : titre, interrupteur, boutons ; puis la ligne du fil ouvert.
     let header_h = 24.0 * s + FIL_H * s;
@@ -1183,9 +1187,12 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
     let presse = presse_visible(chat);
     let presse_h = if presse { 30.0 * s } else { 0.0 };
     let pieces_h = pieces_h(chat, s);
+    let statut_sz = 12.0 * s;
+    let statut_l: Vec<String> = chat.statut().map(|t| text.wrap(statut_sz, &t, inner - col_w - 16.0 * s).into_iter().take(3).collect()).unwrap_or_default();
+    let statut_h = if statut_l.is_empty() { 0.0 } else { statut_l.len() as f32 * text.line_height(statut_sz) + 8.0 * s };
     // Taille fixe : le milieu (échanges, terminal, réglages…) prend ce que le reste laisse.
     let h = chat_height(text, chat, s);
-    let milieu = h - (pad + header_h + confirm_h + presse_h + pieces_h + 8.0 * s + input_h + pad);
+    let milieu = h - (pad + header_h + confirm_h + presse_h + pieces_h + statut_h + 8.0 * s + input_h + pad);
     // Échanges : les dernières lignes qui tiennent (au-dessus du terminal replié s'il est là).
     let place = if console_visible(chat) || zone(chat) { 0.0 } else { milieu - console_h };
     let end = lines.len().saturating_sub(chat.scroll().min(lines.len().saturating_sub(1)));
@@ -1233,7 +1240,13 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
     let titre_w = serif.width(size * 1.12, "L Katta");
     // Interrupteur Discussion · Code : deux segments d'une même étiquette, le côté actif à l'encre.
     let fs = size * 0.72;
-    let (l1, l2) = (t!("Discussion"), t!("Code"));
+    // Une section qui a du nouveau ailleurs : son nombre après le nom.
+    let compte = |nom: &str, c: lkatta_coeur::fils::Cote| {
+        let n = if chat.cote() == c && chat.avis().is_none_or(|(o, _)| !o) { 0 } else { chat.non_lus(c) };
+        if n > 0 { format!("{nom} {}", n.min(99)) } else { nom.to_string() }
+    };
+    let (l1, l2) = (compte(t!("Discussion"), lkatta_coeur::fils::Cote::Discussion), compte(t!("Code"), lkatta_coeur::fils::Cote::Code));
+    let (l1, l2) = (l1.as_str(), l2.as_str());
     let (w1, w2) = (text.width(fs, l1) + 16.0 * s, text.width(fs, l2) + 16.0 * s);
     let sx = x + pad + titre_w + 10.0 * s;
     // Troisième segment (Android) : Notifications, avec le nombre de lignes pas encore vues.
@@ -1255,7 +1268,8 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
             rrect(pm, (r.0 + 2.0 * s, r.1 + 2.0 * s, r.2 - 4.0 * s, r.3 - 4.0 * s), 4.0 * s, &paint(th().acc), None);
         }
         let tw = text.width(fs, lab);
-        text.draw(pm, fs, r.0 + (lw - tw) / 2.0, r.1 + (r.3 - text.line_height(fs)) / 2.0, lab, if actif { th().acc_text } else { th().soft });
+        let encre = if actif { th().acc_text } else if chat.non_lus(c) > 0 { th().chip_text } else { th().soft };
+        text.draw(pm, fs, r.0 + (lw - tw) / 2.0, r.1 + (r.3 - text.line_height(fs)) / 2.0, lab, encre);
         lay.cotes.push((r, c));
     }
     if let Some((ouverts, non_lues)) = avis {
@@ -1377,6 +1391,11 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
     } else if chat.histo().is_some() {
         draw_histo(pm, text, chat, (x + pad, y + pad + header_h, inner, milieu), s, &mut lay);
     }
+    if col_w > 0.0 {
+        draw_colonne(pm, text, chat, (x + pad, y + pad + header_h, col_w - 10.0 * s, h - 2.0 * pad - header_h), s, &mut lay);
+    }
+    // Le reste (échanges, saisie) se pose à droite de la colonne.
+    let (x, w, inner) = (x + col_w, w - col_w, inner - col_w);
     // Historique.
     let mut cy = y + pad + header_h;
     let mut copy_rect: Option<(R, String)> = None;
@@ -1502,6 +1521,16 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
             px += pw + 5.0 * s;
         }
         cy += pieces_h;
+    }
+
+    // Ligne d'état : hors du fil, elle s'efface d'elle-même.
+    if statut_h > 0.0 {
+        let lhs = text.line_height(statut_sz);
+        rond(pm, x + pad + 4.0 * s, cy + 6.0 * s + lhs / 2.0, 2.6 * s, th().acc);
+        for (i, l) in statut_l.iter().enumerate() {
+            text.draw(pm, statut_sz, x + pad + 12.0 * s, cy + 6.0 * s + i as f32 * lhs, l, th().soft);
+        }
+        cy += statut_h;
     }
 
     // Saisie.
@@ -1909,6 +1938,103 @@ fn dossier_ico(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, c: (u8, u8, u8), s: f3
 
 /// Historique des fils du côté affiché : recherche par le sens, nouveau fil, projets (côté
 /// Code), liste rangée par projet ou par date, suppression confirmée.
+/// Largeur de la colonne des fils (0 : pas de colonne). Seulement dans une bulle large, quand
+/// aucun panneau ne prend le milieu.
+fn colonne_w(chat: &dyn Vue, w: f32, s: f32) -> f32 {
+    let ouverte = chat.colonne_fils() && chat.picker().is_none() && chat.panneau().is_none() && chat.histo().is_none() && chat.avis().is_none_or(|(o, _)| !o);
+    if ouverte && w >= 640.0 * s { (w * 0.26).clamp(190.0 * s, 270.0 * s) } else { 0.0 }
+}
+
+fn rond(pm: &mut Pixmap, cx: f32, cy: f32, r: f32, c: (u8, u8, u8)) {
+    rrect(pm, (cx - r, cy - r, 2.0 * r, 2.0 * r), r, &paint(c), None);
+}
+
+/// Colonne des fils de la section ouverte (tablette) : nouveau fil, un appui pour passer d'un
+/// fil à l'autre, une marque sur ceux qui ont du nouveau, l'historique complet en bas.
+fn draw_colonne(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, area: R, s: f32, lay: &mut ChatLayout) {
+    use crate::etat::{HistoAct as A, Marque};
+    use lkatta_coeur::fils::Cote;
+    let (x, y, w, hh) = area;
+    rrect(pm, area, 8.0 * s, &paint_a(th().field, 0.45), Some((mix(th().bg, th().edge, 0.25), 0.8)));
+    let sz = 12.5 * s;
+    let petit = 11.0 * s;
+    let nl = t!("+ Nouveau fil");
+    let nb = (x + 6.0 * s, y + 6.0 * s, w - 12.0 * s, 24.0 * s);
+    pill(pm, text, nb, nl, th().acc, true, petit);
+    // Section Code : le nouveau fil reste dans le projet ouvert.
+    let nouveau = match (chat.cote(), chat.fil().dossier.clone()) {
+        (Cote::Code, Some(d)) => A::Projet(d),
+        _ => A::Nouveau,
+    };
+    lay.histo.push((nb, nouveau));
+    let tout_h = 24.0 * s;
+    let bottom = y + hh - tout_h - 10.0 * s;
+    let mut cy = nb.1 + nb.3 + 8.0 * s;
+    let actuel = chat.fil().id.clone();
+    // Le fil ouvert d'abord s'il n'est pas encore enregistré (pas encore de question).
+    let mut rows: Vec<(String, String, String)> = vec![];
+    let fils = chat.fils_colonne();
+    if !fils.iter().any(|r| r.id == actuel) {
+        let t = if chat.fil().titre.trim().is_empty() { t!("Nouveau fil").to_string() } else { chat.fil().titre.clone() };
+        let sous = match (chat.cote(), chat.fil().dossier.as_deref()) {
+            (Cote::Code, Some(d)) => lkatta_coeur::fils::nom_projet(d),
+            _ => t!("maintenant").to_string(),
+        };
+        rows.push((actuel.clone(), t, sous));
+    }
+    for r in fils {
+        let date = lkatta_coeur::fils::date_courte(&r.maj);
+        let sous = if chat.cote() == Cote::Code { format!("{} · {date}", lkatta_coeur::fils::nom_projet(r.dossier.as_deref().unwrap_or("~"))) } else { date };
+        let t = if r.titre.trim().is_empty() { t!("Sans titre").to_string() } else { r.titre };
+        rows.push((r.id, t, sous));
+    }
+    let row_h = 40.0 * s;
+    let mut cachees = 0;
+    for (id, titre, sous) in rows {
+        if cy + row_h > bottom {
+            cachees += 1;
+            continue;
+        }
+        let rr = (x + 4.0 * s, cy, w - 8.0 * s, row_h - 4.0 * s);
+        let ouvert = id == actuel;
+        if ouvert {
+            rrect(pm, rr, 6.0 * s, &paint(th().acc), None);
+        }
+        let marque = if ouvert { None } else { chat.marque_fil(&id) };
+        let place = rr.2 - 16.0 * s - if marque.is_some() { 14.0 * s } else { 0.0 };
+        let coupe = |f: &Text, z: f32, t: &str| {
+            let mut c = t.to_string();
+            let mut k = t.chars().count();
+            while k > 3 && f.width(z, &c) > place {
+                k -= 1;
+                c = short(t, k);
+            }
+            c
+        };
+        let g = if ouvert || marque == Some(Marque::NonLu) { police(text, St::Gras) } else { text };
+        let (encre, pale) = if ouvert { (th().acc_text, th().acc_text) } else { (th().text, th().faint) };
+        g.draw(pm, sz, rr.0 + 8.0 * s, rr.1 + 3.0 * s, &coupe(g, sz, &titre), encre);
+        text.draw(pm, petit, rr.0 + 8.0 * s, rr.1 + 3.0 * s + g.line_height(sz), &coupe(text, petit, &sous), pale);
+        let (mx, my) = (rr.0 + rr.2 - 9.0 * s, rr.1 + rr.3 / 2.0);
+        match marque {
+            Some(Marque::NonLu) => rond(pm, mx, my, 4.0 * s, th().acc),
+            Some(Marque::Accord) => rond(pm, mx, my, 4.5 * s, th().err),
+            Some(Marque::EnCours) => {
+                for k in 0..3 {
+                    rond(pm, mx - 7.0 * s + k as f32 * 4.5 * s, my, 1.4 * s, th().soft);
+                }
+            }
+            None => {}
+        }
+        lay.histo.push((rr, A::Ouvrir(id)));
+        cy += row_h;
+    }
+    let lab = if cachees > 0 { t!("Tout l'historique ({} de plus)", cachees) } else { t!("Tout l'historique").to_string() };
+    let rb = (x + 6.0 * s, y + hh - tout_h - 6.0 * s, w - 12.0 * s, tout_h);
+    pill(pm, text, rb, &lab, th().soft, false, petit);
+    lay.colonne_tout = Some(rb);
+}
+
 fn draw_histo(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, area: R, s: f32, lay: &mut ChatLayout) {
     use crate::etat::{HistoAct as A, HistoSaisie};
     use lkatta_coeur::fils::Cote;

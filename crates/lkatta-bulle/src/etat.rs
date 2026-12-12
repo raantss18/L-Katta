@@ -80,6 +80,17 @@ pub enum HistoAct {
     Confirmer(bool),
 }
 
+/// Marque d'un fil dans la colonne des fils (app Android).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Marque {
+    /// Une réponse est arrivée pendant qu'on était ailleurs.
+    NonLu,
+    /// La réponse s'écrit encore, en arrière-plan.
+    EnCours,
+    /// Le maki attend un accord dans ce fil.
+    Accord,
+}
+
 /// Libellés traduits à l'affichage (`crate::lang::trd`).
 pub const ONGLETS: [&str; 8] = ["Assistant", "Bulles", "Apparence", "Démarrage", "Mails", "Modèles d'IA", "À propos", "Appareils"];
 

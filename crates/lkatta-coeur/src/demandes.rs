@@ -52,11 +52,26 @@ pub fn arreter() {
     ARRETEE.store(DEMANDE.load(Ordering::Relaxed), Ordering::Relaxed);
 }
 
+/// Demandes arrêtées une à une (`arreter_numero`), les plus récentes seulement.
+static ARRETEES: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+/// Arrête la demande `n` seule : celles qui continuent en arrière-plan dans d'autres fils
+/// (app Android) ne sont pas touchées, contrairement à `arreter`.
+pub fn arreter_numero(n: u64) {
+    let mut v = ARRETEES.lock().unwrap_or_else(|e| e.into_inner());
+    if !v.contains(&n) {
+        v.push(n);
+    }
+    if v.len() > 64 {
+        v.remove(0);
+    }
+}
+
 /// La demande de ce fil (ou la demande en cours) est-elle arrêtée ?
 pub fn arrete() -> bool {
     let n = MIENNE.with(|m| m.get());
     let n = if n == 0 { DEMANDE.load(Ordering::Relaxed) } else { n };
-    n > 0 && ARRETEE.load(Ordering::Relaxed) >= n
+    n > 0 && (ARRETEE.load(Ordering::Relaxed) >= n || ARRETEES.lock().unwrap_or_else(|e| e.into_inner()).contains(&n))
 }
 
 /// Cette erreur vient-elle d'un arrêt demandé ?
