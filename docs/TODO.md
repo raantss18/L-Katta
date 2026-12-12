@@ -238,10 +238,13 @@ Ordre proposé (à confirmer par Antsa ; après 6j, qui touche les mêmes fichie
         reconnexion après redémarrage de l'ordinateur en 4,8 s. Coût : environ 100 octets par
         2 minutes (un battement), fils de veille et de relevé sous 30 ms de processeur en
         15 minutes.
-    - [ ] Limite d'Android : sans le maki au bord (service au premier plan), l'app est gelée
-          peu après avoir quitté l'écran ; ni veille ni relevé ne tournent alors (comme
-          avant A3), tout arrive à sa réouverture. Proposer le maki au bord à qui veut les
-          notifications en temps réel, ou un service discret à part (à décider avec Antsa).
+    - [x] Limite d'Android : sans le maki au bord (service au premier plan), l'app est gelée
+          peu après avoir quitté l'écran ; ni veille ni relevé ne tournent alors, tout arrive
+          à sa réouverture. Choix d'Antsa (2026-12-12) : proposer le maki au bord. Fait : juste
+          après chaque appairage, la bulle le propose (Oui / Non, `Arrivee::Bord`), jamais
+          s'il y est déjà ; « Oui » ouvre la page d'Android si la permission manque. Essai
+          sur lkatta_tab : proposition, page d'Android, retour avec le maki au bord, texte
+          arrivé en 3,7 s bulle fermée.
     - [ ] Dessin : bulle ouverte, le fil principal prend environ 20 % d'un cœur sur
           l'émulateur (rendu logiciel) ; maki seul au bord, environ 2,5 %. À mesurer sur une
           vraie tablette, puis réduire (ne redessiner que ce qui change).

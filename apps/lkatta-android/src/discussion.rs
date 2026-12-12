@@ -901,7 +901,9 @@ impl Discussion {
             }
         }
         if self.colis.is_none() && !self.busy && self.confirm.is_none() {
-            if let Some(a) = crate::liaison::arrivee() {
+            // Le maki est déjà au bord : rien à proposer.
+            let a = crate::liaison::arrivee().filter(|a| !(matches!(a, crate::liaison::Arrivee::Bord { .. }) && self.cfg.android.flottant));
+            if let Some(a) = a {
                 let (tx, rx) = mpsc::channel();
                 self.confirm = Some(a.question());
                 self.confirm_tx = Some(tx);
@@ -921,6 +923,8 @@ impl Discussion {
                 self.noter_avis(true, t!("Copié : tu peux le coller."));
             }
             Arrivee::Texte { .. } => {}
+            Arrivee::Bord { .. } if oui => self.appliquer("android.flottant", "true"),
+            Arrivee::Bord { .. } => self.noter_avis(true, t!("D'accord. Tu pourras le faire plus tard : Réglages › Apparence › Par-dessus les autres applis.")),
             Arrivee::Fichier { de, id, nom, .. } => {
                 if oui {
                     self.noter_avis(true, &t!("Je reçois {} de « {} »…", nom, de));
@@ -1803,6 +1807,33 @@ mod tests {
         d.taper("/aide");
         d.entree();
         assert!(!d.avis_ouverts());
+        crate::avis::vider();
+    }
+
+    /// Juste après un appairage, le maki au bord est proposé (sinon Android endort l'app hors
+    /// de l'écran) ; jamais s'il y est déjà. « Non » laisse une ligne qui dit où le trouver.
+    #[test]
+    fn maki_au_bord_propose_apres_appairage() {
+        crate::essai::hote();
+        let _g = crate::essai::seul();
+        crate::avis::vider();
+        let bord = || crate::liaison::Arrivee::Bord { de: "pc".into() };
+        let mut cfg = Config::default();
+        cfg.android.flottant = true;
+        let mut d = Discussion::new(cfg);
+        crate::liaison::remettre(bord());
+        d.poll();
+        assert!(d.confirm.is_none(), "déjà au bord : rien à proposer");
+        assert!(crate::liaison::arrivee().is_none(), "et la proposition est oubliée");
+        let mut d = Discussion::new(Config::default());
+        crate::liaison::remettre(bord());
+        d.poll();
+        assert!(d.confirm.as_deref().is_some_and(|q| q.contains("au bord de l'écran")));
+        d.answer(false);
+        d.poll();
+        assert!(!d.cfg.android.flottant);
+        d.ouvrir_avis();
+        assert!(matches!(Vue::entries(&d).last(), Some(Entry::Info(t)) if t.contains("plus tard")));
         crate::avis::vider();
     }
 }

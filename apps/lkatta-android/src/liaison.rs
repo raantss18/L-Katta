@@ -121,7 +121,10 @@ pub fn rejoindre(adresse: &str, code: &str) -> Result<(), String> {
         while std::time::Instant::now() < fin {
             std::thread::sleep(std::time::Duration::from_millis(500));
             match l.etat() {
-                lkatta_liaison::Etat::Lie { .. } => return sonner(),
+                lkatta_liaison::Etat::Lie { nom } => {
+                    ARRIVEES.lock().unwrap_or_else(|e| e.into_inner()).push_back(Arrivee::Bord { de: nom });
+                    return sonner();
+                }
                 lkatta_liaison::Etat::Echec(_) | lkatta_liaison::Etat::Rien => return,
                 _ => {}
             }
@@ -287,11 +290,15 @@ fn a_montrer(cfg: &lkatta_coeur::config::LiaisonCfg, n: &lkatta_liaison::Notif) 
 }
 
 /// Ce qu'un ordinateur lié a envoyé à cette tablette (relevé avec les notifications), en
-/// attendant que la discussion le propose : un texte à copier, un fichier à accepter.
+/// attendant que la discussion le propose : un texte à copier, un fichier à accepter ; ou,
+/// juste après un appairage, le maki au bord de l'écran à proposer (`Bord`).
 #[derive(Debug, Clone, PartialEq)]
 pub enum Arrivee {
     Texte { de: String, texte: String },
     Fichier { de: String, id: String, nom: String, taille: u64 },
+    /// Sans maki au bord, Android gèle l'app hors de l'écran : rien n'arrive avant qu'on la
+    /// rouvre. Proposé une fois, après chaque appairage, si le maki n'y est pas déjà.
+    Bord { de: String },
 }
 
 impl Arrivee {
@@ -300,6 +307,7 @@ impl Arrivee {
         match self {
             Arrivee::Texte { de, texte } => t!("Texte reçu de « {} » :\n« {} »\nLe copier dans le presse-papiers ?", de, lkatta_coeur::envoi::apercu(texte, 400)),
             Arrivee::Fichier { de, nom, taille, .. } => t!("« {} » veut t'envoyer {} ({}). L'accepter ? Il ira dans Téléchargements › L Katta, sans être ouvert.", de, nom, lkatta_coeur::envoi::taille_lisible(*taille)),
+            Arrivee::Bord { de } => t!("« {} » est lié. Pour que ses notifications arrivent en quelques secondes même quand L Katta n'est pas à l'écran, je reste au bord de l'écran, par-dessus les autres applis. Sinon, Android m'endort et tout attend que tu me rouvres. Je m'y mets ?", de),
         }
     }
 }

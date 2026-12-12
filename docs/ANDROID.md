@@ -120,7 +120,8 @@ visible tant qu'il agit ; un appui de la personne l'arrête net ; journal de cha
   quand la bulle est fermée.
 - Canal vers les ordinateurs : la veille (A3) tant que l'app vit ; relevé toutes les
   2 minutes pour un ordinateur sans veille (éteint, version ancienne), toutes les 15 minutes
-  quand tous sont veillés.
+  quand tous sont veillés. Sans maki au bord, Android gèle l'app hors de l'écran : la bulle
+  le propose juste après chaque appairage (`Arrivee::Bord`), jamais s'il y est déjà.
 - Cible : un appareil de 3 Go de mémoire ; l'app sous 150 Mo en marche, APK sous 25 Mo.
 
 ## Architecture
