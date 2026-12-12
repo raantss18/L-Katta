@@ -369,9 +369,16 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
       caractères. Outils : 12 au plus (déjà appelés d'abord, puis mots communs entre la
       description et la question), ordre d'origine gardé. Pas d'essai sur un vrai modèle
       (Ollama servait un autre modèle) ; à mesurer ensuite avec les mesures de F5.
-- [ ] F7. Fiabilité : essai du modèle après installation, délai de garde sur le premier mot,
+- [x] F7. Fiabilité : essai du modèle après installation, délai de garde sur le premier mot,
       reprise des téléchargements, et toujours dire quel modèle a répondu (jamais de repli
-      silencieux vers un modèle plus faible)
+      silencieux vers un modèle plus faible). Fait le 2026-12-12 : `local::essayer` après
+      `telecharger` (`/api/chat` court, modèle rendu ensuite sauf s'il était déjà chargé),
+      `local::tirer` reprend 3 fois (15 s d'écart ; pas pour un nom inconnu ni un disque
+      plein, `reprendre_apres`), garde du premier mot local = 3 × l'attente à froid mesurée
+      (60 à 240 s, `garde_premier_mot_local`), et `moteur::repli` / `texte_repli` : étape
+      « repli » dans le fil quand le local répond à la place des modèles en ligne, ou un autre
+      modèle à la place de celui choisi exprès, ou un autre moteur configuré
+      (`Brain::complete`). Pas d'essai réel (Ollama servait un autre modèle).
 - [ ] F8. Colibrì comme moteur local facultatif (étude du 2026-12-11, d'après son README ;
       rien n'a été téléchargé ni essayé) :
   - Il sert une API compatible OpenAI sur `http://127.0.0.1:8000/v1` (`coli serve` ;

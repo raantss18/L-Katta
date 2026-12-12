@@ -127,21 +127,85 @@ fn demarrer() -> Result<(), String> {
 pub fn telecharger(tag: &str) -> Result<String, String> {
     tirer(tag)?;
     let _ = crate::moteur::refresh();
-    Ok(t!("{} est installé : je m'en servirai quand les modèles en ligne ne répondent pas.", tag))
+    // Essai juste après l'installation : un modèle qui ne répond pas est dit tout de suite,
+    // pas le jour où le réseau tombe.
+    match essayer(tag) {
+        Ok(s) => Ok(t!("{} est installé et répond ({} s pour un premier essai) : je m'en servirai quand les modèles en ligne ne répondent pas.", tag, format!("{s:.0}"))),
+        Err(e) => Err(t!("{} est installé, mais l'essai a échoué : {}", tag, e)),
+    }
 }
 
-/// Télécharge un modèle dans Ollama (démarré au besoin). Long : à lancer dans un fil.
-pub fn tirer(tag: &str) -> Result<(), String> {
-    demarrer()?;
-    let mut r = agent(3 * 3600)
-        .post(format!("{OLLAMA}/api/pull"))
-        .send_json(serde_json::json!({"model": tag, "stream": false}))
+/// Une question courte au modèle installé : rend la durée (secondes) ou l'erreur. Le modèle
+/// est rendu à la machine aussitôt après (`keep_alive` 0).
+pub fn essayer(tag: &str) -> Result<f64, String> {
+    // Déjà chargé (par quelqu'un d'autre) : on ne le rend pas après l'essai.
+    let charge = agent(3)
+        .get(format!("{OLLAMA}/api/ps"))
+        .call()
+        .ok()
+        .and_then(|mut r| r.body_mut().read_json::<serde_json::Value>().ok())
+        .is_some_and(|v| v["models"].as_array().into_iter().flatten().any(|m| m["name"] == tag));
+    let mut corps = serde_json::json!({
+        "model": tag,
+        "stream": false,
+        "messages": [{"role": "user", "content": "Réponds seulement : ok"}],
+    });
+    if !charge {
+        corps["keep_alive"] = serde_json::json!(0);
+    }
+    let debut = std::time::Instant::now();
+    let mut r = agent(300)
+        .post(format!("{OLLAMA}/api/chat"))
+        .send_json(corps)
         .map_err(|e| e.to_string())?;
-    let v: serde_json::Value = r.body_mut().read_json().unwrap_or_default();
+    let v: serde_json::Value = r.body_mut().read_json().map_err(|e| e.to_string())?;
+    reponse_essai(&v).map(|_| debut.elapsed().as_secs_f64())
+}
+
+/// La réponse d'essai est-elle bonne ? (texte non vide ; la réflexion seule ne compte pas)
+fn reponse_essai(v: &serde_json::Value) -> Result<(), String> {
     if let Some(e) = v["error"].as_str() {
         return Err(e.to_string());
     }
-    Ok(())
+    let texte = crate::brain::clean(v["message"]["content"].as_str().unwrap_or(""));
+    if texte.trim().is_empty() { Err(t!("réponse vide").into()) } else { Ok(()) }
+}
+
+/// Télécharge un modèle dans Ollama (démarré au besoin). Long : à lancer dans un fil. Une
+/// coupure reprend là où elle s'était arrêtée (Ollama garde les morceaux déjà reçus) : trois
+/// reprises au plus, 15 s d'écart.
+pub fn tirer(tag: &str) -> Result<(), String> {
+    demarrer()?;
+    let mut derniere = String::new();
+    for essai in 0..4 {
+        if essai > 0 {
+            std::thread::sleep(Duration::from_secs(15));
+            let _ = demarrer();
+        }
+        let r = agent(3 * 3600).post(format!("{OLLAMA}/api/pull")).send_json(serde_json::json!({"model": tag, "stream": false}));
+        let erreur = match r {
+            Ok(mut r) => {
+                let v: serde_json::Value = r.body_mut().read_json().unwrap_or_default();
+                match v["error"].as_str() {
+                    None => return Ok(()),
+                    Some(e) => e.to_string(),
+                }
+            }
+            Err(e) => e.to_string(),
+        };
+        // Un nom inconnu ne se répare pas en réessayant.
+        if !reprendre_apres(&erreur) {
+            return Err(erreur);
+        }
+        derniere = erreur;
+    }
+    Err(derniere)
+}
+
+/// Erreur passagère (réseau, coupure) : on reprend ; modèle introuvable ou disque plein : non.
+fn reprendre_apres(erreur: &str) -> bool {
+    let e = erreur.to_lowercase();
+    !["not found", "file does not exist", "no space", "invalid model", "pull model manifest: file"].iter().any(|k| e.contains(k))
 }
 
 /// Ce que le panneau de réglages montre (lu en arrière-plan, jamais pendant le dessin).
@@ -190,6 +254,17 @@ pub fn etat() -> Option<Etat> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn telechargement_et_essai() {
+        assert!(reprendre_apres("Post \"https://registry.ollama.ai/...\": read: connection reset by peer"));
+        assert!(reprendre_apres("unexpected EOF"));
+        assert!(!reprendre_apres("pull model manifest: file does not exist"));
+        assert!(!reprendre_apres("write /x: no space left on device"));
+        assert!(reponse_essai(&serde_json::json!({"message": {"content": "ok"}})).is_ok());
+        assert!(reponse_essai(&serde_json::json!({"message": {"content": "<think>hm</think>"}})).is_err());
+        assert!(reponse_essai(&serde_json::json!({"error": "model requires more system memory"})).is_err());
+    }
 
     #[test]
     fn advice_fits_the_machine() {

@@ -4,6 +4,11 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- Jamais de repli silencieux : quand le modèle local répond à la place des modèles en ligne,
+  ou un autre modèle à la place de celui que tu as choisi, ou un autre moteur, le fil le dit.
+- Modèle local plus fiable : il est essayé juste après son installation (tu sais tout de
+  suite s'il répond), un téléchargement coupé reprend là où il s'était arrêté (trois fois au
+  plus), et un modèle local bloqué est abandonné d'après son temps de chargement mesuré.
 - Le modèle local reçoit un contexte court pour répondre plus vite : les derniers échanges
   seulement (les questions plus anciennes rappelées en une ligne), les résultats d'outils
   raccourcis, et 12 outils au plus, choisis d'après la question.

@@ -343,6 +343,8 @@ impl Brain {
 
     /// Une requête de complétion, avec repli sur les moteurs suivants.
     pub(crate) fn complete(&mut self, messages: &[Value], schemas: &Value, host: &mut dyn Host) -> Result<Value, String> {
+        // Un repli noté par une complétion d'avant (tri, résumé…) ne doit pas ressortir ici.
+        let _ = crate::moteur::repli();
         let mut errors = vec![];
         for (idx, m) in self.engines().into_iter().map(|(i, m)| (i, m.clone())).collect::<Vec<_>>() {
             if crate::demandes::arrete() {
@@ -352,6 +354,12 @@ impl Brain {
                 Ok((msg, model)) => {
                     self.preferred = idx;
                     host.event(Event::Engine(format!("{} · {}", m.nom, model)));
+                    // Jamais de repli silencieux : un autre moteur (ou le modèle local) a
+                    // répondu à la place du premier, le fil le dit.
+                    let repli = crate::moteur::repli().or_else(|| (!errors.is_empty()).then(|| t!("{} a répondu : le moteur précédent n'a pas répondu.", m.nom).to_string()));
+                    if let Some(r) = repli {
+                        host.event(Event::Tool("repli".into(), r));
+                    }
                     return Ok(msg);
                 }
                 Err(e) if crate::demandes::est_arret(&e) => return Err(e),

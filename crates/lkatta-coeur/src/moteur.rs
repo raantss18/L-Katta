@@ -267,10 +267,15 @@ pub fn catalogue() -> Catalogue {
 }
 
 fn agent(secs: u64) -> ureq::Agent {
+    agent_garde(secs, if secs > 200 { 240 } else { 60 })
+}
+
+/// Agent HTTP : `secs` au total, `premier` secondes au plus avant le début de la réponse.
+fn agent_garde(secs: u64, premier: u64) -> ureq::Agent {
     ureq::Agent::config_builder()
         .timeout_connect(Some(Duration::from_secs(4)))
         // Premier octet de réponse : au-delà, le modèle est sans doute bloqué.
-        .timeout_recv_response(Some(Duration::from_secs(if secs > 200 { 240 } else { 60 })))
+        .timeout_recv_response(Some(Duration::from_secs(premier)))
         .timeout_global(Some(Duration::from_secs(secs)))
         .http_status_as_error(false)
         .user_agent(concat!("lkatta/", env!("CARGO_PKG_VERSION")))
@@ -1010,7 +1015,14 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
             }
         };
         match issue {
-            Issue::Ok(msg, nom) => return Ok((msg, nom)),
+            Issue::Ok(msg, nom) => {
+                // Qui a répondu : le local après une course gagnée, sinon ce modèle.
+                let gagnant = if nom.ends_with(&format!("· {}", m.name)) { m } else { local.as_ref().map(|(l, _)| l).unwrap_or(m) };
+                let choisi = preferred != "auto" && !preferred.is_empty();
+                let texte = chain.first().and_then(|p| texte_repli(p, gagnant, choisi));
+                REPLI.with(|r| *r.borrow_mut() = texte);
+                return Ok((msg, nom));
+            }
             Issue::Arret(e) => return Err(e),
             Issue::Echec(e) => errors.push(e),
             Issue::HorsLigne => {
@@ -1021,6 +1033,40 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
         }
     }
     Err(t!("Les modèles gratuits n'ont pas répondu ({}) :\n{}", cat, errors.join("\n")))
+}
+
+// --- fiabilité (F7) --------------------------------------------------------------------
+
+thread_local! {
+    /// Repli de la dernière complétion de ce fil (texte à montrer), pris par `repli`.
+    static REPLI: std::cell::RefCell<Option<String>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Le repli de la dernière complétion de ce fil, s'il y en a eu un : jamais de repli
+/// silencieux vers un modèle plus faible (le fil le dit).
+pub fn repli() -> Option<String> {
+    REPLI.with(|r| r.borrow_mut().take())
+}
+
+/// Texte du repli : le local a répondu à la place des modèles en ligne, ou un autre modèle à
+/// la place de celui choisi exprès. `None` : pas de repli à signaler.
+fn texte_repli(premier: &Modele, gagnant: &Modele, choisi: bool) -> Option<String> {
+    if gagnant.key() == premier.key() {
+        return None;
+    }
+    if gagnant.local && !premier.local {
+        return Some(t!("Réponse du modèle local {} : les modèles en ligne n'ont pas répondu à temps.", gagnant.name).to_string());
+    }
+    choisi.then(|| t!("{} a répondu à la place de {}, qui n'a pas répondu.", gagnant.name, premier.name).to_string())
+}
+
+/// Délai de garde sur le premier mot d'un modèle local : 3 fois son attente à froid mesurée
+/// (entre 60 et 240 s) ; 240 s tant que rien n'est mesuré. Au-delà, il est abandonné.
+fn garde_premier_mot_local(m: Option<&Mesure>) -> u64 {
+    match m.map(|m| m.froid.max(m.chaud)).filter(|f| *f > 0.0) {
+        Some(f) => (f * 3.0).clamp(60.0, 240.0) as u64,
+        None => 240,
+    }
 }
 
 // --- contexte court pour le local (F6) -------------------------------------------------
@@ -1139,7 +1185,8 @@ fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts:
     }
     let key = m.key();
     for _essai in 0..3 {
-        let mut req = agent(if m.local { 300 } else { 120 }).post(format!("{}/chat/completions", f.base_url)).header("Content-Type", "application/json");
+        let agent = if m.local { agent_garde(300, garde_premier_mot_local(mesures().get(&key))) } else { agent(120) };
+        let mut req = agent.post(format!("{}/chat/completions", f.base_url)).header("Content-Type", "application/json");
         if f.avec_cle {
             let Some(k) = crate::cles::cle(&f.id) else { return Issue::Rien };
             req = req.header("Authorization", &format!("Bearer {k}"));
@@ -1550,6 +1597,23 @@ mod tests {
         let (m2, t2) = alleger(&peu, &json!([outil("a", "b")]));
         assert_eq!(m2, peu);
         assert_eq!(t2.as_array().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn repli_jamais_silencieux() {
+        let m = |id: &str, local: bool| Modele { provider: "p".into(), model_id: id.into(), name: id.into(), tools: true, vision: false, quality: HashMap::new(), local, payant: false };
+        let (a, b, l) = (m("a", false), m("b", false), m("l", true));
+        assert_eq!(texte_repli(&a, &a, true), None);
+        // Le local après les modèles en ligne : toujours dit.
+        assert!(texte_repli(&a, &l, false).is_some_and(|t| t.contains("local l")));
+        // Un autre modèle gratuit en ligne : dit seulement si le premier était choisi exprès.
+        assert_eq!(texte_repli(&a, &b, false), None);
+        assert!(texte_repli(&a, &b, true).is_some_and(|t| t.contains("b a répondu à la place de a")));
+        // Garde du premier mot local.
+        assert_eq!(garde_premier_mot_local(None), 240);
+        assert_eq!(garde_premier_mot_local(Some(&Mesure { froid: 10.0, ..Default::default() })), 60);
+        assert_eq!(garde_premier_mot_local(Some(&Mesure { froid: 40.0, ..Default::default() })), 120);
+        assert_eq!(garde_premier_mot_local(Some(&Mesure { froid: 200.0, ..Default::default() })), 240);
     }
 
     #[test]
