@@ -335,9 +335,18 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
       `XDG_DATA_HOME=$(mktemp -d) cargo test -p lkatta-coeur course -- --ignored` (deux faux
       fournisseurs : en ligne lent → le local gagne ; en ligne rapide → le local ne part pas).
       Pas encore essayé avec un vrai Ollama (il servait un autre modèle pendant le travail).
-- [ ] F4. Au chaud selon l'usage (le « hot set ») : garder le modèle en mémoire seulement
+- [x] F4. Au chaud selon l'usage (le « hot set ») : garder le modèle en mémoire seulement
       quand il va servir (réseau douteux, heures où il a servi), le rendre sinon ; jamais si
-      la mémoire libre manque (garde.rs)
+      la mémoire libre manque (garde.rs). Fait le 2026-12-12 : `moteur::entretenir_local`,
+      appelé toutes les 10 min par le démon (src/daemon.rs). Usage par heure (`heures`, +1 par
+      réponse locale, le reste ×0,95 ; l'heure suivante compte aussi) et dernière peine en
+      ligne (`peine` : échec, réseau coupé, premier mot qui tarde), dans moteur-etats.json.
+      `garder_chaud` : place (règles de F2 ; déjà chargé = place si plus de 512 Mo libres)
+      ET (peine depuis moins de 30 min OU usage ≥ 1,5) → chargé pour 15 min ; sinon rendu
+      (`keep_alive` 0), seulement s'il a été chargé par L Katta (`charges_par_nous`) et
+      qu'aucune demande n'est en cours. Essai `entretien_reel` (ignoré) sur le vrai Ollama
+      qui servait un autre modèle : rien chargé, rien rendu. La mémoire libre se lit dans
+      /proc/meminfo (garde.rs ne surveille que le maki lui-même).
 - [ ] F5. Mesurer au lieu de supposer : temps de chargement à froid, mots par seconde à chaud,
       mémoire prise, sur CETTE machine ; choisir le modèle et ses réglages (part sur la carte
       graphique, taille du contexte) d'après ces mesures et la mémoire libre du moment

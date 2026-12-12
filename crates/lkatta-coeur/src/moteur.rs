@@ -87,6 +87,13 @@ struct Etats {
     /// réseau (secondes, moyenne glissante ; 0 = pas encore mesuré).
     #[serde(default)]
     premier_mot: f64,
+    /// Usage du modèle local par heure de la journée (0 à 23, heure locale) : +1 à chaque
+    /// réponse locale, tout le reste ×0,95 (l'usage ancien s'efface).
+    #[serde(default)]
+    heures: Vec<f32>,
+    /// Dernière peine en ligne (échec, réseau coupé, premier mot qui tarde), secondes Unix.
+    #[serde(default)]
+    peine: f64,
 }
 
 fn catalogue_file() -> std::path::PathBuf {
@@ -537,6 +544,85 @@ fn premier_mot_tarde() -> Duration {
     delai_premier_mot(etats().lock().map(|e| e.premier_mot).unwrap_or(0.0))
 }
 
+// --- au chaud selon l'usage (F4) ----------------------------------------------------------
+
+/// Une réponse vient du modèle local : l'heure compte un usage de plus.
+fn noter_usage_local() {
+    use chrono::Timelike;
+    let h = chrono::Local::now().hour() as usize;
+    let Ok(mut e) = etats().lock() else { return };
+    e.heures.resize(24, 0.0);
+    e.heures.iter_mut().for_each(|x| *x *= 0.95);
+    e.heures[h] += 1.0;
+    save_etats(&e);
+}
+
+/// Les modèles en ligne peinent (échec, réseau coupé, premier mot qui tarde).
+fn noter_peine() {
+    let Ok(mut e) = etats().lock() else { return };
+    e.peine = now();
+    save_etats(&e);
+}
+
+/// Usage du local à cette heure ou à la suivante (on garde au chaud un peu avant).
+fn usage_a(heures: &[f32], h: usize) -> f32 {
+    let at = |i: usize| heures.get(i % 24).copied().unwrap_or(0.0);
+    at(h).max(at(h + 1))
+}
+
+/// Garder le modèle local en mémoire ? Seulement s'il a la place (`place`, mêmes règles que
+/// le préchargement) et s'il va servir : en ligne qui a peiné il y a moins de 30 min, ou heure
+/// où il a déjà servi (au moins deux fois récemment).
+fn garder_chaud(place: bool, peine_depuis: f64, usage: f32) -> bool {
+    place && (peine_depuis < 1800.0 || usage >= 1.5)
+}
+
+/// Modèles chargés par L Katta lui-même : seuls ceux-là sont rendus (jamais un modèle chargé
+/// par quelqu'un d'autre).
+fn charges_par_nous() -> &'static Mutex<std::collections::HashSet<String>> {
+    static C: OnceLock<Mutex<std::collections::HashSet<String>>> = OnceLock::new();
+    C.get_or_init(Default::default)
+}
+
+/// Entretien régulier (toutes les 10 min, démon du bureau) : charge le modèle local quand il
+/// va servir, le rend quand il ne sert plus ou quand la mémoire libre manque.
+pub fn entretenir_local() {
+    let cat_ = catalogue();
+    let Some(m) = route("chat", "auto", &cat_, false).into_iter().find(|m| m.local) else { return };
+    let Some(f) = cat_.fournisseurs.iter().find(|f| f.id == m.provider && f.id == "ollama_local") else { return };
+    let racine = f.base_url.trim_end_matches('/').trim_end_matches("/v1").to_string();
+    let noms = |v: Option<Value>| -> Vec<Value> { v.and_then(|v| v["models"].as_array().cloned()).unwrap_or_default() };
+    let Some(ps) = get_json(&format!("{racine}/api/ps"), "") else { return };
+    let charges: Vec<String> = noms(Some(ps)).iter().filter_map(|m| m["name"].as_str().map(String::from)).collect();
+    let charge = charges.contains(&m.model_id);
+    let taille = noms(get_json(&format!("{racine}/api/tags"), "")).iter().find(|x| x["name"] == m.model_id.as_str()).and_then(|x| x["size"].as_u64());
+    let dispo = memoire_dispo();
+    let place = if charge { dispo.is_none_or(|d| d > 512 * 1024 * 1024) } else { faut_precharger(&m.model_id, &charges, taille, dispo) };
+    let (peine, usage) = etats().lock().map(|e| (e.peine, {
+        use chrono::Timelike;
+        usage_a(&e.heures, chrono::Local::now().hour() as usize)
+    })).unwrap_or((0.0, 0.0));
+    let nous = charges_par_nous().lock().map(|c| c.contains(&m.model_id)).unwrap_or(false);
+    let garder = |keep: &str| {
+        let _ = agent(300).post(format!("{racine}/api/generate")).send_json(json!({"model": m.model_id, "keep_alive": keep}));
+    };
+    if garder_chaud(place, now() - peine, usage) {
+        // Chargé (ou gardé) pour 15 min : le prochain entretien décidera à nouveau.
+        if !charge || nous {
+            garder("15m");
+            if let Ok(mut c) = charges_par_nous().lock() {
+                c.insert(m.model_id.clone());
+            }
+        }
+    } else if charge && nous && !crate::demandes::occupe() {
+        // Plus utile (ou plus de place) : rendu tout de suite à la machine.
+        garder("0");
+        if let Ok(mut c) = charges_par_nous().lock() {
+            c.remove(&m.model_id);
+        }
+    }
+}
+
 /// Sur secteur ? (ou sans batterie : ordinateur de bureau). Une course fait tourner la carte
 /// graphique pour rien si le modèle en ligne gagne : jamais sur batterie.
 fn secteur_depuis(sources: &[(String, bool)]) -> bool {
@@ -589,6 +675,7 @@ fn memoire_dispo() -> Option<u64> {
 /// Charge le modèle Ollama `id` en mémoire, dans un fil à part, sans rien lui demander
 /// (`/api/generate` sans texte). Une fois par modèle toutes les 4 minutes au plus.
 fn precharger(m: &Modele, f: &Fournisseur) {
+    noter_peine();
     if f.id != "ollama_local" {
         return;
     }
@@ -608,6 +695,9 @@ fn precharger(m: &Modele, f: &Fournisseur) {
         let taille = noms(get_json(&format!("{racine}/api/tags"), "")).iter().find(|m| m["name"] == id.as_str()).and_then(|m| m["size"].as_u64());
         if !faut_precharger(&id, &charges, taille, memoire_dispo()) {
             return;
+        }
+        if let Ok(mut c) = charges_par_nous().lock() {
+            c.insert(id.clone());
         }
         let _ = agent(300).post(format!("{racine}/api/generate")).send_json(json!({"model": id, "keep_alive": "10m"}));
     });
@@ -887,7 +977,9 @@ fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts:
                 match lu {
                     Some(Ok((msg, _))) if !reponse_vide(&msg) => {
                         record(&key, true, status, "");
-                        if !m.local {
+                        if m.local {
+                            noter_usage_local();
+                        } else {
                             noter_reseau(true);
                         }
                         return Issue::Ok(msg, format!("{} · {}", f.nom, m.name));
@@ -919,6 +1011,9 @@ fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts:
                             pause_provider(&m.provider, tous);
                         }
                         record_attente(&key, false, status, &err, attente(r.headers()));
+                        if !m.local {
+                            noter_peine();
+                        }
                         return Issue::Echec(format!("{} : HTTP {status} {err}", m.name));
                     }
                 }
@@ -928,8 +1023,11 @@ fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts:
                     return Issue::Arret(crate::demandes::ARRETE.into());
                 }
                 // Réseau coupé : ce n'est la faute d'aucun modèle ; on file vers le local.
-                if !m.local && !en_ligne() {
-                    return Issue::HorsLigne;
+                if !m.local {
+                    noter_peine();
+                    if !en_ligne() {
+                        return Issue::HorsLigne;
+                    }
                 }
                 record(&key, false, 0, &e.to_string());
                 return Issue::Echec(format!("{} : {e}", m.name));
@@ -1000,6 +1098,7 @@ fn courir(a: (Modele, Fournisseur), b: (Modele, Fournisseur), messages: &[Value]
             && let Some(l) = b.take()
             && place_pour_local(&l.0, &l.1)
         {
+            noter_peine();
             lancer(1, l);
             vivants += 1;
         }
@@ -1149,6 +1248,35 @@ mod tests {
         }), 0);
         // Fin de la complétion avant le délai : le fil s'arrête sans rien lancer.
         assert_eq!(essai(&|g| g.attendre(true)), 0);
+    }
+
+    #[test]
+    fn au_chaud_selon_l_usage() {
+        let mut h = vec![0.0; 24];
+        h[8] = 2.0;
+        h[23] = 1.0;
+        h[0] = 1.6;
+        // Heure d'usage, ou l'heure d'avant (on prend de l'avance) ; minuit suit 23 h.
+        assert_eq!(usage_a(&h, 8), 2.0);
+        assert_eq!(usage_a(&h, 7), 2.0);
+        assert_eq!(usage_a(&h, 9), 0.0);
+        assert_eq!(usage_a(&h, 23), 1.6);
+        assert_eq!(usage_a(&[], 5), 0.0);
+        // En ligne qui a peiné il y a 10 min : gardé ; il y a 2 h, sans usage : rendu.
+        assert!(garder_chaud(true, 600.0, 0.0));
+        assert!(!garder_chaud(true, 7200.0, 0.5));
+        assert!(garder_chaud(true, 7200.0, 1.5));
+        // Jamais sans la place, quoi qu'il arrive.
+        assert!(!garder_chaud(false, 10.0, 5.0));
+    }
+
+    /// Entretien sur le vrai Ollama, en lecture seule tant qu'un autre modèle y est chargé
+    /// (il ne doit être ni délogé ni rendu) : `cargo test -p lkatta-coeur entretien_reel --
+    /// --ignored`, en comparant `/api/ps` avant et après.
+    #[test]
+    #[ignore]
+    fn entretien_reel() {
+        entretenir_local();
     }
 
     #[test]

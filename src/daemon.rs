@@ -220,6 +220,12 @@ pub fn run() -> Result<(), String> {
         });
     }
 
+    // Modèle local au chaud selon l'usage (F4) : chargé quand il va servir, rendu sinon.
+    std::thread::spawn(|| loop {
+        std::thread::sleep(Duration::from_secs(600));
+        crate::moteur::entretenir_local();
+    });
+
     // Nouveaux mails : signalés dans une bulle (seulement ceux arrivés depuis le lancement).
     {
         let tx = tx.clone();

@@ -4,6 +4,10 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- Le modèle local reste prêt quand il va servir : après une peine des modèles en ligne (moins
+  de 30 minutes), ou aux heures où il a déjà répondu. Sinon il est rendu à la machine. Le maki
+  ne rend jamais un modèle qu'il n'a pas chargé lui-même, ni n'en déloge un autre, et ne garde
+  rien si la mémoire libre manque.
 - Course entre en ligne et local : sur secteur, si le premier mot d'un modèle en ligne tarde
   (2,5 fois l'attente habituelle mesurée sur ta machine, entre 4 et 20 secondes), le modèle
   local part aussi ; le premier qui écrit répond, l'autre est arrêté. Sur batterie, le local
