@@ -4,6 +4,9 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- Colibrì, s'il tourne sur ta machine, est reconnu comme moteur local (réglage `colibri` :
+  « auto », une adresse, ou « non »). Seulement si sa réponse est bien la sienne : un autre
+  programme sur le même port n'est jamais pris pour lui. Rien n'est installé.
 - Jamais de repli silencieux : quand le modèle local répond à la place des modèles en ligne,
   ou un autre modèle à la place de celui que tu as choisi, ou un autre moteur, le fil le dit.
 - Modèle local plus fiable : il est essayé juste après son installation (tu sais tout de

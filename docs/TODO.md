@@ -390,8 +390,15 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
   - Installation : `git clone` + `./start-here.sh` (compile, ou télécharge un binaire),
     modèles dans `~/colibri-models`, téléchargements repris. Seuls ses modèles et les GGUF
     des architectures qu'il connaît marchent.
-  - [ ] F8a. Reconnaître un Colibrì déjà lancé (adresse réglable ; le port 8000 sert à bien
-        d'autres programmes : vérifier la réponse de `/v1/models` avant de s'en servir)
+  - [x] F8a. Reconnaître un Colibrì déjà lancé (adresse réglable ; le port 8000 sert à bien
+        d'autres programmes : vérifier la réponse de `/v1/models` avant de s'en servir). Fait
+        le 2026-12-12 : réglage `colibri` (« auto » = http://127.0.0.1:8000/v1, une adresse,
+        « non »), `moteur::colibri_reconnu` (liste OpenAI + marque : `owned_by` colibri ou
+        modèles « bonsai » ; à une adresse choisie exprès, la liste suffit), fournisseur
+        `colibri_local` (modèles locaux, donc repli, course et contexte court de F1-F6).
+        Constat sur la machine d'Antsa : le port 8000 est pris par un uvicorn (404 sur
+        `/v1/models`), bien écarté. Les mesures de F5 et l'entretien de F4 restent propres à
+        Ollama (`/api/ps`).
   - [ ] F8b. Essai réel sur la machine d'Antsa (téléchargement à accorder : dépôt + un petit
         modèle), mesures à froid et à chaud contre Ollama, vérifier la licence et les outils
   - [ ] F8c. Si l'essai est bon : le proposer dans Réglages › Modèles locaux (un clic, jamais

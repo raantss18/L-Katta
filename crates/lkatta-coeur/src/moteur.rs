@@ -298,6 +298,43 @@ fn get_json(url: &str, key: &str) -> Option<Value> {
     r.body_mut().with_config().limit(20 * 1024 * 1024).read_json().ok()
 }
 
+/// Adresse par défaut de Colibrì (`coli serve`).
+const COLIBRI: &str = "http://127.0.0.1:8000/v1";
+
+/// Modèles annoncés par un Colibrì, si la réponse de `/v1/models` est bien la sienne : liste
+/// au format OpenAI ET marque de Colibrì (`owned_by`, ou ses modèles « bonsai »). À une
+/// adresse choisie exprès (`explicite`), une liste au format OpenAI suffit.
+fn colibri_reconnu(v: &Value, explicite: bool) -> Option<Vec<String>> {
+    let data = v.get("data")?.as_array()?;
+    let ids: Vec<String> = data.iter().filter_map(|m| m.get("id")?.as_str().map(String::from)).collect();
+    if ids.is_empty() {
+        return None;
+    }
+    let marque = data.iter().any(|m| {
+        let owned = m.get("owned_by").and_then(Value::as_str).unwrap_or("").to_lowercase();
+        let id = m.get("id").and_then(Value::as_str).unwrap_or("").to_lowercase();
+        owned.contains("colibri") || owned.contains("colibrì") || id.starts_with("bonsai")
+    });
+    (explicite || marque).then_some(ids)
+}
+
+/// Adresse choisie (`colibri` de la configuration) : `None` = jamais ; sinon (adresse,
+/// choisie exprès ?).
+fn adresse_colibri(reglage: &str) -> Option<(String, bool)> {
+    match reglage.trim() {
+        "non" | "no" | "false" => None,
+        "" | "auto" => Some((COLIBRI.to_string(), false)),
+        a => Some((a.trim_end_matches('/').to_string(), true)),
+    }
+}
+
+/// Un Colibrì lancé sur cette machine : (adresse, modèles).
+fn colibri() -> Option<(String, Vec<String>)> {
+    let (url, explicite) = adresse_colibri(&crate::config::Config::load().colibri)?;
+    let v = get_json(&format!("{url}/models"), "")?;
+    colibri_reconnu(&v, explicite).map(|ids| (url, ids))
+}
+
 /// Qualité estimée d'un modèle absent du catalogue : par famille (même début de nom)
 /// sinon d'après sa taille (« 70b »…).
 fn estimate(name: &str, known: &[Modele]) -> HashMap<String, f32> {
@@ -409,6 +446,14 @@ pub fn refresh() -> Result<usize, String> {
         for m in v["models"].as_array().into_iter().flatten() {
             let id = m["name"].as_str().unwrap_or("");
             push(&mut modeles, "ollama_local", id, &format!("{id} (local)"), true, false, &base.modeles);
+        }
+    }
+    // Colibrì (F8a) : seulement s'il est reconnu à sa réponse (le port 8000 sert à bien
+    // d'autres programmes).
+    if let Some((url, ids)) = colibri() {
+        fournisseurs.push(Fournisseur { id: "colibri_local".into(), nom: "Colibrì (local)".into(), base_url: url, avec_cle: false });
+        for id in ids {
+            push(&mut modeles, "colibri_local", &id, &format!("{id} (Colibrì)"), true, false, &base.modeles);
         }
     }
     if modeles.is_empty() {
@@ -1614,6 +1659,24 @@ mod tests {
         assert_eq!(garde_premier_mot_local(Some(&Mesure { froid: 10.0, ..Default::default() })), 60);
         assert_eq!(garde_premier_mot_local(Some(&Mesure { froid: 40.0, ..Default::default() })), 120);
         assert_eq!(garde_premier_mot_local(Some(&Mesure { froid: 200.0, ..Default::default() })), 240);
+    }
+
+    #[test]
+    fn reconnait_colibri() {
+        let liste = |owned: &str, id: &str| json!({"object": "list", "data": [{"id": id, "object": "model", "owned_by": owned}]});
+        assert_eq!(colibri_reconnu(&liste("colibri", "qwen3-4b"), false), Some(vec!["qwen3-4b".to_string()]));
+        assert_eq!(colibri_reconnu(&liste("library", "bonsai-4b"), false), Some(vec!["bonsai-4b".to_string()]));
+        // Un autre serveur compatible OpenAI sur le port 8000 : pas pris pour Colibrì…
+        assert_eq!(colibri_reconnu(&liste("vllm", "mistral-7b"), false), None);
+        // … sauf à une adresse choisie exprès.
+        assert!(colibri_reconnu(&liste("vllm", "mistral-7b"), true).is_some());
+        // Pas une liste de modèles (une page web, une autre API) : non.
+        assert_eq!(colibri_reconnu(&json!({"status": "ok"}), true), None);
+        assert_eq!(colibri_reconnu(&json!({"data": []}), true), None);
+        assert_eq!(adresse_colibri("auto"), Some((COLIBRI.to_string(), false)));
+        assert_eq!(adresse_colibri(""), Some((COLIBRI.to_string(), false)));
+        assert_eq!(adresse_colibri("non"), None);
+        assert_eq!(adresse_colibri("http://127.0.0.1:9000/v1/"), Some(("http://127.0.0.1:9000/v1".to_string(), true)));
     }
 
     #[test]

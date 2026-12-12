@@ -34,6 +34,10 @@ pub struct Config {
     pub demarrage_auto: bool,
     /// Mises à jour : « proposer » (une bulle demande), « auto » (installées seules), « non ».
     pub maj: String,
+    /// Colibrì, moteur local facultatif (API compatible OpenAI) : « auto » (cherché sur
+    /// http://127.0.0.1:8000/v1, utilisé seulement si la réponse est bien la sienne), une
+    /// autre adresse, ou « non ».
+    pub colibri: String,
     pub maki: MakiCfg,
     /// Moteurs essayés dans l'ordre : le premier qui répond gagne.
     pub moteur: Vec<Moteur>,
@@ -340,6 +344,7 @@ impl Default for Config {
             bilan_hebdo: true,
             index: true,
             controle: "demander".into(),
+            colibri: "auto".into(),
             demarrage_auto: true,
             maj: "proposer".into(),
             maki: MakiCfg::default(),
