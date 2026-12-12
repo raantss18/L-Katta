@@ -15,6 +15,14 @@ pub const ARRETE: &str = "⏹ arrêté";
 thread_local! {
     /// Numéro de la demande traitée par ce fil (0 : la demande en cours).
     static MIENNE: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    /// Drapeau propre à ce fil : levé, ce fil s'arrête comme après « Arrêter » (modèle qui a
+    /// perdu une course, crates/lkatta-coeur/src/moteur.rs).
+    static ABANDON: std::cell::RefCell<Option<std::sync::Arc<std::sync::atomic::AtomicBool>>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Ce fil s'arrêtera dès que `drapeau` sera levé.
+pub fn abandon_si(drapeau: std::sync::Arc<std::sync::atomic::AtomicBool>) {
+    ABANDON.with(|a| *a.borrow_mut() = Some(drapeau));
 }
 
 /// Début de la dernière demande (secondes depuis 1970).
@@ -69,6 +77,9 @@ pub fn arreter_numero(n: u64) {
 
 /// La demande de ce fil (ou la demande en cours) est-elle arrêtée ?
 pub fn arrete() -> bool {
+    if ABANDON.with(|a| a.borrow().as_ref().is_some_and(|d| d.load(Ordering::Relaxed))) {
+        return true;
+    }
     let n = MIENNE.with(|m| m.get());
     let n = if n == 0 { DEMANDE.load(Ordering::Relaxed) } else { n };
     n > 0 && (ARRETEE.load(Ordering::Relaxed) >= n || ARRETEES.lock().unwrap_or_else(|e| e.into_inner()).contains(&n))

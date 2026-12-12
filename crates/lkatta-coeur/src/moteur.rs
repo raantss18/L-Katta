@@ -83,6 +83,10 @@ struct Etat {
 #[derive(Default, Serialize, Deserialize)]
 struct Etats {
     modeles: HashMap<String, Etat>,
+    /// Attente moyenne du premier mot chez les modèles en ligne, sur cette machine et ce
+    /// réseau (secondes, moyenne glissante ; 0 = pas encore mesuré).
+    #[serde(default)]
+    premier_mot: f64,
 }
 
 fn catalogue_file() -> std::path::PathBuf {
@@ -515,8 +519,53 @@ pub fn en_ligne_vite() -> bool {
 
 // --- préchargement du modèle local (F2) -------------------------------------------------
 
-/// Premier mot qui tarde plus que ça chez un modèle en ligne : on charge le local à côté.
-const PREMIER_MOT_TARDE: Duration = Duration::from_secs(8);
+/// Note l'attente du premier mot d'un modèle en ligne (moyenne glissante).
+fn noter_premier_mot(d: Duration) {
+    let Ok(mut e) = etats().lock() else { return };
+    let s = d.as_secs_f64().min(60.0);
+    e.premier_mot = if e.premier_mot == 0.0 { s } else { e.premier_mot * 0.8 + s * 0.2 };
+    save_etats(&e);
+}
+
+/// Premier mot « qui tarde » : 2,5 fois l'attente habituelle mesurée ici, entre 4 et 20 s
+/// (8 s tant que rien n'est mesuré). Au-delà, le local est chargé (F2) ou lancé en course (F3).
+fn delai_premier_mot(moyenne: f64) -> Duration {
+    if moyenne <= 0.0 { Duration::from_secs(8) } else { Duration::from_secs_f64((moyenne * 2.5).clamp(4.0, 20.0)) }
+}
+
+fn premier_mot_tarde() -> Duration {
+    delai_premier_mot(etats().lock().map(|e| e.premier_mot).unwrap_or(0.0))
+}
+
+/// Sur secteur ? (ou sans batterie : ordinateur de bureau). Une course fait tourner la carte
+/// graphique pour rien si le modèle en ligne gagne : jamais sur batterie.
+fn secteur_depuis(sources: &[(String, bool)]) -> bool {
+    let batterie = sources.iter().any(|(t, _)| t == "Battery");
+    !batterie || sources.iter().any(|(t, en)| *en && t != "Battery")
+}
+
+fn sur_secteur() -> bool {
+    let Ok(rd) = std::fs::read_dir("/sys/class/power_supply") else { return true };
+    let lire = |p: std::path::PathBuf| std::fs::read_to_string(p).map(|s| s.trim().to_string()).unwrap_or_default();
+    let sources: Vec<(String, bool)> = rd.flatten().map(|e| (lire(e.path().join("type")), lire(e.path().join("online")) == "1")).collect();
+    secteur_depuis(&sources)
+}
+
+/// Le modèle local tient-il à côté de ce qui tourne ? Mêmes règles que le préchargement,
+/// mais déjà chargé, c'est encore mieux.
+fn place_pour_local(m: &Modele, f: &Fournisseur) -> bool {
+    if f.id != "ollama_local" {
+        return true;
+    }
+    let racine = f.base_url.trim_end_matches('/').trim_end_matches("/v1").to_string();
+    let noms = |v: Option<Value>| -> Vec<Value> { v.and_then(|v| v["models"].as_array().cloned()).unwrap_or_default() };
+    let charges: Vec<String> = noms(get_json(&format!("{racine}/api/ps"), "")).iter().filter_map(|m| m["name"].as_str().map(String::from)).collect();
+    if charges.contains(&m.model_id) {
+        return true;
+    }
+    let taille = noms(get_json(&format!("{racine}/api/tags"), "")).iter().find(|x| x["name"] == m.model_id.as_str()).and_then(|x| x["size"].as_u64());
+    faut_precharger(&m.model_id, &charges, taille, memoire_dispo())
+}
 
 /// Préchargement décidé ? Seulement si le modèle n'est pas déjà chargé, si aucun autre modèle
 /// de discussion n'occupe Ollama (on ne déloge jamais le modèle de quelqu'un d'autre ; un
@@ -710,7 +759,11 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
         .position(|m| m.local)
         .filter(|&i| i > 0)
         .and_then(|i| cat_.fournisseurs.iter().find(|f| f.id == chain[i].provider).map(|f| (chain[i].clone(), f.clone())));
-    let guet = Guet::lancer(local.clone().map(|(m, f)| move || precharger(&m, &f)), PREMIER_MOT_TARDE);
+    let local_rang = chain.iter().position(|m| m.local);
+    // Course (F3) : seulement sur secteur ; sinon, préchargement seul (F2).
+    let course = local.is_some() && sur_secteur();
+    let delai = premier_mot_tarde();
+    let guet = Guet::lancer(local.clone().filter(|_| !course).map(|(m, f)| move || precharger(&m, &f)), delai);
     let mut on_delta = |d: &str| {
         if !d.is_empty() {
             guet.attendre(false);
@@ -720,12 +773,18 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
     let mut errors = vec![];
     let debut = std::time::Instant::now();
     let mut hors_ligne = false;
-    for m in chain.iter() {
+    // Le local a déjà répondu (mal) pendant une course : pas la peine de le relancer.
+    let mut local_fini = false;
+    for (rang, m) in chain.iter().enumerate() {
         if crate::demandes::arrete() {
             return Err(crate::demandes::ARRETE.into());
         }
+        if m.local && local_fini {
+            continue;
+        }
         if !errors.is_empty()
             && !m.local
+            && !course
             && let Some((lm, lf)) = &local
         {
             precharger(lm, lf);
@@ -740,94 +799,266 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
             continue;
         }
         let Some(f) = cat_.fournisseurs.iter().find(|f| f.id == m.provider) else { continue };
-        let mut body = json!({
-            "model": m.model_id,
-            "messages": messages,
-            "temperature": 0.4,
-            "max_tokens": opts.max_tokens,
-            "stream": true,
-        });
-        if tools.as_array().is_some_and(|t| !t.is_empty()) {
-            body["tools"] = tools.clone();
-            body["tool_choice"] = json!("auto");
-        }
-        // Les modèles Claude récents refusent ce réglage.
-        if f.id == "anthropic" {
-            body.as_object_mut().map(|o| o.remove("temperature"));
-        }
-        let key = m.key();
-        // Un modèle peut refuser un réglage (« temperature » chez les Claude récents) ou les
-        // outils (certains modèles locaux) : on renvoie la même demande sans, une fois chacun.
-        for _essai in 0..3 {
-            let mut req = agent(if m.local { 300 } else { 120 }).post(format!("{}/chat/completions", f.base_url)).header("Content-Type", "application/json");
-            if f.avec_cle {
-                let Some(k) = crate::cles::cle(&f.id) else { break };
-                req = req.header("Authorization", &format!("Bearer {k}"));
-                if f.id == "anthropic" {
-                    req = req.header("x-api-key", &k);
-                }
+        let issue = match &local {
+            Some(l) if course && !m.local && !local_fini && local_rang.is_some_and(|r| r > rang) => {
+                let c = courir((m.clone(), f.clone()), l.clone(), messages, tools, opts, &cat_.modeles, delai, &mut on_delta);
+                local_fini |= c.local_fini;
+                errors.extend(c.erreurs);
+                hors_ligne |= c.hors_ligne;
+                c.issue
             }
-            on_delta("");
-            guet.attendre(!m.local);
-            match req.send_json(&body) {
-                Ok(mut r) => {
-                    let status = r.status().as_u16();
-                    let sse = r.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|c| c.contains("event-stream"));
-                    let lu = if status < 400 { Some(crate::flux::lire(r.body_mut().as_reader(), sse, &mut on_delta)) } else { None };
-                    match lu {
-                        Some(Ok((msg, _))) if !reponse_vide(&msg) => {
-                            record(&key, true, status, "");
-                            if !m.local {
-                                noter_reseau(true);
-                            }
-                            return Ok((msg, format!("{} · {}", f.nom, m.name)));
-                        }
-                        Some(Ok(_)) => {
-                            // Rien d'utile (seulement de la réflexion, ou rien) : au suivant.
-                            record(&key, false, status, "réponse vide");
-                            errors.push(format!("{} : {}", m.name, t!("réponse vide")));
-                        }
-                        Some(Err(e)) if crate::demandes::est_arret(&e) => return Err(e),
-                        _ => {
-                            let err = match lu {
-                                Some(Err(e)) => e,
-                                _ => r.body_mut().read_json::<Value>().ok().and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(String::from)).unwrap_or_else(|| "réponse vide".into()),
-                            };
-                            let l = err.to_lowercase();
-                            if status == 400 && l.contains("temperature") && body.get("temperature").is_some() {
-                                body.as_object_mut().map(|o| o.remove("temperature"));
-                                continue;
-                            }
-                            if (400..500).contains(&status) && (l.contains("does not support tools") || l.contains("tools are not supported") || l.contains("tool use is not supported")) && body.get("tools").is_some() {
-                                body.as_object_mut().map(|o| {
-                                    o.remove("tools");
-                                    o.remove("tool_choice");
-                                });
-                                continue;
-                            }
-                            if status == 401 || status == 403 {
-                                pause_provider(&m.provider, &cat_.modeles);
-                            }
-                            record_attente(&key, false, status, &err, attente(r.headers()));
-                            errors.push(format!("{} : HTTP {status} {err}", m.name));
-                        }
-                    }
-                }
-                Err(e) => {
-                    // Réseau coupé : ce n'est la faute d'aucun modèle ; on file vers le local.
-                    if !m.local && !en_ligne() {
-                        hors_ligne = true;
-                        errors.push(t!("pas de réseau").to_string());
-                        break;
-                    }
-                    record(&key, false, 0, &e.to_string());
-                    errors.push(format!("{} : {e}", m.name));
-                }
+            _ => {
+                on_delta("");
+                guet.attendre(!m.local);
+                essayer(m, f, messages, tools, opts, &cat_.modeles, &mut on_delta)
             }
-            break;
+        };
+        match issue {
+            Issue::Ok(msg, nom) => return Ok((msg, nom)),
+            Issue::Arret(e) => return Err(e),
+            Issue::Echec(e) => errors.push(e),
+            Issue::HorsLigne => {
+                hors_ligne = true;
+                errors.push(t!("pas de réseau").to_string());
+            }
+            Issue::Rien => {}
         }
     }
     Err(t!("Les modèles gratuits n'ont pas répondu ({}) :\n{}", cat, errors.join("\n")))
+}
+
+/// Fin d'un essai sur un modèle.
+enum Issue {
+    /// Réponse et « fournisseur · modèle ».
+    Ok(Value, String),
+    /// Demande arrêtée (ou course perdue).
+    Arret(String),
+    /// Échec à noter dans la liste des erreurs.
+    Echec(String),
+    /// Le réseau est coupé.
+    HorsLigne,
+    /// Rien à dire (course : les erreurs sont déjà rangées).
+    Rien,
+}
+
+/// Un essai sur un modèle : demande en flux, puis renvoi sans « temperature » ou sans outils
+/// si le modèle les refuse (une fois chacun). Le texte arrive dans `on_delta`.
+fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts: &Options, tous: &[Modele], on_delta: &mut dyn FnMut(&str)) -> Issue {
+    let mut body = json!({
+        "model": m.model_id,
+        "messages": messages,
+        "temperature": 0.4,
+        "max_tokens": opts.max_tokens,
+        "stream": true,
+    });
+    if tools.as_array().is_some_and(|t| !t.is_empty()) {
+        body["tools"] = tools.clone();
+        body["tool_choice"] = json!("auto");
+    }
+    // Les modèles Claude récents refusent ce réglage.
+    if f.id == "anthropic" {
+        body.as_object_mut().map(|o| o.remove("temperature"));
+    }
+    let key = m.key();
+    for _essai in 0..3 {
+        let mut req = agent(if m.local { 300 } else { 120 }).post(format!("{}/chat/completions", f.base_url)).header("Content-Type", "application/json");
+        if f.avec_cle {
+            let Some(k) = crate::cles::cle(&f.id) else { return Issue::Rien };
+            req = req.header("Authorization", &format!("Bearer {k}"));
+            if f.id == "anthropic" {
+                req = req.header("x-api-key", &k);
+            }
+        }
+        // Attente du premier mot, mesurée chez les modèles en ligne (délai de F2 et F3).
+        let depart = std::time::Instant::now();
+        let mut premier = !m.local;
+        let mut on_delta = |d: &str| {
+            if premier && !d.is_empty() {
+                premier = false;
+                noter_premier_mot(depart.elapsed());
+            }
+            on_delta(d)
+        };
+        match req.send_json(&body) {
+            Ok(mut r) => {
+                let status = r.status().as_u16();
+                let sse = r.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|c| c.contains("event-stream"));
+                let lu = if status < 400 { Some(crate::flux::lire(r.body_mut().as_reader(), sse, &mut on_delta)) } else { None };
+                match lu {
+                    Some(Ok((msg, _))) if !reponse_vide(&msg) => {
+                        record(&key, true, status, "");
+                        if !m.local {
+                            noter_reseau(true);
+                        }
+                        return Issue::Ok(msg, format!("{} · {}", f.nom, m.name));
+                    }
+                    Some(Ok(_)) => {
+                        // Rien d'utile (seulement de la réflexion, ou rien) : au suivant.
+                        record(&key, false, status, "réponse vide");
+                        return Issue::Echec(format!("{} : {}", m.name, t!("réponse vide")));
+                    }
+                    Some(Err(e)) if crate::demandes::est_arret(&e) => return Issue::Arret(e),
+                    _ => {
+                        let err = match lu {
+                            Some(Err(e)) => e,
+                            _ => r.body_mut().read_json::<Value>().ok().and_then(|v| v.pointer("/error/message").and_then(Value::as_str).map(String::from)).unwrap_or_else(|| "réponse vide".into()),
+                        };
+                        let l = err.to_lowercase();
+                        if status == 400 && l.contains("temperature") && body.get("temperature").is_some() {
+                            body.as_object_mut().map(|o| o.remove("temperature"));
+                            continue;
+                        }
+                        if (400..500).contains(&status) && (l.contains("does not support tools") || l.contains("tools are not supported") || l.contains("tool use is not supported")) && body.get("tools").is_some() {
+                            body.as_object_mut().map(|o| {
+                                o.remove("tools");
+                                o.remove("tool_choice");
+                            });
+                            continue;
+                        }
+                        if status == 401 || status == 403 {
+                            pause_provider(&m.provider, tous);
+                        }
+                        record_attente(&key, false, status, &err, attente(r.headers()));
+                        return Issue::Echec(format!("{} : HTTP {status} {err}", m.name));
+                    }
+                }
+            }
+            Err(e) => {
+                if crate::demandes::arrete() {
+                    return Issue::Arret(crate::demandes::ARRETE.into());
+                }
+                // Réseau coupé : ce n'est la faute d'aucun modèle ; on file vers le local.
+                if !m.local && !en_ligne() {
+                    return Issue::HorsLigne;
+                }
+                record(&key, false, 0, &e.to_string());
+                return Issue::Echec(format!("{} : {e}", m.name));
+            }
+        }
+    }
+    Issue::Rien
+}
+
+/// Bilan d'une course.
+struct Course {
+    issue: Issue,
+    erreurs: Vec<String>,
+    hors_ligne: bool,
+    /// Le local a fini (mal) : inutile de le relancer plus loin dans la chaîne.
+    local_fini: bool,
+}
+
+enum Signal {
+    Mot(usize, String),
+    Fin(usize, Issue),
+}
+
+/// Course (F3) : le modèle en ligne `a` part seul ; si son premier mot tarde plus que `delai`,
+/// le local `b` part aussi, et le premier qui écrit gagne : l'autre est arrêté (drapeau
+/// d'abandon de son fil). Seul le message du gagnant est rendu : ses outils ne sont lancés
+/// qu'une fois, jamais ceux du perdant.
+#[allow(clippy::too_many_arguments)]
+fn courir(a: (Modele, Fournisseur), b: (Modele, Fournisseur), messages: &[Value], tools: &Value, opts: &Options, tous: &[Modele], delai: Duration, on_delta: &mut dyn FnMut(&str)) -> Course {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let (tx, rx) = std::sync::mpsc::channel::<Signal>();
+    let numero = crate::demandes::demande();
+    let partage = Arc::new((messages.to_vec(), tools.clone(), opts.clone(), tous.to_vec()));
+    let abandons = [Arc::new(AtomicBool::new(false)), Arc::new(AtomicBool::new(false))];
+    let lancer = |rang: usize, (m, f): (Modele, Fournisseur)| {
+        let (tx, partage, abandon) = (tx.clone(), partage.clone(), abandons[rang].clone());
+        std::thread::spawn(move || {
+            crate::demandes::adopter(numero);
+            crate::demandes::abandon_si(abandon);
+            let tx2 = tx.clone();
+            let (messages, tools, opts, tous) = &*partage;
+            let issue = essayer(&m, &f, messages, tools, opts, tous, &mut |d: &str| {
+                if !d.is_empty() {
+                    let _ = tx2.send(Signal::Mot(rang, d.to_string()));
+                }
+            });
+            let _ = tx.send(Signal::Fin(rang, issue));
+        });
+    };
+    let mut c = Course { issue: Issue::Rien, erreurs: vec![], hors_ligne: false, local_fini: false };
+    let tout_abandonner = || abandons.iter().for_each(|a| a.store(true, Ordering::Relaxed));
+    on_delta("");
+    lancer(0, a);
+    let depart = std::time::Instant::now();
+    let mut b = Some(b);
+    let mut vivants = 1;
+    let mut gagnant: Option<usize> = None;
+    loop {
+        if crate::demandes::arrete() {
+            tout_abandonner();
+            c.issue = Issue::Arret(crate::demandes::ARRETE.into());
+            return c;
+        }
+        // Le premier mot tarde : le local part aussi, s'il a la place.
+        if gagnant.is_none()
+            && depart.elapsed() >= delai
+            && let Some(l) = b.take()
+            && place_pour_local(&l.0, &l.1)
+        {
+            lancer(1, l);
+            vivants += 1;
+        }
+        match rx.recv_timeout(Duration::from_millis(100)) {
+            Ok(Signal::Mot(r, d)) => {
+                if gagnant.is_none() {
+                    gagnant = Some(r);
+                    b = None;
+                    abandons[1 - r].store(true, Ordering::Relaxed);
+                }
+                if gagnant == Some(r) {
+                    on_delta(&d);
+                }
+            }
+            Ok(Signal::Fin(r, issue)) => {
+                vivants -= 1;
+                let perdant = abandons[r].load(Ordering::Relaxed);
+                match issue {
+                    // Réponse sans texte (appels d'outils seulement) : la première finie gagne.
+                    Issue::Ok(msg, nom) if !perdant => {
+                        abandons[1 - r].store(true, Ordering::Relaxed);
+                        c.issue = Issue::Ok(msg, nom);
+                        return c;
+                    }
+                    Issue::Arret(e) if !perdant => {
+                        tout_abandonner();
+                        c.issue = Issue::Arret(e);
+                        return c;
+                    }
+                    Issue::Echec(e) if !perdant => {
+                        c.erreurs.push(e);
+                        c.local_fini |= r == 1;
+                    }
+                    Issue::HorsLigne => {
+                        c.hors_ligne = true;
+                        c.erreurs.push(t!("pas de réseau").to_string());
+                        // Le local n'a pas besoin du réseau : il part tout de suite.
+                        if let Some(l) = b.take().filter(|l| place_pour_local(&l.0, &l.1)) {
+                            lancer(1, l);
+                            vivants += 1;
+                        }
+                    }
+                    _ => {}
+                }
+                // Le gagnant a échoué en route : son texte est à reprendre.
+                if gagnant == Some(r) {
+                    gagnant = None;
+                    on_delta("");
+                }
+                // Plus personne en lice (si l'en-ligne a échoué avant que le local parte, la
+                // chaîne continue, avec une nouvelle course sur le modèle suivant).
+                if vivants == 0 {
+                    return c;
+                }
+            }
+            Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return c,
+        }
+    }
 }
 
 #[cfg(test)]
@@ -918,6 +1149,83 @@ mod tests {
         }), 0);
         // Fin de la complétion avant le délai : le fil s'arrête sans rien lancer.
         assert_eq!(essai(&|g| g.attendre(true)), 0);
+    }
+
+    #[test]
+    fn delai_et_secteur() {
+        assert_eq!(delai_premier_mot(0.0), Duration::from_secs(8));
+        assert_eq!(delai_premier_mot(0.5), Duration::from_secs(4));
+        assert_eq!(delai_premier_mot(3.0), Duration::from_secs_f64(7.5));
+        assert_eq!(delai_premier_mot(30.0), Duration::from_secs(20));
+        let s = |v: &[(&str, bool)]| secteur_depuis(&v.iter().map(|(t, o)| (t.to_string(), *o)).collect::<Vec<_>>());
+        assert!(s(&[]));
+        assert!(s(&[("Mains", true), ("Battery", false)]));
+        assert!(!s(&[("Mains", false), ("Battery", false)]));
+        assert!(s(&[("Battery", false), ("USB", true)]));
+    }
+
+    /// Faux fournisseur : attend `pause`, puis envoie `texte` en flux (deux morceaux, 100 ms
+    /// d'écart). Rend son adresse.
+    fn faux_serveur(pause: Duration, texte: &'static str) -> String {
+        use std::io::{BufRead, BufReader, Write};
+        let l = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let adresse = format!("http://{}/v1", l.local_addr().unwrap());
+        std::thread::spawn(move || {
+            for c in l.incoming().flatten() {
+                std::thread::spawn(move || {
+                    let mut r = BufReader::new(c.try_clone().unwrap());
+                    let mut taille = 0;
+                    loop {
+                        let mut ligne = String::new();
+                        if r.read_line(&mut ligne).unwrap_or(0) == 0 || ligne == "\r\n" {
+                            break;
+                        }
+                        if let Some(v) = ligne.to_lowercase().strip_prefix("content-length:") {
+                            taille = v.trim().parse().unwrap_or(0);
+                        }
+                    }
+                    let mut corps = vec![0; taille];
+                    let _ = std::io::Read::read_exact(&mut r, &mut corps);
+                    std::thread::sleep(pause);
+                    let mut c = c;
+                    let _ = c.write_all(b"HTTP/1.1 200 OK\r\ncontent-type: text/event-stream\r\nconnection: close\r\n\r\n");
+                    let (a, b) = texte.split_at(texte.len() / 2);
+                    for morceau in [a, b] {
+                        let _ = c.write_all(format!("data: {}\n\n", json!({"choices": [{"delta": {"content": morceau}}]})).as_bytes());
+                        let _ = c.flush();
+                        std::thread::sleep(Duration::from_millis(100));
+                    }
+                    let _ = c.write_all(b"data: [DONE]\n\n");
+                });
+            }
+        });
+        adresse
+    }
+
+    /// Course entre deux faux fournisseurs. Écrit l'état du moteur : seulement avec un
+    /// XDG_DATA_HOME d'essai (`XDG_DATA_HOME=$(mktemp -d) cargo test -p lkatta-coeur course --
+    /// --ignored`).
+    #[test]
+    #[ignore]
+    fn course_entre_en_ligne_et_local() {
+        let d = std::env::var("XDG_DATA_HOME").unwrap_or_default();
+        assert!(d.starts_with("/tmp/"), "XDG_DATA_HOME d'essai requis");
+        let modele = |p: &str, local: bool| Modele { provider: p.into(), model_id: p.into(), name: p.into(), tools: true, vision: false, quality: HashMap::new(), local, payant: false };
+        let f = |p: &str, url: String| Fournisseur { id: p.into(), nom: p.into(), base_url: url, avec_cle: false };
+        let lancer = |pause_ligne: u64, delai: u64| {
+            let a = (modele("ligne", false), f("ligne", faux_serveur(Duration::from_millis(pause_ligne), "réponse en ligne")));
+            let b = (modele("local", true), f("local", faux_serveur(Duration::ZERO, "réponse locale")));
+            let mut vu = String::new();
+            let c = courir(a, b, &[json!({"role": "user", "content": "salut"})], &json!([]), &Options::default(), &[], Duration::from_millis(delai), &mut |d| {
+                if d.is_empty() { vu.clear() } else { vu.push_str(d) }
+            });
+            let nom = match c.issue { Issue::Ok(_, nom) => nom, _ => String::new() };
+            (nom, vu)
+        };
+        // L'en-ligne tarde : le local part après 200 ms et gagne ; on ne voit que son texte.
+        assert_eq!(lancer(1500, 200), ("local · local".into(), "réponse locale".into()));
+        // L'en-ligne répond vite : le local ne part jamais.
+        assert_eq!(lancer(0, 400), ("ligne · ligne".into(), "réponse en ligne".into()));
     }
 
     /// Sans réseau (`unshare -rn` sur le binaire d'essai) : la réponse arrive vite et

@@ -4,6 +4,10 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- Course entre en ligne et local : sur secteur, si le premier mot d'un modèle en ligne tarde
+  (2,5 fois l'attente habituelle mesurée sur ta machine, entre 4 et 20 secondes), le modèle
+  local part aussi ; le premier qui écrit répond, l'autre est arrêté. Sur batterie, le local
+  est seulement préchargé. Jamais si Ollama sert un autre modèle ou si la mémoire manque.
 - Quand les modèles en ligne peinent (un échec, ou un premier mot qui tarde plus de
   8 secondes), le modèle local est chargé à côté, pour être prêt si son tour vient. Jamais si
   Ollama sert déjà un autre modèle (il n'est pas délogé) ni si la mémoire libre manque.

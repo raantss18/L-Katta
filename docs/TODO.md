@@ -322,9 +322,19 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
       `phi4-reasoning-plus:14b` occupait la carte graphique pour un autre outil), ni si la
       mémoire libre ne tient pas le modèle. Pas d'essai réel du chargement (il aurait délogé
       ce modèle) : tests du guet et de la garde.
-- [ ] F3. Course : si le premier mot en ligne tarde plus que le délai mesuré sur cette
+- [x] F3. Course : si le premier mot en ligne tarde plus que le délai mesuré sur cette
       machine, lancer le local en même temps et garder le premier qui écrit ; l'autre est
-      arrêté. Jamais pour une demande avec outils déjà lancés deux fois.
+      arrêté. Jamais pour une demande avec outils déjà lancés deux fois. Fait le 2026-12-12 :
+      `moteur::essayer` (un modèle) et `courir` (deux fils, `Signal::Mot` / `Fin` ; le perdant
+      s'arrête par `demandes::abandon_si`, son message n'est jamais rendu : les outils ne
+      sont lancés qu'une fois, ceux du gagnant). Délai : `premier_mot` (moyenne glissante de
+      l'attente du premier mot en ligne, dans moteur-etats.json) × 2,5, entre 4 et 20 s, 8 s
+      sans mesure ; sert aussi au préchargement de F2. Sur secteur seulement (`sur_secteur`,
+      /sys/class/power_supply ; sans batterie = secteur) et si le local a la place
+      (`place_pour_local`, mêmes règles que F2) ; sinon F2. Essai :
+      `XDG_DATA_HOME=$(mktemp -d) cargo test -p lkatta-coeur course -- --ignored` (deux faux
+      fournisseurs : en ligne lent → le local gagne ; en ligne rapide → le local ne part pas).
+      Pas encore essayé avec un vrai Ollama (il servait un autre modèle pendant le travail).
 - [ ] F4. Au chaud selon l'usage (le « hot set ») : garder le modèle en mémoire seulement
       quand il va servir (réseau douteux, heures où il a servi), le rendre sinon ; jamais si
       la mémoire libre manque (garde.rs)
