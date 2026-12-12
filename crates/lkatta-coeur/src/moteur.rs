@@ -94,6 +94,108 @@ struct Etats {
     /// Dernière peine en ligne (échec, réseau coupé, premier mot qui tarde), secondes Unix.
     #[serde(default)]
     peine: f64,
+    /// Mesures des modèles locaux sur cette machine (clé du modèle).
+    #[serde(default)]
+    mesures: HashMap<String, Mesure>,
+}
+
+/// Ce qu'un modèle local coûte sur CETTE machine, mesuré à chaque réponse (moyennes
+/// glissantes ; 0 = pas encore mesuré).
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Mesure {
+    /// Attente du premier mot quand le modèle n'était pas chargé (secondes).
+    pub froid: f64,
+    /// Attente du premier mot, modèle déjà chargé (secondes).
+    pub chaud: f64,
+    /// Morceaux de texte par seconde une fois lancé (à peu près des jetons par seconde).
+    pub debit: f64,
+    /// Mémoire prise une fois chargé (octets), dont la part sur la carte graphique.
+    pub memoire: u64,
+    pub vram: u64,
+    pub n: u32,
+}
+
+fn moyenne(ancien: f64, nouveau: f64) -> f64 {
+    if ancien <= 0.0 { nouveau } else { ancien * 0.7 + nouveau * 0.3 }
+}
+
+/// Mesures des modèles locaux (pour le choix du modèle et les réglages).
+pub fn mesures() -> HashMap<String, Mesure> {
+    etats().lock().map(|e| e.mesures.clone()).unwrap_or_default()
+}
+
+/// Modèles chargés dans Ollama en ce moment : (nom, mémoire, part sur la carte graphique).
+fn ollama_ps(racine: &str) -> Option<Vec<(String, u64, u64)>> {
+    let v = get_json(&format!("{racine}/api/ps"), "")?;
+    Some(v["models"].as_array()?.iter().filter_map(|m| Some((m["name"].as_str()?.to_string(), m["size"].as_u64().unwrap_or(0), m["size_vram"].as_u64().unwrap_or(0)))).collect())
+}
+
+fn racine_ollama(f: &Fournisseur) -> String {
+    f.base_url.trim_end_matches('/').trim_end_matches("/v1").to_string()
+}
+
+/// Note une réponse du modèle local : premier mot (à froid ou à chaud), débit, mémoire prise.
+fn noter_mesure(key: &str, froid: bool, premier: Option<Duration>, morceaux: u32, flux: Duration, memoire: Option<(u64, u64)>) {
+    let Ok(mut e) = etats().lock() else { return };
+    let m = e.mesures.entry(key.to_string()).or_default();
+    if let Some(p) = premier {
+        let p = p.as_secs_f64();
+        if froid { m.froid = moyenne(m.froid, p) } else { m.chaud = moyenne(m.chaud, p) }
+    }
+    if morceaux >= 8 && flux > Duration::from_millis(200) {
+        m.debit = moyenne(m.debit, morceaux as f64 / flux.as_secs_f64());
+    }
+    if let Some((mem, vram)) = memoire.filter(|(mem, _)| *mem > 0) {
+        m.memoire = mem;
+        m.vram = vram;
+    }
+    m.n += 1;
+    save_etats(&e);
+}
+
+/// Choisit le modèle local d'après les mesures de cette machine et la mémoire libre du
+/// moment : un modèle déjà chargé, ou dont la part en mémoire vive (mesurée, sinon la taille
+/// du fichier) tient dans la mémoire libre ; puis le meilleur selon la qualité, en écartant
+/// les trop lents (moins de 3 morceaux par seconde mesurés) tant qu'un autre convient.
+fn choisir_local(candidats: &[Modele], cat: &str, mesures: &HashMap<String, Mesure>, charges: &[String], tailles: &HashMap<String, u64>, dispo: Option<u64>) -> Option<Modele> {
+    let tient = |m: &Modele| {
+        if charges.contains(&m.model_id) {
+            return true;
+        }
+        let besoin = mesures.get(&m.key()).filter(|x| x.memoire > 0).map(|x| x.memoire.saturating_sub(x.vram)).or_else(|| tailles.get(&m.model_id).copied());
+        match (besoin, dispo) {
+            (Some(b), Some(d)) => d > b + 512 * 1024 * 1024,
+            _ => true,
+        }
+    };
+    let note = |m: &Modele| {
+        let debit = mesures.get(&m.key()).map(|x| x.debit).unwrap_or(0.0);
+        // Rapide : petit bonus ; lent : écarté en fin de liste.
+        let vitesse = if debit <= 0.0 { 0.0 } else if debit < 3.0 { -1.0 } else { (debit / 40.0).min(0.2) };
+        m.score(cat) as f64 + vitesse + if charges.contains(&m.model_id) { 0.15 } else { 0.0 }
+    };
+    candidats.iter().filter(|m| m.local && m.tools && tient(m)).max_by(|a, b| note(a).total_cmp(&note(b))).cloned()
+}
+
+/// Le modèle local à utiliser maintenant (Ollama interrogé : chargés, tailles).
+fn local_du_moment(cat_: &Catalogue, cat: &str) -> Option<Modele> {
+    let candidats: Vec<Modele> = cat_.modeles.iter().filter(|m| m.local && m.tools && pause_of(&m.key()).is_none()).cloned().collect();
+    let f = cat_.fournisseurs.iter().find(|f| f.id == "ollama_local");
+    let (charges, tailles) = match f {
+        Some(f) if candidats.iter().any(|m| m.provider == f.id) => {
+            let r = racine_ollama(f);
+            let charges = ollama_ps(&r).unwrap_or_default().into_iter().map(|(n, _, _)| n).collect();
+            let tailles = get_json(&format!("{r}/api/tags"), "")
+                .and_then(|v| v["models"].as_array().cloned())
+                .unwrap_or_default()
+                .iter()
+                .filter_map(|m| Some((m["name"].as_str()?.to_string(), m["size"].as_u64()?)))
+                .collect();
+            (charges, tailles)
+        }
+        _ => (vec![], HashMap::new()),
+    };
+    choisir_local(&candidats, cat, &mesures(), &charges, &tailles, memoire_dispo())
 }
 
 fn catalogue_file() -> std::path::PathBuf {
@@ -588,7 +690,7 @@ fn charges_par_nous() -> &'static Mutex<std::collections::HashSet<String>> {
 /// va servir, le rend quand il ne sert plus ou quand la mémoire libre manque.
 pub fn entretenir_local() {
     let cat_ = catalogue();
-    let Some(m) = route("chat", "auto", &cat_, false).into_iter().find(|m| m.local) else { return };
+    let Some(m) = local_du_moment(&cat_, "chat") else { return };
     let Some(f) = cat_.fournisseurs.iter().find(|f| f.id == m.provider && f.id == "ollama_local") else { return };
     let racine = f.base_url.trim_end_matches('/').trim_end_matches("/v1").to_string();
     let noms = |v: Option<Value>| -> Vec<Value> { v.and_then(|v| v["models"].as_array().cloned()).unwrap_or_default() };
@@ -832,8 +934,12 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
     chain = composer(chain);
     // Repli local : le meilleur modèle installé sur la machine (Ollama) est essayé en
     // dernier si aucun modèle en ligne ne répond, ou en tête sans réseau (`ordonner`).
-    if !opts.vision && !chain.iter().any(|m| m.local) {
-        if let Some(l) = route(cat, "auto", &cat_, false).into_iter().find(|m| m.local) {
+    // Le modèle local est choisi d'après les mesures de cette machine (F5), sauf s'il a été
+    // choisi exprès.
+    let local_choisi = chain.first().is_some_and(|m| m.local && preferred != "auto" && !preferred.is_empty());
+    if !opts.vision && !local_choisi && cat_.modeles.iter().any(|m| m.local) {
+        chain.retain(|m| !m.local);
+        if let Some(l) = local_du_moment(&cat_, cat) {
             chain.push(l);
         }
     }
@@ -959,13 +1065,22 @@ fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts:
                 req = req.header("x-api-key", &k);
             }
         }
-        // Attente du premier mot, mesurée chez les modèles en ligne (délai de F2 et F3).
+        // Attente du premier mot, mesurée chez les modèles en ligne (délai de F2 et F3) ; chez
+        // le local, premier mot à froid ou à chaud et débit (F5).
+        let ollama = (m.local && f.id == "ollama_local").then(|| racine_ollama(f));
+        let froid = ollama.as_ref().is_some_and(|r| ollama_ps(r).is_some_and(|c| !c.iter().any(|(n, _, _)| *n == m.model_id)));
         let depart = std::time::Instant::now();
-        let mut premier = !m.local;
+        let mut premier: Option<Duration> = None;
+        let mut morceaux = 0u32;
         let mut on_delta = |d: &str| {
-            if premier && !d.is_empty() {
-                premier = false;
-                noter_premier_mot(depart.elapsed());
+            if !d.is_empty() {
+                morceaux += 1;
+                if premier.is_none() {
+                    premier = Some(depart.elapsed());
+                    if !m.local {
+                        noter_premier_mot(depart.elapsed());
+                    }
+                }
             }
             on_delta(d)
         };
@@ -979,6 +1094,11 @@ fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts:
                         record(&key, true, status, "");
                         if m.local {
                             noter_usage_local();
+                            if let Some(r) = &ollama {
+                                let flux = premier.map(|p| depart.elapsed().saturating_sub(p)).unwrap_or_default();
+                                let memoire = ollama_ps(r).and_then(|c| c.into_iter().find(|(n, _, _)| *n == m.model_id)).map(|(_, a, b)| (a, b));
+                                noter_mesure(&key, froid, premier, morceaux, flux, memoire);
+                            }
                         } else {
                             noter_reseau(true);
                         }
@@ -1277,6 +1397,48 @@ mod tests {
     #[ignore]
     fn entretien_reel() {
         entretenir_local();
+    }
+
+    #[test]
+    fn choix_du_local_d_apres_les_mesures() {
+        let go = 1024 * 1024 * 1024;
+        let m = |id: &str, q: f32| Modele { provider: "ollama_local".into(), model_id: id.into(), name: id.into(), tools: true, vision: false, quality: HashMap::from([("chat".to_string(), q)]), local: true, payant: false };
+        let gros = m("gros", 0.8);
+        let petit = m("petit", 0.6);
+        let tous = vec![gros.clone(), petit.clone()];
+        let tailles = HashMap::from([("gros".to_string(), 9 * go), ("petit".to_string(), 2 * go)]);
+        let rien = HashMap::new();
+        let nom = |x: Option<Modele>| x.map(|m| m.model_id).unwrap_or_default();
+        // Sans mesure, assez de mémoire : le meilleur.
+        assert_eq!(nom(choisir_local(&tous, "chat", &rien, &[], &tailles, Some(16 * go))), "gros");
+        // Mémoire libre trop juste pour le gros : le petit.
+        assert_eq!(nom(choisir_local(&tous, "chat", &rien, &[], &tailles, Some(6 * go))), "petit");
+        // Déjà chargé : il tient forcément.
+        assert_eq!(nom(choisir_local(&tous, "chat", &rien, &["gros".into()], &tailles, Some(go))), "gros");
+        // Mesuré : la carte graphique en prend 7 Go, il ne reste que 2 Go en mémoire vive.
+        let mesure = HashMap::from([("ollama_local:gros".to_string(), Mesure { memoire: 9 * go, vram: 7 * go, debit: 12.0, ..Default::default() })]);
+        assert_eq!(nom(choisir_local(&tous, "chat", &mesure, &[], &tailles, Some(6 * go))), "gros");
+        // Trop lent ici (2 morceaux/s) : écarté tant que le petit convient.
+        let lent = HashMap::from([("ollama_local:gros".to_string(), Mesure { debit: 2.0, ..Default::default() })]);
+        assert_eq!(nom(choisir_local(&tous, "chat", &lent, &[], &tailles, Some(16 * go))), "petit");
+        // Rien ne tient : aucun.
+        assert_eq!(nom(choisir_local(&tous, "chat", &rien, &[], &tailles, Some(go))), "");
+    }
+
+    /// Choix du local sur cette machine, en lecture seule : `cargo test -p lkatta-coeur
+    /// choix_reel -- --ignored --nocapture`.
+    #[test]
+    #[ignore]
+    fn choix_reel() {
+        let c = catalogue();
+        println!("local choisi : {:?}", local_du_moment(&c, "chat").map(|m| m.model_id));
+        println!("mesures : {:?}", mesures());
+    }
+
+    #[test]
+    fn mesures_en_moyenne() {
+        assert_eq!(moyenne(0.0, 4.0), 4.0);
+        assert!((moyenne(10.0, 0.0) - 7.0).abs() < 1e-9);
     }
 
     #[test]

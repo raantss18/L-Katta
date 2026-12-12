@@ -347,9 +347,19 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
       qu'aucune demande n'est en cours. Essai `entretien_reel` (ignoré) sur le vrai Ollama
       qui servait un autre modèle : rien chargé, rien rendu. La mémoire libre se lit dans
       /proc/meminfo (garde.rs ne surveille que le maki lui-même).
-- [ ] F5. Mesurer au lieu de supposer : temps de chargement à froid, mots par seconde à chaud,
+- [x] F5. Mesurer au lieu de supposer : temps de chargement à froid, mots par seconde à chaud,
       mémoire prise, sur CETTE machine ; choisir le modèle et ses réglages (part sur la carte
-      graphique, taille du contexte) d'après ces mesures et la mémoire libre du moment
+      graphique, taille du contexte) d'après ces mesures et la mémoire libre du moment. Fait
+      le 2026-12-12 : `moteur::Mesure` par modèle local dans moteur-etats.json (premier mot à
+      froid / à chaud selon `/api/ps` avant l'envoi, morceaux par seconde, mémoire et part sur
+      la carte graphique lues dans `/api/ps` après la réponse), `choisir_local` /
+      `local_du_moment` : déjà chargé d'abord, sinon un modèle dont la part en mémoire vive
+      (mesurée, sinon la taille du fichier) tient dans la mémoire libre ; trop lent (< 3
+      morceaux/s) écarté tant qu'un autre convient. Sert à la chaîne (un seul local, sauf
+      choisi exprès) et à l'entretien de F4. Essai `choix_reel` (ignoré, lecture seule).
+  - [ ] Reste : les réglages (part sur la carte graphique `num_gpu`, contexte `num_ctx`)
+        demandent l'API propre d'Ollama (`/api/chat`, `options`) ; l'API compatible OpenAI ne
+        les prend pas. Contexte raccourci côté L Katta : F6.
 - [ ] F6. Contexte court pour le local : historique résumé, moins d'outils, pour répondre vite
 - [ ] F7. Fiabilité : essai du modèle après installation, délai de garde sur le premier mot,
       reprise des téléchargements, et toujours dire quel modèle a répondu (jamais de repli

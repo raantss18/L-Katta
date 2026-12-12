@@ -4,6 +4,10 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- Le modèle local est choisi d'après ce qu'il coûte sur ta machine, mesuré à chaque réponse
+  (attente du premier mot à froid et à chaud, vitesse, mémoire prise) et d'après la mémoire
+  libre du moment : un modèle déjà chargé passe devant, un modèle qui ne tient pas ou trop
+  lent ici est écarté.
 - Le modèle local reste prêt quand il va servir : après une peine des modèles en ligne (moins
   de 30 minutes), ou aux heures où il a déjà répondu. Sinon il est rendu à la machine. Le maki
   ne rend jamais un modèle qu'il n'a pas chargé lui-même, ni n'en déloge un autre, et ne garde
