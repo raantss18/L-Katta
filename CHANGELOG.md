@@ -4,6 +4,9 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- Quand les modèles en ligne peinent (un échec, ou un premier mot qui tarde plus de
+  8 secondes), le modèle local est chargé à côté, pour être prêt si son tour vient. Jamais si
+  Ollama sert déjà un autre modèle (il n'est pas délogé) ni si la mémoire libre manque.
 - Sans réseau, le maki va droit au modèle de la machine (Ollama ou autre moteur local) au
   lieu d'attendre que les modèles en ligne échouent l'un après l'autre. Le réseau est regardé
   en moins de 2 secondes et l'état est gardé (une minute en ligne, 15 secondes hors ligne).

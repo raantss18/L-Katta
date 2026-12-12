@@ -513,6 +513,103 @@ pub fn en_ligne_vite() -> bool {
     en_ligne()
 }
 
+// --- préchargement du modèle local (F2) -------------------------------------------------
+
+/// Premier mot qui tarde plus que ça chez un modèle en ligne : on charge le local à côté.
+const PREMIER_MOT_TARDE: Duration = Duration::from_secs(8);
+
+/// Préchargement décidé ? Seulement si le modèle n'est pas déjà chargé, si aucun autre modèle
+/// de discussion n'occupe Ollama (on ne déloge jamais le modèle de quelqu'un d'autre ; un
+/// petit modèle de vecteurs, celui du RAG, ne compte pas) et si la mémoire libre tient le
+/// modèle (`taille` en octets, inconnue = on essaie).
+fn faut_precharger(id: &str, charges: &[String], taille: Option<u64>, dispo: Option<u64>) -> bool {
+    let autres = charges.iter().filter(|c| c.as_str() != id && !c.contains("embed"));
+    autres.count() == 0 && !charges.iter().any(|c| c == id) && match (taille, dispo) {
+        (Some(t), Some(d)) => d > t + 512 * 1024 * 1024,
+        _ => true,
+    }
+}
+
+/// Mémoire vive disponible (octets), lue dans /proc/meminfo.
+fn memoire_dispo() -> Option<u64> {
+    let s = std::fs::read_to_string("/proc/meminfo").ok()?;
+    let kb: u64 = s.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?.trim().trim_end_matches("kB").trim().parse().ok()?;
+    Some(kb * 1024)
+}
+
+/// Charge le modèle Ollama `id` en mémoire, dans un fil à part, sans rien lui demander
+/// (`/api/generate` sans texte). Une fois par modèle toutes les 4 minutes au plus.
+fn precharger(m: &Modele, f: &Fournisseur) {
+    if f.id != "ollama_local" {
+        return;
+    }
+    static FAITS: OnceLock<Mutex<HashMap<String, std::time::Instant>>> = OnceLock::new();
+    {
+        let Ok(mut faits) = FAITS.get_or_init(Default::default).lock() else { return };
+        if faits.get(&m.model_id).is_some_and(|t| t.elapsed() < Duration::from_secs(240)) {
+            return;
+        }
+        faits.insert(m.model_id.clone(), std::time::Instant::now());
+    }
+    let racine = f.base_url.trim_end_matches('/').trim_end_matches("/v1").to_string();
+    let id = m.model_id.clone();
+    std::thread::spawn(move || {
+        let noms = |v: Option<Value>| -> Vec<Value> { v.and_then(|v| v["models"].as_array().cloned()).unwrap_or_default() };
+        let charges: Vec<String> = noms(get_json(&format!("{racine}/api/ps"), "")).iter().filter_map(|m| m["name"].as_str().map(String::from)).collect();
+        let taille = noms(get_json(&format!("{racine}/api/tags"), "")).iter().find(|m| m["name"] == id.as_str()).and_then(|m| m["size"].as_u64());
+        if !faut_precharger(&id, &charges, taille, memoire_dispo()) {
+            return;
+        }
+        let _ = agent(300).post(format!("{racine}/api/generate")).send_json(json!({"model": id, "keep_alive": "10m"}));
+    });
+}
+
+#[derive(Default)]
+struct EtatGuet {
+    /// Requête en ligne qui attend son premier mot, depuis quand.
+    attend: Mutex<Option<std::time::Instant>>,
+    fini: std::sync::atomic::AtomicBool,
+}
+
+/// Veille sur le premier mot d'un modèle en ligne : s'il tarde, le modèle local est chargé.
+/// Le fil de veille s'arrête quand le `Guet` est lâché (fin de la complétion).
+struct Guet(std::sync::Arc<EtatGuet>);
+
+impl Guet {
+    /// `action` est lancée une fois au plus, si un premier mot tarde plus que `delai`.
+    fn lancer(action: Option<impl FnOnce() + Send + 'static>, delai: Duration) -> Guet {
+        let e = std::sync::Arc::new(EtatGuet::default());
+        if let Some(action) = action {
+            let e2 = e.clone();
+            std::thread::spawn(move || {
+                use std::sync::atomic::Ordering;
+                let pas = (delai / 8).clamp(Duration::from_millis(10), Duration::from_millis(250));
+                while !e2.fini.load(Ordering::Relaxed) {
+                    std::thread::sleep(pas);
+                    if e2.attend.lock().ok().and_then(|a| *a).is_some_and(|t| t.elapsed() > delai) {
+                        action();
+                        return;
+                    }
+                }
+            });
+        }
+        Guet(e)
+    }
+    /// `true` : une requête en ligne part (le chrono démarre) ; `false` : le premier mot
+    /// est arrivé, ou c'est le local qui répond.
+    fn attendre(&self, oui: bool) {
+        if let Ok(mut a) = self.0.attend.lock() {
+            *a = oui.then(std::time::Instant::now);
+        }
+    }
+}
+
+impl Drop for Guet {
+    fn drop(&mut self) {
+        self.0.fini.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
 /// Hors ligne, les modèles de la machine passent en tête (l'ordre est gardé entre eux) :
 /// on ne perd plus de temps à attendre que les modèles en ligne échouent.
 fn ordonner(mut chain: Vec<Modele>, en_ligne: bool) -> Vec<Modele> {
@@ -605,12 +702,33 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
     if chain.is_empty() {
         return Err(t!("tous les modèles gratuits sont en pause : réessaie dans un moment").into());
     }
+    // Préchargement (F2) : le modèle local qui attend derrière des modèles en ligne est chargé
+    // dès le premier signe de peine (un échec, un premier mot qui tarde), pour être chaud
+    // quand son tour vient.
+    let local = chain
+        .iter()
+        .position(|m| m.local)
+        .filter(|&i| i > 0)
+        .and_then(|i| cat_.fournisseurs.iter().find(|f| f.id == chain[i].provider).map(|f| (chain[i].clone(), f.clone())));
+    let guet = Guet::lancer(local.clone().map(|(m, f)| move || precharger(&m, &f)), PREMIER_MOT_TARDE);
+    let mut on_delta = |d: &str| {
+        if !d.is_empty() {
+            guet.attendre(false);
+        }
+        on_delta(d)
+    };
     let mut errors = vec![];
     let debut = std::time::Instant::now();
     let mut hors_ligne = false;
     for m in chain.iter() {
         if crate::demandes::arrete() {
             return Err(crate::demandes::ARRETE.into());
+        }
+        if !errors.is_empty()
+            && !m.local
+            && let Some((lm, lf)) = &local
+        {
+            precharger(lm, lf);
         }
         // Trop de temps perdu en échecs : on s'arrête là plutôt que de faire attendre.
         if debut.elapsed() > Duration::from_secs(200) {
@@ -650,11 +768,12 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
                 }
             }
             on_delta("");
+            guet.attendre(!m.local);
             match req.send_json(&body) {
                 Ok(mut r) => {
                     let status = r.status().as_u16();
                     let sse = r.headers().get("content-type").and_then(|v| v.to_str().ok()).is_some_and(|c| c.contains("event-stream"));
-                    let lu = if status < 400 { Some(crate::flux::lire(r.body_mut().as_reader(), sse, on_delta)) } else { None };
+                    let lu = if status < 400 { Some(crate::flux::lire(r.body_mut().as_reader(), sse, &mut on_delta)) } else { None };
                     match lu {
                         Some(Ok((msg, _))) if !reponse_vide(&msg) => {
                             record(&key, true, status, "");
@@ -754,6 +873,51 @@ mod tests {
         // Hors ligne : regardé à nouveau après 15 s ; en ligne : gardé une minute.
         assert!(etat_frais(false, Duration::from_secs(10)) && !etat_frais(false, Duration::from_secs(20)));
         assert!(etat_frais(true, Duration::from_secs(50)) && !etat_frais(true, Duration::from_secs(70)));
+    }
+
+    #[test]
+    fn precharge_sans_deloger_personne() {
+        let go = 1024 * 1024 * 1024;
+        assert!(faut_precharger("qwen3:4b", &[], Some(3 * go), Some(6 * go)));
+        assert!(faut_precharger("qwen3:4b", &[], None, None));
+        // Déjà chargé : rien à faire.
+        assert!(!faut_precharger("qwen3:4b", &["qwen3:4b".into()], Some(3 * go), Some(6 * go)));
+        // Un autre modèle sert (à quelqu'un d'autre) : on ne le déloge pas.
+        assert!(!faut_precharger("qwen3:4b", &["phi4:14b".into()], Some(3 * go), Some(16 * go)));
+        assert!(faut_precharger("qwen3:4b", &["nomic-embed-text:latest".into()], Some(3 * go), Some(6 * go)));
+        // Pas assez de mémoire libre.
+        assert!(!faut_precharger("qwen3:4b", &[], Some(3 * go), Some(3 * go)));
+    }
+
+    #[test]
+    fn guet_du_premier_mot() {
+        use std::sync::atomic::{AtomicU32, Ordering};
+        use std::sync::Arc;
+        let essai = |scenario: &dyn Fn(&Guet)| {
+            let n = Arc::new(AtomicU32::new(0));
+            let n2 = n.clone();
+            let g = Guet::lancer(Some(move || {
+                n2.fetch_add(1, Ordering::SeqCst);
+            }), Duration::from_millis(80));
+            scenario(&g);
+            drop(g);
+            std::thread::sleep(Duration::from_millis(60));
+            n.load(Ordering::SeqCst)
+        };
+        // Le premier mot tarde : le local est chargé, une seule fois.
+        assert_eq!(essai(&|g| {
+            g.attendre(true);
+            std::thread::sleep(Duration::from_millis(300));
+        }), 1);
+        // Le premier mot arrive à temps : rien.
+        assert_eq!(essai(&|g| {
+            g.attendre(true);
+            std::thread::sleep(Duration::from_millis(30));
+            g.attendre(false);
+            std::thread::sleep(Duration::from_millis(200));
+        }), 0);
+        // Fin de la complétion avant le délai : le fil s'arrête sans rien lancer.
+        assert_eq!(essai(&|g| g.attendre(true)), 0);
     }
 
     /// Sans réseau (`unshare -rn` sur le binaire d'essai) : la réponse arrive vite et

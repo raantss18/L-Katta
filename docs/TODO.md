@@ -312,9 +312,16 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
       pour les moteurs configurés sur 127.0.0.1 / localhost. Réseau regardé seulement s'il y a
       un modèle local. Essai : `unshare -rn` sur le binaire d'essai (`sans_reseau_reel`,
       ignoré) : hors ligne vu tout de suite, second appel sans attente.
-- [ ] F2. Préchargement (le « lookahead » de Colibrì) : dès le premier signe de peine en ligne
+- [x] F2. Préchargement (le « lookahead » de Colibrì) : dès le premier signe de peine en ligne
       (échec, premier mot qui tarde, réseau perdu), charger le modèle local en parallèle, pour
-      qu'il soit chaud quand son tour vient
+      qu'il soit chaud quand son tour vient. Fait le 2026-12-12 : `moteur::precharger`
+      (`/api/generate` sans texte, `keep_alive` 10 min, une fois par modèle toutes les 4 min),
+      appelé après un échec en ligne ou par `Guet` (premier mot au-delà de
+      `PREMIER_MOT_TARDE`, 8 s ; F5 le mesurera). Garde `faut_precharger` : jamais si un
+      autre modèle de discussion est chargé dans Ollama (constaté pendant le travail :
+      `phi4-reasoning-plus:14b` occupait la carte graphique pour un autre outil), ni si la
+      mémoire libre ne tient pas le modèle. Pas d'essai réel du chargement (il aurait délogé
+      ce modèle) : tests du guet et de la garde.
 - [ ] F3. Course : si le premier mot en ligne tarde plus que le délai mesuré sur cette
       machine, lancer le local en même temps et garder le premier qui écrit ; l'autre est
       arrêté. Jamais pour une demande avec outils déjà lancés deux fois.
