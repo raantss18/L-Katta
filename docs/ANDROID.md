@@ -118,8 +118,9 @@ visible tant qu'il agit ; un appui de la personne l'arrête net ; journal de cha
 - Aucun service permanent par défaut. L'écoute des notifications est réveillée par Android ; le
   maki flottant n'est dessiné que s'il est visible, et il est immobile (pas d'animation continue)
   quand la bulle est fermée.
-- Canal vers les ordinateurs : ouvert quand la bulle l'est ; sinon relève toutes les 15 min
-  (WorkManager) ; permanent seulement sur secteur ou Wi-Fi, si la personne l'allume.
+- Canal vers les ordinateurs : la veille (A3) tant que l'app vit ; relevé toutes les
+  2 minutes pour un ordinateur sans veille (éteint, version ancienne), toutes les 15 minutes
+  quand tous sont veillés.
 - Cible : un appareil de 3 Go de mémoire ; l'app sous 150 Mo en marche, APK sous 25 Mo.
 
 ## Architecture
@@ -203,8 +204,10 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   500 ms (`terminal::Distant`, émulation commune `lkatta_bulle::emule`), réponses Oui / Non,
   touches et mot de passe (en points, jamais gardés) ; elle s'ouvre seule quand son maki lance
   une commande à notre demande. Fait (6c-3) : les notifications d'un ordinateur pour la
-  tablette attendent dans sa boîte (12 h, 100 au plus) ; `Releve.java` demande toutes les deux
-  minutes, tant que l'app vit (ouverte ou maki au bord), `Natif.releve` (fil à part) ; elles
+  tablette attendent dans sa boîte (12 h, 100 au plus) ; `Releve.java` les va chercher, tant que
+  l'app vit (ouverte ou maki au bord), par `Natif.releve` (fil à part) : dès que l'ordinateur
+  fait signe sur le canal de veille (`Natif.veille`, A3 : `liaison::veille`, un fil
+  `veiller_sur` par ordinateur), sinon toutes les deux minutes ; elles
   deviennent des notifications d'Android (canal « Ordinateurs liés »), filtrées par les
   réglages `[liaison]`, jamais deux fois. Fait (6c-2c) : recevoir d'un ordinateur. Ce qu'il
   envoie attend chez lui (`colis.json`, 12 h) ; le même relevé le rapporte : une notification

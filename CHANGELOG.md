@@ -12,6 +12,10 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   (joignable ou non, processeur, mémoire, batterie), a son titre et un bouton « Tout effacer ».
 - Bureau : le projet demandé par un appareil lié pour le côté Code est vérifié ici (il doit
   exister, jamais un dossier système).
+- App Android : les notifications, textes et fichiers d'un ordinateur lié arrivent en
+  quelques secondes au lieu de 2 minutes au plus. L'app garde une connexion ouverte avec
+  chaque ordinateur tant qu'elle vit ; l'ordinateur lui fait signe dès que quelque chose
+  l'attend. Un ordinateur éteint ou plus ancien est relevé toutes les 2 minutes, comme avant.
 
 ## 0.4.1 — 2026-12-11
 

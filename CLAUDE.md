@@ -307,3 +307,11 @@
   seul moteur Ollama ; ne jamais accepter une écriture hors du dossier d'essai (HOME reste le
   vrai). Pendant qu'une autre session publie depuis `~/GitHub/L-Katta-publication`, ne pas y
   toucher.
+  Veille (bloc A3) : `veille` sur un canal (src/liaison.rs `servir_veille`, `sonner` à chaque
+  dépôt dans `BOITE` ou dans les colis ; colis d'un autre processus relus toutes les 10 s) ;
+  côté tablette `liaison::veille` (attente, appelée par `Releve.java` via `Natif.veille`) et un
+  fil `veiller_sur` par ordinateur (`lkatta_coeur::distant::veiller`). Le canal ne porte que
+  `signal` et `battement` : le contenu passe toujours par `releve` / `colis`. Mesure : temps
+  par fil dans `/proc/<pid>/task/*/stat` de l'émulateur, réseau par `dumpsys batterystats`
+  (après `--reset` et `dumpsys battery unplug`, puis `dumpsys battery reset`). Sans maki au
+  bord, Android gèle l'app en arrière-plan (`isFrozen` dans `dumpsys activity processes`).

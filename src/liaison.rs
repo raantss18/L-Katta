@@ -338,6 +338,11 @@ pub fn repondre(l: &Liaison, mut c: Canal) {
                 continue;
             }
             Some("laisser") => crate::envoi::servir_laisser(l, &m, &c),
+            // Une tablette garde ce canal ouvert : on lui fait signe dès que quelque chose l'attend.
+            Some("veille") => {
+                l.servir_veille(&mut c, &crate::envoi::ids_colis);
+                break;
+            }
             // Une tablette vient chercher ses notifications (elle n'écoute pas).
             Some("releve") => {
                 if l.servir_releve(&mut c).is_err() {
@@ -784,6 +789,7 @@ fn deposer(cle: &str, n: Notif) {
     let mut b = boite();
     b.retain(|(_, _, t)| t.elapsed() < GARDE_BOITE);
     b.push((cle.to_string(), n, Instant::now()));
+    sonner(cle);
     let en_trop = b.iter().filter(|(c, _, _)| c == cle).count().saturating_sub(BOITE_MAX);
     for _ in 0..en_trop {
         if let Some(i) = b.iter().position(|(c, _, _)| c == cle) {
@@ -817,6 +823,74 @@ impl Liaison {
             releve(&a.cle, &ids);
         }
         Ok(())
+    }
+}
+
+/// Canaux gardés ouverts par les tablettes (`veille`, bloc A3) : une sonnette par appareil.
+static VEILLEURS: Mutex<Vec<(String, u64, Sender<()>)>> = Mutex::new(vec![]);
+/// Silence le plus long sur un canal de veille : un battement montre à la tablette que
+/// l'ordinateur est toujours là (elle se reconnecte si rien n'arrive pendant `veille::MUET`).
+const BATTEMENT: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 120 });
+/// Les colis peuvent venir d'un autre processus (`lkatta liaison envoyer`) : relus ce souvent.
+const RELIRE_COLIS: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 10_000 });
+
+/// Quelque chose attend l'appareil de clé `cle` : sa tablette en veille est prévenue tout de suite.
+pub(crate) fn sonner(cle: &str) {
+    VEILLEURS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(c, _, tx)| c != cle || tx.send(()).is_ok());
+}
+
+impl Liaison {
+    /// `veille` d'une tablette : le canal reste ouvert ; `signal` dès qu'une notification ou un
+    /// colis nouveau l'attend (elle vient alors le chercher par `releve` et `colis`, avec leurs
+    /// accusés de réception), `battement` après `BATTEMENT` de silence. Rien d'autre ne passe
+    /// par ce canal. Une nouvelle veille du même appareil remplace l'ancienne.
+    fn servir_veille(&self, c: &mut Canal, colis: &dyn Fn(&Liaison, &str) -> Vec<String>) {
+        use std::collections::HashSet;
+        use std::sync::mpsc::RecvTimeoutError;
+        let Some(a) = self.connu(&c.distante) else { return };
+        static NUMERO: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let moi = NUMERO.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        let (tx, rx) = channel();
+        {
+            let mut v = VEILLEURS.lock().unwrap_or_else(|e| e.into_inner());
+            v.retain(|(k, _, _)| k != &a.cle);
+            v.push((a.cle.clone(), moi, tx));
+        }
+        self.noter(&format!("{} garde un canal ouvert (veille)", a.nom));
+        let mut vus: HashSet<String> = HashSet::new();
+        let mut dernier = Instant::now();
+        loop {
+            // Appareil retiré pendant la veille : on se tait.
+            if self.connu(&c.distante).is_none() {
+                break;
+            }
+            let mut neufs = false;
+            let ids = a_relever(&a.cle).into_iter().map(|n| n.id).chain(colis(self, &a.cle));
+            for id in ids {
+                neufs |= vus.insert(id);
+            }
+            let message = if neufs {
+                Some(json!({"type": "signal"}))
+            } else if dernier.elapsed() >= BATTEMENT {
+                Some(json!({"type": "battement"}))
+            } else {
+                None
+            };
+            if let Some(m) = message {
+                if c.envoyer(&m).is_err() {
+                    break;
+                }
+                dernier = Instant::now();
+            }
+            match rx.recv_timeout(RELIRE_COLIS.min(BATTEMENT)) {
+                Ok(()) | Err(RecvTimeoutError::Timeout) => {}
+                // Remplacée par une veille plus récente du même appareil.
+                Err(RecvTimeoutError::Disconnected) => break,
+            }
+        }
+        // Retire sa sonnette (celle d'une veille plus récente reste).
+        VEILLEURS.lock().unwrap_or_else(|e| e.into_inner()).retain(|(_, n, _)| *n != moi);
+        self.noter(&format!("{} : canal de veille fermé", a.nom));
     }
 }
 
@@ -1646,6 +1720,50 @@ mod tests {
         if crate::config::Config::load().liaison.recevoir && crate::config::Config::load().liaison.rappels {
             assert_eq!(n, 1, "livrée une fois au retour");
         }
+        let _ = std::fs::remove_dir_all(&d);
+    }
+
+    /// Veille (bloc A3) : la tablette garde un canal ouvert ; un signal arrive dès qu'une
+    /// notification l'attend, un battement quand rien ne se passe, et une nouvelle veille du
+    /// même appareil ferme l'ancienne.
+    #[test]
+    fn veille_previent_la_tablette() {
+        let (a, b, d) = deux_avec("veille", true);
+        lier_paire(&a, &b);
+        let cle_b = a.appareils()[0].cle.clone();
+        let vers_a = b.appareils()[0].clone();
+        let mut c = b.connecter(&vers_a).unwrap();
+        c.delai(Some(Duration::from_secs(5)));
+        c.envoyer(&json!({"type": "veille"})).unwrap();
+        // Rien n'attend encore : d'abord un battement.
+        assert_eq!(c.recevoir().unwrap()["type"], "battement");
+        let debut = Instant::now();
+        deposer(&cle_b, nouvelle_notif("rappel", "Rappel", "réunion", vec![]));
+        let mut m = c.recevoir().unwrap();
+        while m["type"] == "battement" {
+            m = c.recevoir().unwrap();
+        }
+        assert_eq!(m["type"], "signal");
+        assert!(debut.elapsed() < Duration::from_millis(900), "prévenue tout de suite");
+        // Déjà signalée : pas de second signal pour la même notification.
+        assert_eq!(c.recevoir().unwrap()["type"], "battement");
+        // Une seconde veille remplace la première, qui se ferme.
+        let mut c2 = b.connecter(&vers_a).unwrap();
+        c2.delai(Some(Duration::from_secs(5)));
+        c2.envoyer(&json!({"type": "veille"})).unwrap();
+        // La notification non relevée est signalée à la nouvelle veille.
+        assert_eq!(c2.recevoir().unwrap()["type"], "signal");
+        let mut ferme = false;
+        for _ in 0..5 {
+            if c.recevoir().is_err() {
+                ferme = true;
+                break;
+            }
+        }
+        assert!(ferme, "l'ancienne veille est fermée");
+        assert_eq!(VEILLEURS.lock().unwrap().iter().filter(|(k, _, _)| k == &cle_b).count(), 1);
+        drop(c2);
+        let _ = lkatta_coeur::distant::relever(&mut b.connecter(&vers_a).unwrap().0, "pc-a");
         let _ = std::fs::remove_dir_all(&d);
     }
 

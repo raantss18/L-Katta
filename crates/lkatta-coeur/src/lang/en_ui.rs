@@ -549,7 +549,7 @@ pub const T: &[(&str, &str)] = &[
     ("{} : pas reçu. {}", "{}: not received. {}"),
     ("{} est trop gros, ou la place manque ici pour le préparer (2 Go au plus) : pas envoyé.", "{} is too big, or there isn't room here to prepare it (2 GB max): not sent."),
     ("Fichier différent de celui annoncé par « {} » : effacé.", "File differs from the one “{}” announced: deleted."),
-    ("Gardé pour « {} » : {}. Elle le proposera à son prochain relevé (toutes les 2 minutes quand L Katta y est ouvert ; gardé 12 h).", "Kept for “{}”: {}. It will offer it at its next check (every 2 minutes while L Katta is open there; kept 12 h)."),
+    ("Gardé pour « {} » : {}. Elle le proposera dès que L Katta y est ouvert (gardé 12 h).", "Kept for “{}”: {}. It will offer it as soon as L Katta is open there (kept 12 h)."),
     ("Je garde {} pour « {} »…", "Keeping {} for “{}”…"),
     ("Je n'ai pas pu écrire le fichier ici (place ?).", "I couldn't write the file here (out of space?)."),
     ("Le fichier a changé ou disparu sur « {} » depuis l'envoi : rien n'est reçu.", "The file changed or disappeared on “{}” since it was sent: nothing received."),

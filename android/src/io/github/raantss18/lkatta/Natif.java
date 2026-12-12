@@ -61,6 +61,9 @@ final class Natif {
      */
     static native String releve();
 
+    /** Attend au plus {@code ms} qu'un ordinateur lié fasse signe ; vrai s'il faut relever. */
+    static native boolean veille(long ms);
+
     /** Fichier reçu de l'appareil `de` rangé sous `nom` dans `lieu` (vide : pas rangé). */
     static native void range(String de, String nom, String lieu);
 

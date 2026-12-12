@@ -120,6 +120,14 @@ Messages courts (JSON dans les trames Noise), dans les deux sens :
 - `releve` (d'un appareil qui n'écoute pas : tablette, téléphone) → `notifs` (ce que la boîte
   de cet ordinateur garde pour lui : 12 h et 100 au plus) → `recu` (`ids`) : seulement alors
   elles quittent la boîte. Le facteur dépose dans la boîte au lieu d'appeler l'appareil.
+- `veille` (d'un appareil qui n'écoute pas, bloc A3) : le canal reste ouvert et ne sert plus
+  qu'à prévenir. L'ordinateur envoie `signal` dès qu'une notification ou un colis nouveau
+  attend cet appareil (dépôt dans la boîte ou dans les colis du maki : tout de suite ; colis
+  écrit par une autre commande, `lkatta liaison envoyer` : relus toutes les 10 s), et
+  `battement` après 2 minutes de silence. L'appareil ne répond rien : il va chercher le
+  contenu par `releve` et `colis` sur un autre canal (mêmes accusés de réception). Sans
+  message pendant 5 min 30 il se reconnecte ; une nouvelle veille du même appareil ferme
+  l'ancienne ; à chaque veille neuve, ce qui attend déjà est signalé.
 - `colis` (d'un appareil qui n'écoute pas) → `colis` (`liste` : ce qu'on lui a envoyé d'ici,
   gardé dans `colis.json`, droits 600, 12 h et 20 au plus : textes avec leur contenu, fichiers
   par `nom` et `taille` seulement) → `recu` (`ids` des textes, qui partent alors).
@@ -188,7 +196,9 @@ propose « Copier » : le presse-papiers du bureau n'est jamais remplacé en sil
 
 ## Points ouverts
 
-- Batterie de la tablette : connexion permanente (service au premier plan) ou relève toutes les
-  15 min. Proposé : permanente seulement sur secteur ou Wi-Fi, réglable.
+- Batterie de la tablette : réglé par la veille (A3) tant que l'app vit : un canal ouvert par
+  ordinateur, un battement de quelques dizaines d'octets toutes les 2 minutes, aucun réveil
+  sinon ; ordinateur injoignable : nouvel essai après 5 s, puis attente qui double jusqu'à
+  5 min. Mesure sur l'émulateur : docs/TODO.md, A3.
 - Ordinateur éteint ou en veille : la tablette affiche « hors ligne » ; pas de relais (choix
   d'Antsa : aucun serveur tiers).

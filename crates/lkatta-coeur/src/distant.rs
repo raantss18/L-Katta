@@ -171,3 +171,27 @@ pub fn relever<F: Flux>(c: &mut Canal<F>, nom: &str) -> Result<Vec<lkatta_liaiso
     c.envoyer(&json!({"type": "recu", "ids": ids})).map_err(|e| traduire(&e))?;
     Ok(liste)
 }
+
+/// Silence le plus long d'un canal de veille : l'ordinateur bat toutes les 2 minutes ; au-delà,
+/// il est parti (veille, réseau coupé) et la tablette se reconnecte.
+pub const MUET: Duration = Duration::from_secs(if cfg!(test) { 3 } else { 330 });
+
+/// Garde un canal de veille ouvert avec un ordinateur lié (bloc A3) : `signal` à chaque fois
+/// que quelque chose nouveau attend cet appareil. Rend quand le canal tombe ou quand
+/// `continuer` dit non (relu à chaque message, au moins toutes les 2 minutes).
+pub fn veiller<F: Flux>(c: &mut Canal<F>, signal: &dyn Fn(), continuer: &dyn Fn() -> bool) -> Result<(), String> {
+    c.delai(Some(MUET));
+    c.envoyer(&json!({"type": "veille"})).map_err(|e| traduire(&e))?;
+    loop {
+        let m = c.recevoir().map_err(|e| traduire(&e))?;
+        if !continuer() {
+            return Ok(());
+        }
+        match m["type"].as_str() {
+            Some("signal") => signal(),
+            Some("battement") => {}
+            // Un ordinateur trop ancien ne connaît pas la veille : le relevé régulier suffit.
+            _ => return Err("veille inconnue là-bas".into()),
+        }
+    }
+}

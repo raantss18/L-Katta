@@ -8,10 +8,11 @@ import android.content.Context;
 import android.content.Intent;
 
 /**
- * Notifications des ordinateurs liés (docs/LIAISON.md, `releve`). La tablette n'ouvre aucun
- * port : tant que l'app vit (ouverte, ou maki au bord de l'écran), un fil à part demande toutes
- * les deux minutes à chaque ordinateur lié ce qu'il garde pour elle, puis l'affiche en
- * notification d'Android. Rien n'est relevé quand aucun ordinateur n'est lié.
+ * Notifications des ordinateurs liés (docs/LIAISON.md, `releve` et `veille`). La tablette
+ * n'ouvre aucun port : tant que l'app vit (ouverte, ou maki au bord de l'écran), elle garde un
+ * canal ouvert avec chaque ordinateur lié, qui lui fait signe dès que quelque chose l'attend ;
+ * ce fil va alors le chercher et l'affiche en notification d'Android. Sans canal (ordinateur
+ * éteint, ancienne version), il relève toutes les deux minutes. Rien quand aucun n'est lié.
  */
 final class Releve {
     private static final long PREMIER_MS = 10_000;
@@ -31,14 +32,27 @@ final class Releve {
         Thread t = new Thread(new Runnable() {
             @Override
             public void run() {
-                long pause = PREMIER_MS;
+                try {
+                    Thread.sleep(PREMIER_MS);
+                } catch (InterruptedException e) {
+                    return;
+                }
+                boolean relever = true;
                 while (true) {
-                    try {
-                        Thread.sleep(pause);
-                    } catch (InterruptedException e) {
-                        return;
+                    if (!relever) {
+                        try {
+                            relever = Natif.veille(PAS_MS);
+                        } catch (Throwable e) {
+                            try {
+                                Thread.sleep(PAS_MS);
+                            } catch (InterruptedException i) {
+                                return;
+                            }
+                            relever = true;
+                        }
+                        continue;
                     }
-                    pause = PAS_MS;
+                    relever = false;
                     String s;
                     try {
                         s = Natif.releve();

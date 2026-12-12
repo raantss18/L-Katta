@@ -134,6 +134,14 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_releve(env: JNIEnv,
     env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
 }
 
+/// Attend au plus `ms` qu'un ordinateur lié fasse signe (bloc A3, fil du relevé de Java) ;
+/// vrai s'il faut relever maintenant.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_veille(_: JNIEnv, _: JClass, ms: jni::sys::jlong) -> jboolean {
+    let d = std::time::Duration::from_millis(ms.max(0) as u64);
+    catch_unwind(|| crate::liaison::veille(d)).unwrap_or(true) as jboolean
+}
+
 /// Java a rangé (ou pas : `lieu` vide) un fichier reçu de `de` (`Sortie::Ranger`).
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_range(mut env: JNIEnv, _: JClass, de: JString, nom: JString, lieu: JString) {

@@ -112,7 +112,21 @@ pub fn appareils() -> Vec<Appareil> {
 
 /// Rejoint l'ordinateur qui montre un code (adresse IP[:port], ou texte du code QR).
 pub fn rejoindre(adresse: &str, code: &str) -> Result<(), String> {
-    locale()?.rejoindre(adresse.trim(), code.trim());
+    let l = locale()?;
+    l.rejoindre(adresse.trim(), code.trim());
+    // Une fois lié, la veille de ce nouvel ordinateur s'ouvre tout de suite (sans attendre le
+    // tour suivant du relevé) : on suit l'appairage le temps qu'il dure, pas plus.
+    std::thread::spawn(move || {
+        let fin = std::time::Instant::now() + std::time::Duration::from_secs(5 * 60);
+        while std::time::Instant::now() < fin {
+            std::thread::sleep(std::time::Duration::from_millis(500));
+            match l.etat() {
+                lkatta_liaison::Etat::Lie { .. } => return sonner(),
+                lkatta_liaison::Etat::Echec(_) | lkatta_liaison::Etat::Rien => return,
+                _ => {}
+            }
+        }
+    });
     Ok(())
 }
 
@@ -391,6 +405,90 @@ fn colis_de(c: &mut lkatta_liaison::Canal, a: &Appareil, cfg: &lkatta_coeur::con
     }
 }
 
+/// Veille (bloc A3) : un fil par ordinateur lié garde un canal ouvert ; l'ordinateur y fait
+/// signe dès qu'une notification ou un colis attend. Le contenu passe toujours par `relever`.
+struct Veilles {
+    /// Clé de l'ordinateur → canal ouvert en ce moment.
+    fils: std::collections::BTreeMap<String, bool>,
+    /// Un signal est arrivé depuis le dernier `veille`.
+    signal: bool,
+    /// Dernier relevé (le relevé régulier continue, plus rare quand tout est veillé).
+    dernier: Option<std::time::Instant>,
+}
+
+static VEILLES: Mutex<Veilles> = Mutex::new(Veilles { fils: std::collections::BTreeMap::new(), signal: false, dernier: None });
+static SONNETTE: std::sync::Condvar = std::sync::Condvar::new();
+/// Relevé de secours quand chaque ordinateur est veillé (sinon : à chaque `veille`, 2 min).
+const SECOURS: std::time::Duration = std::time::Duration::from_secs(15 * 60);
+
+fn veilles() -> std::sync::MutexGuard<'static, Veilles> {
+    VEILLES.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn sonner() {
+    veilles().signal = true;
+    SONNETTE.notify_all();
+}
+
+/// Attend au plus `max` ; vrai s'il faut relever maintenant : un ordinateur a fait signe, ou
+/// l'un d'eux n'est pas veillé (relevé régulier), ou le relevé de secours est dû. Appelé par
+/// le fil du relevé de Java ; lance les veilles qui manquent.
+pub fn veille(max: std::time::Duration) -> bool {
+    let ordinateurs: Vec<Appareil> = appareils().into_iter().filter(|a| a.genre.ordinateur()).collect();
+    {
+        let mut v = veilles();
+        for a in &ordinateurs {
+            if !v.fils.contains_key(&a.cle) {
+                v.fils.insert(a.cle.clone(), false);
+                let cle = a.cle.clone();
+                std::thread::Builder::new().name("lkatta-veille".into()).spawn(move || veiller_sur(cle)).ok();
+            }
+        }
+    }
+    let debut = std::time::Instant::now();
+    let mut v = veilles();
+    while !v.signal {
+        let reste = max.saturating_sub(debut.elapsed());
+        if reste.is_zero() {
+            break;
+        }
+        v = SONNETTE.wait_timeout(v, reste).unwrap_or_else(|e| e.into_inner()).0;
+    }
+    let signal = std::mem::take(&mut v.signal);
+    let tous_veilles = !ordinateurs.is_empty() && ordinateurs.iter().all(|a| v.fils.get(&a.cle) == Some(&true));
+    let du = v.dernier.is_none_or(|t| t.elapsed() >= SECOURS);
+    let relever = signal || !tous_veilles || du;
+    if relever {
+        v.dernier = Some(std::time::Instant::now());
+    }
+    relever
+}
+
+/// Fil d'un ordinateur : canal de veille, reconnecté après une coupure (attente qui double
+/// jusqu'à 5 minutes : un ordinateur éteint ne coûte presque rien). Finit quand il est retiré.
+fn veiller_sur(cle: String) {
+    use std::time::{Duration, Instant};
+    let encore = || appareils().into_iter().find(|a| a.cle == cle);
+    let mut pause = Duration::from_secs(5);
+    while let Some(a) = encore() {
+        if let Ok(l) = locale()
+            && let Ok(mut c) = l.connecter(&a)
+        {
+            veilles().fils.insert(cle.clone(), true);
+            let debut = Instant::now();
+            // Reconnecté : ce qui est arrivé pendant la coupure sera signalé tout de suite.
+            let _ = lkatta_coeur::distant::veiller(&mut c, &sonner, &|| encore().is_some());
+            veilles().fils.insert(cle.clone(), false);
+            if debut.elapsed() > Duration::from_secs(60) {
+                pause = Duration::from_secs(5);
+            }
+        }
+        std::thread::sleep(pause);
+        pause = (pause * 2).min(Duration::from_secs(300));
+    }
+    veilles().fils.remove(&cle);
+}
+
 /// Relève ce que chaque ordinateur lié garde pour cette tablette (elle n'écoute pas :
 /// docs/LIAISON.md, `releve` et `colis`) : notifications, textes et fichiers envoyés. Rend
 /// (titre, texte) des notifications d'Android à montrer. Appelé par Java dans un fil à part,
@@ -439,6 +537,27 @@ pub fn tester(nom: &str) -> Result<String, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Sans ordinateur lié, `veille` attend son délai puis demande le relevé régulier ; un signal
+    /// la réveille tout de suite et n'est compté qu'une fois.
+    #[test]
+    fn veille_et_signal() {
+        let _s = crate::essai::seul();
+        crate::essai::hote();
+        assert!(appareils().is_empty(), "dossier d'essai, aucun ordinateur");
+        let debut = std::time::Instant::now();
+        assert!(veille(std::time::Duration::from_millis(200)));
+        assert!(debut.elapsed() >= std::time::Duration::from_millis(200));
+        let t = std::thread::spawn(|| {
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            sonner();
+        });
+        let debut = std::time::Instant::now();
+        assert!(veille(std::time::Duration::from_secs(10)));
+        assert!(debut.elapsed() < std::time::Duration::from_secs(2), "réveillée par le signal");
+        t.join().unwrap();
+        assert!(!veilles().signal, "signal pris une fois");
+    }
 
     /// Une identité neuve part vers Java une seule fois, et se relit ensuite telle quelle.
     #[test]

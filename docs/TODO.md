@@ -230,8 +230,21 @@ Ordre proposé (à confirmer par Antsa ; après 6j, qui touche les mêmes fichie
         local n'a appelé aucun outil d'écriture) ; ce chemin est celui de 6c, déjà essayé.
         À revoir : sur la section Code, la pastille du modèle montre encore le choix de la
         tablette alors que c'est le modèle de l'ordinateur qui répond.
-  - [ ] A3. Temps réel : connexion gardée ouverte avec l'ordinateur tant que l'app vit (au lieu
-        du relevé toutes les 2 minutes) ; mesurer la batterie
+  - [x] A3. Temps réel : connexion gardée ouverte avec l'ordinateur tant que l'app vit (au lieu
+        du relevé toutes les 2 minutes) ; mesurer la batterie. Fait le 2026-12-12 : canal de
+        `veille` (docs/LIAISON.md), signal dès qu'une notification ou un colis attend, contenu
+        toujours par `releve` / `colis`. Essai sur lkatta_tab : texte arrivé en 1,1 s (maki au
+        bord) et 8 s (envoyé par `lkatta liaison envoyer`, colis relus toutes les 10 s) ;
+        reconnexion après redémarrage de l'ordinateur en 4,8 s. Coût : environ 100 octets par
+        2 minutes (un battement), fils de veille et de relevé sous 30 ms de processeur en
+        15 minutes.
+    - [ ] Limite d'Android : sans le maki au bord (service au premier plan), l'app est gelée
+          peu après avoir quitté l'écran ; ni veille ni relevé ne tournent alors (comme
+          avant A3), tout arrive à sa réouverture. Proposer le maki au bord à qui veut les
+          notifications en temps réel, ou un service discret à part (à décider avec Antsa).
+    - [ ] Dessin : bulle ouverte, le fil principal prend environ 20 % d'un cœur sur
+          l'émulateur (rendu logiciel) ; maki seul au bord, environ 2,5 %. À mesurer sur une
+          vraie tablette, puis réduire (ne redessiner que ce qui change).
   - [ ] A4. Notifications de la tablette triées par le maki (= 6d ; autorisation « accès aux
         notifications » d'Android)
   - [ ] A5. Code sur les fichiers de la tablette (dossier choisi par la personne)

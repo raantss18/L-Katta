@@ -453,6 +453,7 @@ fn deposer_colis(l: &Liaison, a: &Appareil, colis: lkatta_coeur::envoi::Colis, c
     let cle = a.cle.clone();
     colis_avec(l, |v| {
         v.push(ColisGarde { cle: cle.clone(), colis, chemin, somme });
+        crate::liaison::sonner(&cle);
         while v.iter().filter(|g| g.cle == cle).count() > COLIS_PAR_APPAREIL {
             if let Some(i) = v.iter().position(|g| g.cle == cle) {
                 v.remove(i);
@@ -461,9 +462,14 @@ fn deposer_colis(l: &Liaison, a: &Appareil, colis: lkatta_coeur::envoi::Colis, c
     });
 }
 
+/// Identifiants des colis qui attendent l'appareil de clé `cle` (pour sa veille).
+pub(crate) fn ids_colis(l: &Liaison, cle: &str) -> Vec<String> {
+    colis_avec(l, |v| v.iter().filter(|g| g.cle == cle).map(|g| g.colis.id.clone()).collect())
+}
+
 /// Ce qu'on dit à la personne qui envoie à une tablette.
 fn garde_pour(a: &Appareil, quoi: &str) -> String {
-    t!("Gardé pour « {} » : {}. Elle le proposera à son prochain relevé (toutes les 2 minutes quand L Katta y est ouvert ; gardé 12 h).", a.nom, quoi)
+    t!("Gardé pour « {} » : {}. Elle le proposera dès que L Katta y est ouvert (gardé 12 h).", a.nom, quoi)
 }
 
 /// Fichier pour une tablette : vérifié ici (règles, taille), noté avec son condensé.
