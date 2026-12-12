@@ -467,12 +467,59 @@ fn duree(v: &str) -> Option<f64> {
     (num.is_empty() && total > 0.0).then_some(total)
 }
 
-/// Le réseau répond-il ? (deux résolveurs publics, 1,5 s chacun)
+/// Le réseau répond-il ? (deux résolveurs publics essayés en même temps, 1,5 s au plus)
 fn en_ligne() -> bool {
-    ["1.1.1.1:443", "8.8.8.8:443"]
-        .iter()
-        .filter_map(|a| a.parse::<std::net::SocketAddr>().ok())
-        .any(|a| std::net::TcpStream::connect_timeout(&a, Duration::from_millis(1500)).is_ok())
+    let (tx, rx) = std::sync::mpsc::channel();
+    let adresses: Vec<std::net::SocketAddr> = ["1.1.1.1:443", "8.8.8.8:443"].iter().filter_map(|a| a.parse().ok()).collect();
+    for &a in &adresses {
+        let tx = tx.clone();
+        std::thread::spawn(move || {
+            let _ = tx.send(std::net::TcpStream::connect_timeout(&a, Duration::from_millis(1500)).is_ok());
+        });
+    }
+    drop(tx);
+    let ok = rx.iter().take(adresses.len()).any(|ok| ok);
+    noter_reseau(ok);
+    ok
+}
+
+/// Dernier état connu du réseau : (quand, en ligne ?).
+fn reseau() -> &'static Mutex<Option<(std::time::Instant, bool)>> {
+    static R: OnceLock<Mutex<Option<(std::time::Instant, bool)>>> = OnceLock::new();
+    R.get_or_init(|| Mutex::new(None))
+}
+
+/// Note ce qu'on vient d'apprendre du réseau (une réponse reçue = en ligne).
+pub fn noter_reseau(en_ligne: bool) {
+    if let Ok(mut r) = reseau().lock() {
+        *r = Some((std::time::Instant::now(), en_ligne));
+    }
+}
+
+/// Un état noté depuis `age` est-il encore bon ? En ligne : une minute ; hors ligne :
+/// 15 secondes (le réseau revient vite, on regarde à nouveau).
+fn etat_frais(en_ligne: bool, age: Duration) -> bool {
+    age < Duration::from_secs(if en_ligne { 60 } else { 15 })
+}
+
+/// En ligne ? D'après l'état gardé s'il est récent, sinon on regarde (1,5 s au plus hors
+/// ligne, un aller-retour en ligne).
+pub fn en_ligne_vite() -> bool {
+    if let Some((quand, ok)) = reseau().lock().ok().and_then(|r| *r)
+        && etat_frais(ok, quand.elapsed())
+    {
+        return ok;
+    }
+    en_ligne()
+}
+
+/// Hors ligne, les modèles de la machine passent en tête (l'ordre est gardé entre eux) :
+/// on ne perd plus de temps à attendre que les modèles en ligne échouent.
+fn ordonner(mut chain: Vec<Modele>, en_ligne: bool) -> Vec<Modele> {
+    if !en_ligne {
+        chain.sort_by_key(|m| !m.local);
+    }
+    chain
 }
 
 fn record(key: &str, ok: bool, status: u16, msg: &str) {
@@ -537,20 +584,24 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
     // Jamais rafraîchi (premier lancement, `lkatta demander` sans démon, app Android) : la
     // liste embarquée vieillit vite, les fournisseurs retirent leurs modèles. On la rafraîchit
     // avant de choisir (quelques secondes, une seule fois ; sans réseau, on garde le secours).
-    if cat_.mis_a_jour == 0.0 && refresh().is_ok() {
+    // Le réseau n'est regardé que s'il y a un modèle local à mettre en tête.
+    let local_dispo = cat_.modeles.iter().any(|m| m.local && m.tools && pause_of(&m.key()).is_none());
+    let reseau_ok = !local_dispo || opts.vision || en_ligne_vite();
+    if cat_.mis_a_jour == 0.0 && reseau_ok && refresh().is_ok() {
         cat_ = catalogue();
     }
     let last_user = messages.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or("");
     let cat = classify(last_user);
     let mut chain = if opts.vision { route_vision(&cat_, opts.payants) } else { route(cat, preferred, &cat_, opts.payants) };
     chain = composer(chain);
-    // Repli local : si aucun modèle en ligne ne répond, le meilleur modèle installé sur la
-    // machine (Ollama) est essayé en dernier, même sans réseau.
+    // Repli local : le meilleur modèle installé sur la machine (Ollama) est essayé en
+    // dernier si aucun modèle en ligne ne répond, ou en tête sans réseau (`ordonner`).
     if !opts.vision && !chain.iter().any(|m| m.local) {
         if let Some(l) = route(cat, "auto", &cat_, false).into_iter().find(|m| m.local) {
             chain.push(l);
         }
     }
+    chain = ordonner(chain, reseau_ok);
     if chain.is_empty() {
         return Err(t!("tous les modèles gratuits sont en pause : réessaie dans un moment").into());
     }
@@ -607,6 +658,9 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
                     match lu {
                         Some(Ok((msg, _))) if !reponse_vide(&msg) => {
                             record(&key, true, status, "");
+                            if !m.local {
+                                noter_reseau(true);
+                            }
                             return Ok((msg, format!("{} · {}", f.nom, m.name)));
                         }
                         Some(Ok(_)) => {
@@ -688,6 +742,31 @@ mod tests {
         assert!(code.iter().all(|m| m.score("code") <= best + 0.3));
         let pick = code.last().unwrap().key();
         assert_eq!(route("code", &pick, &c, false)[0].key(), pick);
+    }
+
+    #[test]
+    fn hors_ligne_le_local_passe_en_tete() {
+        let m = |id: &str, local: bool| Modele { provider: "p".into(), model_id: id.into(), name: id.into(), tools: true, vision: false, quality: HashMap::new(), local, payant: false };
+        let chain = vec![m("a", false), m("b", false), m("l1", true), m("c", false), m("l2", true)];
+        let ids = |v: Vec<Modele>| v.into_iter().map(|m| m.model_id).collect::<Vec<_>>();
+        assert_eq!(ids(ordonner(chain.clone(), true)), ["a", "b", "l1", "c", "l2"]);
+        assert_eq!(ids(ordonner(chain, false)), ["l1", "l2", "a", "b", "c"]);
+        // Hors ligne : regardé à nouveau après 15 s ; en ligne : gardé une minute.
+        assert!(etat_frais(false, Duration::from_secs(10)) && !etat_frais(false, Duration::from_secs(20)));
+        assert!(etat_frais(true, Duration::from_secs(50)) && !etat_frais(true, Duration::from_secs(70)));
+    }
+
+    /// Sans réseau (`unshare -rn` sur le binaire d'essai) : la réponse arrive vite et
+    /// l'état est gardé (le second appel ne regarde plus).
+    #[test]
+    #[ignore]
+    fn sans_reseau_reel() {
+        let t = std::time::Instant::now();
+        assert!(!en_ligne_vite());
+        assert!(t.elapsed() < Duration::from_secs(2), "{:?}", t.elapsed());
+        let t = std::time::Instant::now();
+        assert!(!en_ligne_vite());
+        assert!(t.elapsed() < Duration::from_millis(5));
     }
 
     #[test]

@@ -208,6 +208,11 @@ impl Brain {
     fn engines(&self) -> Vec<(usize, &Moteur)> {
         let mut v: Vec<(usize, &Moteur)> = self.cfg.moteur.iter().enumerate().filter(|(_, m)| m.actif).collect();
         v.sort_by_key(|(i, _)| if *i == self.preferred { 0 } else { 1 + *i });
+        // Hors ligne, les moteurs de la machine passent en tête (réseau regardé seulement
+        // s'il y a les deux sortes).
+        if v.iter().any(|(_, m)| moteur_local(m)) && v.iter().any(|(_, m)| !moteur_local(m)) && !crate::moteur::en_ligne_vite() {
+            v.sort_by_key(|(_, m)| !moteur_local(m));
+        }
         v
     }
 
@@ -629,6 +634,12 @@ fn is_connect_error(e: &ureq::Error) -> bool {
         || e.to_string().to_lowercase().contains("connect")
 }
 
+/// Moteur qui tourne sur cette machine (Ollama, Tontolo…) : il répond sans réseau.
+fn moteur_local(m: &Moteur) -> bool {
+    let hote = m.url.split("://").nth(1).unwrap_or("").split(['/', ':']).next().unwrap_or("");
+    m.url != "integre" && (hote == "127.0.0.1" || hote == "localhost" || m.url.contains("://[::1]"))
+}
+
 /// Démarre un moteur local détaché et attend qu'il réponde (20 s au plus).
 fn start_engine(m: &Moteur) -> Result<(), String> {
     use std::os::unix::process::CommandExt;
@@ -679,6 +690,18 @@ fn preview(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reconnait_les_moteurs_de_la_machine() {
+        let m = |url: &str| Moteur { url: url.into(), ..Default::default() };
+        assert!(moteur_local(&m("http://127.0.0.1:11434/v1")));
+        assert!(moteur_local(&m("http://localhost:8765/v1")));
+        assert!(moteur_local(&m("http://[::1]:8000/v1")));
+        assert!(!moteur_local(&m("integre")));
+        assert!(!moteur_local(&m("https://openrouter.ai/api/v1")));
+        assert!(!moteur_local(&m("http://localhost.example.com/v1")));
+        assert!(!moteur_local(&m("http://10.0.2.2:11434/v1")));
+    }
 
     #[test]
     fn parses_catalog() {

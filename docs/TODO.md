@@ -304,8 +304,14 @@ Aujourd'hui, notre repli (crates/lkatta-coeur/src/moteur.rs, src/local.rs) essai
 local EN DERNIER, après les échecs en ligne (jusqu'à 200 s perdues), et à froid (Ollama charge
 le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À faire après le bloc A :
 
-- [ ] F1. Hors ligne : aller droit au modèle local (réseau testé avant la chaîne, état gardé),
-      au lieu d'attendre les échecs en ligne
+- [x] F1. Hors ligne : aller droit au modèle local (réseau testé avant la chaîne, état gardé),
+      au lieu d'attendre les échecs en ligne. Fait le 2026-12-12 : `moteur::en_ligne_vite`
+      (deux résolveurs essayés en même temps, 1,5 s au plus ; état gardé une minute en ligne,
+      15 s hors ligne, noté aussi à chaque réponse en ligne), `ordonner` met les modèles locaux
+      en tête hors ligne (les modèles en ligne restent derrière), `Brain::engines` fait de même
+      pour les moteurs configurés sur 127.0.0.1 / localhost. Réseau regardé seulement s'il y a
+      un modèle local. Essai : `unshare -rn` sur le binaire d'essai (`sans_reseau_reel`,
+      ignoré) : hors ligne vu tout de suite, second appel sans attente.
 - [ ] F2. Préchargement (le « lookahead » de Colibrì) : dès le premier signe de peine en ligne
       (échec, premier mot qui tarde, réseau perdu), charger le modèle local en parallèle, pour
       qu'il soit chaud quand son tour vient

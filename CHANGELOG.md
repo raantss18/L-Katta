@@ -4,6 +4,9 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- Sans réseau, le maki va droit au modèle de la machine (Ollama ou autre moteur local) au
+  lieu d'attendre que les modèles en ligne échouent l'un après l'autre. Le réseau est regardé
+  en moins de 2 secondes et l'état est gardé (une minute en ligne, 15 secondes hors ligne).
 - App Android : la section Code peut travailler sur un dossier de la tablette elle-même. Tu
   choisis le dossier (`/dossier` seul, ou Réglages › Toi) ; Android demande d'abord « l'accès à
   tous les fichiers », dont le maki ne se sert que pour ce dossier. Il y lit, cherche, crée,
