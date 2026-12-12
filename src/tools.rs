@@ -1208,9 +1208,13 @@ mod tests {
         assert!(simple("touch ~/essai-lkatta-neuf.txt"));
         for c in [
             "mkdir -p ~/.config/essai", "touch /etc/essai", "mkdir essai", "touch ~/a.txt; rm -rf ~", "mkdir -m 777 ~/essai", "touch ~/a.txt > ~/b",
-            "mkdir ~/essai-$(id)", "touch ~/essai-*", "rm ~/essai-lkatta-neuf.txt", "mkdir", "touch ~/", "mkdir -p ~/Documents",
+            "mkdir ~/essai-$(id)", "touch ~/essai-*", "rm ~/essai-lkatta-neuf.txt", "mkdir", "touch ~/",
         ] {
             assert!(!simple(c), "{c}");
+        }
+        // Un dossier déjà là n'est pas touché (absent sur une machine neuve : rien à vérifier).
+        if paths::expand("~/Documents").exists() {
+            assert!(!simple("mkdir -p ~/Documents"));
         }
         let mut strict = crate::regles::Regles::default();
         strict.confirmer_tout = true;

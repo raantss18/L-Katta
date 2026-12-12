@@ -1879,6 +1879,10 @@ mod tests {
     fn outils_hors_distance_existent() {
         let noms: Vec<String> = crate::tools::schemas().as_array().unwrap().iter().map(|t| t["function"]["name"].as_str().unwrap().to_string()).collect();
         for n in crate::brain::HORS_DISTANCE.iter().chain(crate::brain::OUTILS_TERMINAL.iter()) {
+            // Sans Konsole (machine d'intégration continue), ces deux outils ne sont pas proposés.
+            if matches!(*n, "terminal_lire" | "terminal_ecrire") && !crate::terminal::konsole() {
+                continue;
+            }
             assert!(noms.iter().any(|x| x == n), "outil inconnu : {n}");
         }
     }
