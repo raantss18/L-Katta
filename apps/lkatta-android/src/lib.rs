@@ -8,6 +8,7 @@ extern crate lkatta_coeur;
 pub mod avis;
 pub mod bord;
 pub mod discussion;
+pub mod ecoute;
 pub mod ecran;
 pub mod hote;
 pub mod jni;

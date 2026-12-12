@@ -155,6 +155,9 @@ final class BulleVue extends View {
                 case "superposition":
                     Hote.Outils.pageSuperposition(getContext());
                     break;
+                case "pagenotifs":
+                    Hote.Outils.pageNotifs(getContext());
+                    break;
                 case "langue":
                     hote.langue();
                     break;

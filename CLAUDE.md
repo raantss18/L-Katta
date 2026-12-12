@@ -315,3 +315,10 @@
   par fil dans `/proc/<pid>/task/*/stat` de l'émulateur, réseau par `dumpsys batterystats`
   (après `--reset` et `dumpsys battery unplug`, puis `dumpsys battery reset`). Sans maki au
   bord, Android gèle l'app en arrière-plan (`isFrozen` dans `dumpsys activity processes`).
+  Notifications de l'appareil (bloc A4) : `Ecoute.java` (NotificationListenerService, démarre
+  Rust par `Hote.Outils.initialiser`) → `Natif.notification` → `apps/lkatta-android/src/ecoute.rs`
+  (tri du cœur, urgent dans `avis`, `tour` = point régulier appelé par `Natif_releve`) ; accès
+  lu par `Hote.Outils.ecoute` (`enabled_notification_listeners`), page par `Sortie::PageNotifs`.
+  Jamais de contenu vers un modèle ni un ordinateur. Essai : accorder l'accès par la page
+  d'Android (Réglages › Toi › Autoriser…) ou `cmd notification allow_listener
+  io.github.raantss18.lkatta/.Ecoute`, puis `cmd notification post -t titre tag texte`.

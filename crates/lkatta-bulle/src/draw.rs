@@ -1352,7 +1352,7 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
             droite = r.0 - 8.0 * s;
         }
         let titre = if avis_ouverts {
-            t!("Ce qui arrive de tes ordinateurs liés").to_string()
+            t!("Ce qui arrive de tes ordinateurs liés et de cet appareil").to_string()
         } else if chat.fil().titre.trim().is_empty() {
             if chat.entries().iter().any(|e| matches!(e, crate::etat::Entry::User(_))) { t!("Fil en cours").to_string() } else { t!("Nouveau fil").to_string() }
         } else {

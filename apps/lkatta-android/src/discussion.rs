@@ -29,6 +29,7 @@ pub const ONGLETS: [&str; 4] = ["Toi", "Apparence", "Appareils", "À propos"];
 
 /// Adresse spéciale du bouton « Autoriser… » : la page d'Android de la superposition.
 const PAGE_SUPERPOSITION: &str = "android:superposition";
+const PAGE_NOTIFS: &str = "android:notifications";
 
 enum Work {
     Ev(Event),
@@ -1197,6 +1198,7 @@ impl Discussion {
                 self.relire_lies();
             }
             Act::Ouvrir(PAGE_SUPERPOSITION) => sorties::pousser(Sortie::Superposition),
+            Act::Ouvrir(PAGE_NOTIFS) => sorties::pousser(Sortie::PageNotifs),
             Act::Ouvrir(u) | Act::OuvrirLien(u) => sorties::pousser(Sortie::Ouvrir(u.to_string())),
             _ => {}
         }
@@ -1666,6 +1668,14 @@ impl Vue for Discussion {
             0 => {
                 reglages::toi(ui, self);
                 reglages::cerveau(ui, self, Some(t!("Des modèles d'IA gratuits, sans compte ni clé. Les clés d'API et les modèles de tes ordinateurs viendront avec la liaison.")));
+                ui.section(t!("Notifications de cet appareil"));
+                if crate::ecoute::acces() {
+                    ui.note(&t!("Je lis tes notifications et je les trie : l'urgent (rendez-vous, mail, appel, alarme, panne) arrive tout de suite dans la section Notifications, le reste en un résumé toutes les {} minutes. Elles restent sur cet appareil : aucun modèle d'IA ni aucun ordinateur ne les lit, et les codes de connexion sont masqués.", cfg.notifs.minutes));
+                    ui.buttons(&[(t!("Arrêter…"), Act::Ouvrir(PAGE_NOTIFS), false)]);
+                } else {
+                    ui.note(t!("Je peux lire tes notifications et les trier : l'urgent tout de suite dans la section Notifications, le reste en un résumé régulier. Elles resteraient sur cet appareil : aucun modèle d'IA ni aucun ordinateur ne les lirait. Android doit d'abord me donner « l'accès aux notifications »."));
+                    ui.buttons(&[(t!("Autoriser…"), Act::Ouvrir(PAGE_NOTIFS), true)]);
+                }
             }
             1 => {
                 reglages::allure(ui, cfg, t!("Comme Android"));

@@ -324,6 +324,7 @@ public final class Flottant extends Service implements Hote {
         wm.addView(cadre, lp);
         ouverte = true;
         Natif.superposition(true);
+        Natif.ecoute(Hote.Outils.ecoute(this));
         Natif.montrer(true);
         bulle.requestFocus();
         bulle.redisposer();

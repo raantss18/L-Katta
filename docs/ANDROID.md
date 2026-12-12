@@ -230,7 +230,14 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   discussion n'en reçoit plus ; en tête, l'état de chaque ordinateur lié. Fait (A2) : la section
   Code fait travailler le maki d'un ordinateur lié dans un projet de là-bas, accords demandés
   sur la tablette. Suite dans docs/TODO.md (A3 à A5).
-- **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.
+- **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`. Fait
+  (A4) : `Ecoute.java` (NotificationListenerService, lancé par Android seulement si la
+  personne donne « l'accès aux notifications » ; il démarre Rust lui-même) →
+  `Natif.notification` → `ecoute.rs` : tri de `lkatta_coeur::tri`, urgent dans la section
+  Notifications, le reste résumé par `tri::bilan` sans modèle au point régulier (appelé par
+  le relevé) ; gardées 24 h par `lkatta_coeur::notifs`, codes masqués. Ignorées : les nôtres,
+  celles en cours (musique, téléchargement, services), les résumés de groupe, les secrètes.
+  Rien ne part vers un modèle ni un ordinateur. Reste : `/notifs`.
 - **6e. Messages** : répondre aux notifications, SMS, message préparé, contacts.
 - **6f. Réglages, alarmes, état de l'appareil, apps.**
 - **6g. Fichiers** : recherche, lecture, résumé, ménage.

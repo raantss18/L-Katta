@@ -109,7 +109,7 @@ pub fn vider() {
 pub fn entrees() -> Vec<Entry> {
     avec(|e| {
         if e.lignes.is_empty() {
-            return vec![Entry::Info(t!("Rien pour l'instant. Les notifications de tes ordinateurs liés, les fichiers et les textes qu'ils t'envoient arriveront ici.").into())];
+            return vec![Entry::Info(t!("Rien pour l'instant. Les notifications de tes ordinateurs liés, les fichiers et les textes qu'ils t'envoient arriveront ici, et celles de cet appareil si tu me le permets (Réglages › Toi).").into())];
         }
         e.lignes
             .iter()

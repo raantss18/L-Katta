@@ -187,7 +187,8 @@ presse-papiers à la demande, tableau de bord. Conception : docs/ADMIN.md.
         Android relève toutes les 2 minutes tant que l'app vit (`Releve.java`) et montre une
         notification d'Android. Essai : `lkatta liaison ecouter <texte>`. Essayé sur `lkatta_tab`
         (2026-12-10)
-    - [ ] 6d. Notifications d'Android : écoute, tri, résumés
+    - [x] 6d. Notifications d'Android : écoute, tri, résumés (fait avec A4, 2026-12-12) ;
+          reste `/notifs` dans la discussion (en parler au modèle, à la demande seulement)
     - [ ] 6e. Messages : répondre aux notifications, SMS, message préparé, contacts (accord à chaque envoi)
     - [ ] 6f. Réglages, alarmes, état de l'appareil, apps
     - [ ] 6g. Fichiers : recherche, lecture, résumé, ménage
@@ -248,8 +249,20 @@ Ordre proposé (à confirmer par Antsa ; après 6j, qui touche les mêmes fichie
     - [ ] Dessin : bulle ouverte, le fil principal prend environ 20 % d'un cœur sur
           l'émulateur (rendu logiciel) ; maki seul au bord, environ 2,5 %. À mesurer sur une
           vraie tablette, puis réduire (ne redessiner que ce qui change).
-  - [ ] A4. Notifications de la tablette triées par le maki (= 6d ; autorisation « accès aux
-        notifications » d'Android)
+  - [x] A4. Notifications de la tablette triées par le maki (= 6d ; autorisation « accès aux
+        notifications » d'Android). Fait le 2026-12-12 : `Ecoute.java` (service d'écoute,
+        actif seulement avec l'accès donné dans Android : Réglages › Toi › « Autoriser… »),
+        tri du bureau (`apps/lkatta-android/src/ecoute.rs`) : l'urgent (rendez-vous, mail,
+        appel, alarme, panne) tout de suite dans la section Notifications, le reste en un
+        résumé toutes les `[notifs] minutes`, sans modèle. Rien ne quitte l'appareil ; codes
+        de connexion masqués, aussi sur le disque. Essai sur lkatta_tab : accès accordé par
+        la page d'Android, notifications postées par `cmd notification post` : urgentes tout
+        de suite, résumé arrivé à l'heure, l'app en arrière-plan. Constat : avec cet accès,
+        Android ne gèle plus l'app hors de l'écran (`isFrozen=false`), même sans maki au
+        bord ; la veille de A3 marche alors aussi.
+    - [ ] Option « s'en occuper à ma place » (comme `[notifs] gerer` du bureau) : retirer de
+          la barre d'Android ce qui n'est pas urgent et ne garder que le résumé. À décider
+          avec Antsa (le service le permet, rien n'est retiré aujourd'hui).
   - [ ] A5. Code sur les fichiers de la tablette (dossier choisi par la personne)
 - [ ] B. Presse-papiers partagé : ce qui est copié sur un appareil se colle sur l'autre, jamais
       un secret (`secret`). Limite d'Android : une app ne lit le presse-papiers que lorsqu'elle

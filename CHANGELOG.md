@@ -16,6 +16,11 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
   quelques secondes au lieu de 2 minutes au plus. L'app garde une connexion ouverte avec
   chaque ordinateur tant qu'elle vit ; l'ordinateur lui fait signe dès que quelque chose
   l'attend. Un ordinateur éteint ou plus ancien est relevé toutes les 2 minutes, comme avant.
+- App Android : le maki trie les notifications de la tablette, si tu lui donnes « l'accès aux
+  notifications » (Réglages › Toi › Autoriser…). L'urgent (rendez-vous, mail, appel, alarme,
+  panne) arrive tout de suite dans la section Notifications, le reste en un résumé toutes les
+  10 minutes. Elles restent sur la tablette : aucun modèle d'IA ni aucun ordinateur ne les lit,
+  et les codes de connexion sont masqués.
 - App Android : juste après avoir lié un ordinateur, l'app propose de rester au bord de
   l'écran, par-dessus les autres applis. Sans cela, Android l'endort dès qu'elle n'est plus à
   l'écran et rien n'arrive avant qu'on la rouvre.

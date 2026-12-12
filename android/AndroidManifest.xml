@@ -53,6 +53,17 @@
         <receiver
             android:name=".Installation$Recu"
             android:exported="false" />
+        <!-- Notifications de l'appareil triées par le maki (bloc A4) : Android ne lance ce
+             service que si la personne donne « l'accès aux notifications » à L Katta. -->
+        <service
+            android:name=".Ecoute"
+            android:exported="true"
+            android:label="L Katta"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <service
             android:name=".Flottant"
             android:exported="false"

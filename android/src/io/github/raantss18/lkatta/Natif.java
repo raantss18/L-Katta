@@ -61,6 +61,12 @@ final class Natif {
      */
     static native String releve();
 
+    /** Une notification d'Android (service {@code Ecoute}, bloc A4). */
+    static native void notification(String paquet, String app, String titre, String texte, String categorie);
+
+    /** Android donne-t-il l'accès aux notifications ? */
+    static native void ecoute(boolean oui);
+
     /** Attend au plus {@code ms} qu'un ordinateur lié fasse signe ; vrai s'il faut relever. */
     static native boolean veille(long ms);
 

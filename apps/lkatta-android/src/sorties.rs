@@ -19,6 +19,8 @@ pub enum Sortie {
     Flottant(bool),
     /// Ouvrir la page d'Android qui autorise « afficher par-dessus les autres applis ».
     Superposition,
+    /// Ouvrir la page d'Android de « l'accès aux notifications » (bloc A4).
+    PageNotifs,
     /// La langue vient de changer (« fr », « en ») : Java refait ses textes (notification).
     Langue(String),
     /// Lire le texte copié (Java le rend par `Natif.presse`) : seulement à la demande.
@@ -57,6 +59,7 @@ pub fn encoder(v: &[Sortie]) -> String {
             Sortie::Choisir(envoi) => format!("choisir\u{2}{}", if *envoi { "1" } else { "0" }),
             Sortie::Flottant(o) => format!("flottant\u{2}{}", if *o { "1" } else { "0" }),
             Sortie::Superposition => "superposition\u{2}".to_string(),
+            Sortie::PageNotifs => "pagenotifs\u{2}".to_string(),
             Sortie::Langue(l) => format!("langue\u{2}{l}"),
             Sortie::Identite => "identite\u{2}".to_string(),
             Sortie::LirePresse => "presse\u{2}".to_string(),

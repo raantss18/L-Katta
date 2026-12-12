@@ -128,10 +128,26 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_pieces(mut env: JNI
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_releve(env: JNIEnv, _: JClass) -> jstring {
     let mut v = catch_unwind(crate::liaison::relever).unwrap_or_default();
+    // Le point régulier sur les notifications de cet appareil, s'il est dû (A4).
+    let _ = catch_unwind(crate::ecoute::tour);
     // Avec le relevé : une version plus récente de l'app, cherchée une fois par jour au plus.
     v.extend(catch_unwind(crate::maj::ronde).ok().flatten());
     let s = v.iter().map(|(t, x)| format!("{}\u{2}{}", t.replace(['\u{1}', '\u{2}'], " "), x.replace(['\u{1}', '\u{2}'], " "))).collect::<Vec<_>>().join("\u{1}");
     env.new_string(s).map(|j| j.into_raw()).unwrap_or(std::ptr::null_mut())
+}
+
+/// Une notification d'Android (service `Ecoute`, bloc A4) : paquet, nom de l'app, titre,
+/// texte, catégorie (`Notification.category`, vide sinon).
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_notification(mut env: JNIEnv, _: JClass, paquet: JString, app: JString, titre: JString, texte: JString, categorie: JString) {
+    let v = [&paquet, &app, &titre, &texte, &categorie].map(|j| chaine(&mut env, j));
+    let _ = catch_unwind(AssertUnwindSafe(|| crate::ecoute::recevoir(&v[0], &v[1], &v[2], &v[3], &v[4])));
+}
+
+/// Android donne-t-il l'accès aux notifications ? (dit à chaque retour à l'écran)
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_ecoute(_: JNIEnv, _: JClass, oui: jboolean) {
+    crate::ecoute::regler_acces(oui != 0);
 }
 
 /// Attend au plus `ms` qu'un ordinateur lié fasse signe (bloc A3, fil du relevé de Java) ;

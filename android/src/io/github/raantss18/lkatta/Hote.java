@@ -1,6 +1,7 @@
 package io.github.raantss18.lkatta;
 
 import android.app.Activity;
+import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
@@ -41,6 +42,35 @@ interface Hote {
 
         static boolean superposition(Context c) {
             return Settings.canDrawOverlays(c);
+        }
+
+        /** L Katta a-t-il « l'accès aux notifications » (bloc A4) ? */
+        static boolean ecoute(Context c) {
+            String s = Settings.Secure.getString(c.getContentResolver(), "enabled_notification_listeners");
+            return s != null && s.contains(new ComponentName(c, Ecoute.class).flattenToString());
+        }
+
+        /** Page d'Android : « accès aux notifications », celle de L Katta si Android le permet. */
+        static void pageNotifs(Context c) {
+            Intent i;
+            if (Build.VERSION.SDK_INT >= 30) {
+                i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME, new ComponentName(c, Ecoute.class).flattenToString());
+            } else {
+                i = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
+            }
+            if (!(c instanceof Activity)) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            try {
+                c.startActivity(i);
+            } catch (Exception e) {
+                try {
+                    c.startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                } catch (Exception f) {
+                    // Appareil sans cette page : rien à faire.
+                }
+            }
         }
 
         /** Page d'Android : « afficher par-dessus les autres applis » pour L Katta. */

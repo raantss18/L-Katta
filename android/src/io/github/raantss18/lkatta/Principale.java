@@ -48,6 +48,7 @@ public final class Principale extends Activity implements Hote {
     private boolean versFlottant() {
         boolean permis = Outils.superposition(this);
         Natif.superposition(permis);
+        Natif.ecoute(Hote.Outils.ecoute(this));
         if (Natif.flottant() && permis) {
             Outils.lancerFlottant(this, true);
             finish();
