@@ -384,6 +384,8 @@ impl Ecran {
             }
         } else if lay.avis.is_some_and(|r| hit(r, p)) {
             d.ouvrir_avis();
+        } else if lay.avis_effacer.is_some_and(|r| hit(r, p)) {
+            d.effacer_avis();
         } else if let Some((_, c)) = lay.cotes.iter().find(|(r, _)| hit(*r, p)) {
             d.basculer_cote(*c);
         } else if hit(lay.histo_btn, p) || (lay.fil.2 > 0.0 && hit(lay.fil, p)) {
@@ -620,9 +622,20 @@ mod tests {
         if let Some(p) = std::env::var_os("LKATTA_APERCU_AVIS") {
             e.pixmap.save_png(p).unwrap();
         }
+        // « Tout effacer » vide le journal ; le titre du fil ne s'ouvre pas ici (pas d'historique).
+        let lay = e.lay.clone().unwrap();
+        assert_eq!(lay.fil.2, 0.0);
+        let x = lay.avis_effacer.expect("bouton dessiné");
+        assert!(x.0 + x.2 <= lay.rect.0 + lay.rect.2);
+        e.toucher(x.0 + x.2 / 2.0, x.1 + x.3 / 2.0);
+        assert!(e.discussion.avis_ouverts());
+        assert_eq!(crate::avis::entrees().len(), 1, "il ne reste que la ligne d'accueil");
+        e.dessiner(&mut out);
         let c = e.lay.as_ref().unwrap().cotes[0].0;
         e.toucher(c.0 + c.2 / 2.0, c.1 + c.3 / 2.0);
         assert!(!e.discussion.avis_ouverts());
+        e.dessiner(&mut out);
+        assert!(e.lay.as_ref().unwrap().avis_effacer.is_none());
         crate::avis::vider();
     }
 

@@ -6,7 +6,7 @@
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
@@ -90,6 +90,11 @@ pub struct Discussion {
     maj_tour: u64,
     /// Ordinateur lié qui répond à la place du moteur gratuit (« sur : … »).
     pub distant: Option<String>,
+    /// Section ouverte : Discussion, ou Code (le maki d'un ordinateur lié travaille sur ses
+    /// fichiers ; chaque section a ses fils).
+    cote: Cote,
+    /// Section Code : l'ordinateur qui travaille.
+    cible_code: Option<String>,
     /// Ordinateurs liés (relus après chaque appairage ou retrait).
     lies: Vec<String>,
     /// Dernier état de l'appairage montré (pour redessiner quand il change).
@@ -115,6 +120,11 @@ pub struct Discussion {
     avis_ouverts: bool,
     avis_lignes: Vec<Entry>,
     avis_tour: u64,
+    /// État en bref des ordinateurs liés, en tête de la section : demandé à son ouverture puis
+    /// chaque minute tant qu'elle est ouverte (`etats_rx` : la réponse qui arrive).
+    avis_etats: Vec<Entry>,
+    etats_rx: Option<Receiver<Vec<(bool, String)>>>,
+    etats_vus: Option<Instant>,
     /// Texte ou fichier d'un ordinateur lié proposé en ce moment (Oui / Non dans la bulle).
     colis: Option<(Receiver<bool>, crate::liaison::Arrivee)>,
 }
@@ -157,6 +167,8 @@ impl Discussion {
             catalogue_rx: None,
             maj_tour: 0,
             distant: None,
+            cote: Cote::Discussion,
+            cible_code: None,
             lies: crate::liaison::appareils().into_iter().map(|a| a.nom).collect(),
             etat_vu: String::new(),
             test_rx: None,
@@ -167,6 +179,9 @@ impl Discussion {
             avis_ouverts: false,
             avis_lignes: vec![],
             avis_tour: u64::MAX,
+            avis_etats: vec![],
+            etats_rx: None,
+            etats_vus: None,
             fond_tx,
             fond_rx,
             terminal: None,
@@ -207,12 +222,52 @@ impl Discussion {
         self.en_file.clear();
         self.mode = Mode::Discussion;
         self.scroll = 0;
-        fils::retenir_cote(Cote::Discussion);
+        self.cote = self.fil.cote;
+        fils::retenir_cote(self.cote);
     }
 
     pub fn nouveau_fil(&mut self) {
-        self.charger_fil(fils::nouveau(Cote::Discussion, None));
-        self.accueillir();
+        let dossier = self.fil.dossier.clone().filter(|_| self.cote == Cote::Code);
+        self.nouveau_fil_dans(dossier);
+    }
+
+    /// Nouveau fil de la section ouverte ; section Code : dans le projet `dossier` de l'ordinateur.
+    fn nouveau_fil_dans(&mut self, dossier: Option<String>) {
+        self.charger_fil(fils::nouveau(self.cote, dossier));
+        if self.cote == Cote::Code {
+            let e = self.aide_code();
+            self.entries.push(e);
+        } else {
+            self.accueillir();
+        }
+    }
+
+    /// Section Code : l'ordinateur qui travaille (celui choisi, sinon le premier lié).
+    fn ordinateur_code(&mut self) -> Option<String> {
+        self.relire_lies();
+        if self.cible_code.as_ref().is_none_or(|c| !self.lies.contains(c)) {
+            self.cible_code = self.distant.clone().filter(|d| self.lies.contains(d)).or_else(|| self.lies.first().cloned());
+        }
+        self.cible_code.clone()
+    }
+
+    /// Ce que fait la section Code, et sur quel ordinateur.
+    fn aide_code(&mut self) -> Entry {
+        match (self.ordinateur_code(), self.fil.dossier.clone()) {
+            (None, _) => Entry::Info(t!("La section Code fait travailler le maki d'un ordinateur lié sur ses fichiers. Lie d'abord un ordinateur : Réglages › Appareils.").into()),
+            (Some(n), Some(d)) => Entry::Info(t!("Section Code, projet {} sur « {} » : son maki manipule les fichiers de ce dossier, avec un plan puis un compte rendu. Chaque changement te sera demandé ici.", d, n)),
+            (Some(n), None) => Entry::Info(t!("Section Code sur « {} » : son maki manipule ses fichiers, et chaque changement te sera demandé ici. Choisis un projet par le bouton Historique ou /dossier ~/chemin ; sans projet, il travaille depuis son dossier personnel.", n)),
+        }
+    }
+
+    /// Chemin d'un projet sur l'ordinateur (il n'existe pas ici : c'est lui qui le vérifie).
+    fn chemin_projet(chemin: &str) -> Result<String, String> {
+        let c = chemin.trim().trim_end_matches('/');
+        let c = if c.is_empty() && chemin.trim().starts_with('/') { "/" } else { c };
+        if !(c == "~" || c.starts_with("~/") || c.starts_with('/')) || c == "/" || c.chars().count() > 300 || c.split('/').any(|x| x == "..") {
+            return Err(t!("Donne le chemin d'un dossier de l'ordinateur (ex. ~/GitHub/mon-projet).").into());
+        }
+        Ok(c.to_string())
     }
 
     /// Le côté Code n'existe pas sur Android : on le dit une fois.
@@ -222,9 +277,40 @@ impl Discussion {
         self.panneau = None;
         self.picker = None;
         self.histo = None;
-        self.avis_lignes = crate::avis::entrees();
-        self.avis_tour = crate::avis::tour();
+        self.avis_relire();
         crate::avis::lues();
+        self.scroll = 0;
+        self.demander_etats();
+    }
+
+    /// Lignes de la section : l'état des ordinateurs d'abord, puis le journal.
+    fn avis_relire(&mut self) {
+        self.avis_tour = crate::avis::tour();
+        self.avis_lignes = self.avis_etats.clone();
+        self.avis_lignes.extend(crate::avis::entrees());
+    }
+
+    /// Interroge les ordinateurs liés en arrière-plan (rien si aucun n'est lié).
+    fn demander_etats(&mut self) {
+        self.etats_vus = Some(Instant::now());
+        if self.etats_rx.is_some() || self.lies.is_empty() {
+            return;
+        }
+        if self.avis_etats.is_empty() {
+            self.avis_etats = vec![Entry::Info(t!("État de tes ordinateurs : je regarde…").into())];
+            self.avis_relire();
+        }
+        let (tx, rx) = mpsc::channel();
+        self.etats_rx = Some(rx);
+        std::thread::spawn(move || {
+            let _ = tx.send(crate::liaison::etats());
+        });
+    }
+
+    /// « Tout effacer » : le journal est vidé (l'état des ordinateurs reste).
+    pub fn effacer_avis(&mut self) {
+        crate::avis::vider();
+        self.avis_relire();
         self.scroll = 0;
     }
 
@@ -238,15 +324,30 @@ impl Discussion {
     }
 
     pub fn basculer_cote(&mut self, cote: Cote) {
-        let etait = std::mem::take(&mut self.avis_ouverts);
+        self.avis_ouverts = false;
         self.scroll = 0;
-        if cote == Cote::Code {
-            // Retour de la section Notifications : la consigne n'est pas répétée.
-            if etait && matches!(self.entries.last(), Some(Entry::Info(_))) {
-                return;
-            }
-            self.entries.push(Entry::Info(t!("Le côté Code travaille sur les fichiers d'un ordinateur : il viendra avec la liaison.").into()));
-            self.scroll = 0;
+        if cote == self.cote {
+            return;
+        }
+        // Chaque section rouvre son dernier fil.
+        self.histo = None;
+        self.picker = None;
+        self.sauver();
+        self.cote = cote;
+        match fils::actif(cote).and_then(|id| fils::charger(&id)).filter(|f| f.cote == cote) {
+            Some(f) => self.charger_fil(f),
+            None => self.nouveau_fil_dans(None),
+        }
+        if cote == Cote::Code && self.entries.is_empty() {
+            let e = self.aide_code();
+            self.entries.push(e);
+        }
+        self.accueillir_si_vide();
+    }
+
+    fn accueillir_si_vide(&mut self) {
+        if self.cote == Cote::Discussion {
+            self.accueillir();
         }
     }
 
@@ -264,7 +365,16 @@ impl Discussion {
         let Some(h) = &self.histo else { return vec![] };
         let mut c = h.cache.borrow_mut();
         if c.as_ref().is_none_or(|(q, _, _)| *q != h.requete) {
-            *c = Some((h.requete.clone(), fils::chercher(Cote::Discussion, &h.requete), vec![]));
+            // Section Code : les projets déjà ouverts, du plus récent au plus ancien.
+            let mut projets: Vec<String> = vec![];
+            if self.cote == Cote::Code {
+                for d in fils::chercher(Cote::Code, "").into_iter().filter_map(|r| r.dossier) {
+                    if !projets.contains(&d) {
+                        projets.push(d);
+                    }
+                }
+            }
+            *c = Some((h.requete.clone(), fils::chercher(self.cote, &h.requete), projets));
         }
         c.as_ref().map(|(_, f, _)| f.clone()).unwrap_or_default()
     }
@@ -288,13 +398,39 @@ impl Discussion {
                     }
                 }
             }
-            HistoAct::Nouveau | HistoAct::Projet(_) => {
-                self.nouveau_fil();
+            HistoAct::Nouveau => {
+                self.nouveau_fil_dans(None);
                 self.histo = None;
             }
-            HistoAct::SaisirRecherche | HistoAct::SaisirChemin | HistoAct::ValiderChemin => {
+            HistoAct::Projet(d) => {
+                self.nouveau_fil_dans(Some(d));
+                self.histo = None;
+            }
+            HistoAct::SaisirChemin => {
+                if let Some(h) = &mut self.histo {
+                    h.saisie = HistoSaisie::Chemin;
+                    if h.chemin.is_empty() {
+                        h.chemin = "~/".into();
+                    }
+                }
+            }
+            HistoAct::SaisirRecherche => {
                 if let Some(h) = &mut self.histo {
                     h.saisie = HistoSaisie::Recherche;
+                }
+            }
+            HistoAct::ValiderChemin => {
+                let chemin = self.histo.as_ref().map(|h| h.chemin.clone()).unwrap_or_default();
+                match Self::chemin_projet(&chemin) {
+                    Ok(d) => {
+                        self.nouveau_fil_dans(Some(d));
+                        self.histo = None;
+                    }
+                    Err(e) => {
+                        if let Some(h) = &mut self.histo {
+                            h.message = Some((false, e));
+                        }
+                    }
                 }
             }
             HistoAct::Supprimer(id) => {
@@ -310,7 +446,7 @@ impl Discussion {
                         *h.cache.borrow_mut() = None;
                     }
                     if id == self.fil.id {
-                        self.fil = fils::nouveau(Cote::Discussion, None);
+                        self.fil = fils::nouveau(self.cote, None);
                         self.entries.clear();
                         self.history.clear();
                     }
@@ -332,7 +468,11 @@ impl Discussion {
                 v.push_str(&t.replace(['\n', '\r'], ""));
             }
         } else if let Some(h) = &mut self.histo {
-            h.requete.push_str(t);
+            if h.saisie == HistoSaisie::Chemin {
+                h.chemin.push_str(&t.replace(['\n', '\r'], ""));
+            } else {
+                h.requete.push_str(t);
+            }
             h.scroll = 0;
         } else {
             self.input.inserer(t);
@@ -343,7 +483,11 @@ impl Discussion {
         if let Some(v) = self.champ_actif() {
             v.pop();
         } else if let Some(h) = &mut self.histo {
-            h.requete.pop();
+            if h.saisie == HistoSaisie::Chemin {
+                h.chemin.pop();
+            } else {
+                h.requete.pop();
+            }
         } else {
             self.input.retour_arriere(false);
         }
@@ -410,6 +554,26 @@ impl Discussion {
                 self.nouveau_fil();
                 return;
             }
+            "/code" => {
+                self.basculer_cote(Cote::Code);
+                return;
+            }
+            "/discussion" | "/chat" => {
+                self.basculer_cote(Cote::Discussion);
+                return;
+            }
+            "/dossier" | "/projet" | "/folder" | "/project" if !rest.is_empty() => {
+                match Self::chemin_projet(rest) {
+                    Ok(d) => {
+                        if self.cote != Cote::Code {
+                            self.basculer_cote(Cote::Code);
+                        }
+                        self.nouveau_fil_dans(Some(d));
+                    }
+                    Err(e) => self.entries.push(Entry::Info(e)),
+                }
+                return;
+            }
             // Administration d'un ordinateur lié, en lecture seule (docs/ADMIN.md).
             "/etat" | "/status" | "/services" | "/journal" | "/logs" | "/processus" | "/processes" => {
                 self.entries.push(Entry::User(text.clone()));
@@ -454,7 +618,7 @@ impl Discussion {
             }
             "/aide" | "/help" => {
                 self.entries.push(Entry::User(text.clone()));
-                self.entries.push(Entry::Info(t!("Sur Android : /nouveau (nouveau fil), /cherche question (recherche approfondie), /parler ordinateur et /ici (qui répond), /envoie ordinateur (les fichiers joints, sinon le texte qui suit, sinon le texte copié), /appareils (tableau de bord), /etat /services /journal /processus /terminal [ordinateur]. Le reste arrive avec les prochaines versions.").into()));
+                self.entries.push(Entry::Info(t!("Sur Android : /nouveau (nouveau fil), /code et /discussion (sections), /dossier ~/chemin (projet de l'ordinateur, section Code), /cherche question (recherche approfondie), /parler ordinateur et /ici (qui répond), /envoie ordinateur (les fichiers joints, sinon le texte qui suit, sinon le texte copié), /appareils (tableau de bord), /etat /services /journal /processus /terminal [ordinateur]. Le reste arrive avec les prochaines versions.").into()));
                 return;
             }
             "/cherche" | "/recherche" | "/research" if !rest.is_empty() => {
@@ -699,9 +863,20 @@ impl Discussion {
             change = true;
         }
         // Le journal a changé (relevé, réception) : la section se relit ; ouverte, tout est lu.
+        if let Some(Ok(v)) = self.etats_rx.as_ref().map(|rx| rx.try_recv()) {
+            self.etats_rx = None;
+            self.avis_etats = v.into_iter().map(|(ok, t)| if ok { Entry::Maki(t) } else { Entry::Error(t) }).collect();
+            self.avis_relire();
+            change = true;
+        } else if self.etats_rx.as_ref().is_some_and(|rx| matches!(rx.try_recv(), Err(mpsc::TryRecvError::Disconnected))) {
+            self.etats_rx = None;
+        }
+        // Section ouverte : l'état des ordinateurs est redemandé chaque minute.
+        if self.avis_ouverts && self.etats_vus.is_none_or(|t| t.elapsed() > Duration::from_secs(60)) {
+            self.demander_etats();
+        }
         if crate::avis::tour() != self.avis_tour {
-            self.avis_tour = crate::avis::tour();
-            self.avis_lignes = crate::avis::entrees();
+            self.avis_relire();
             if self.avis_ouverts {
                 crate::avis::lues();
                 self.scroll = 0;
@@ -815,6 +990,17 @@ impl Discussion {
     /// Pastille « sur : … » : ordinateur lié suivant, puis retour ici.
     pub fn appareil_suivant(&mut self) {
         self.relire_lies();
+        if self.cote == Cote::Code {
+            // Section Code : toujours un ordinateur, on passe au suivant puis on revient au premier.
+            let i = self.cible_code.as_ref().and_then(|c| self.lies.iter().position(|n| n == c)).map_or(0, |i| i + 1);
+            self.cible_code = self.lies.get(i).or(self.lies.first()).cloned();
+            if self.lies.len() > 1 {
+                let e = self.aide_code();
+                self.entries.push(e);
+                self.scroll = 0;
+            }
+            return;
+        }
         let suivant = match &self.distant {
             None => self.lies.first().cloned(),
             Some(d) => self.lies.iter().position(|n| n == d).and_then(|i| self.lies.get(i + 1)).cloned(),
@@ -1043,9 +1229,18 @@ impl Discussion {
         self.busy = true;
         let mut hist = self.history.clone();
         let cfg = self.cfg.clone();
-        if let Some(nom) = self.distant.clone() {
+        let cible = if self.cote == Cote::Code { self.ordinateur_code() } else { self.distant.clone() };
+        if self.cote == Cote::Code && cible.is_none() {
+            // Rien ne s'exécute sur la tablette : sans ordinateur lié, la section Code le dit.
+            let _ = tx.send(Work::Done(Err(t!("Aucun ordinateur lié : Réglages › Appareils pour en lier un.").into()), hist));
+            return;
+        }
+        if let Some(nom) = cible {
             // Le maki d'un ordinateur lié répond : ses étapes et ses demandes d'accord arrivent ici.
-            let q = lkatta_coeur::distant::demande(&hist, Cote::Discussion, mode);
+            let mut q = lkatta_coeur::distant::demande(&hist, self.cote, mode);
+            if let (Cote::Code, Some(d)) = (self.cote, &self.fil.dossier) {
+                q["dossier"] = json!(d);
+            }
             std::thread::spawn(move || {
                 demandes::adopter(n);
                 let mut host = WorkHost(tx.clone());
@@ -1416,9 +1611,12 @@ impl Vue for Discussion {
         self.mode
     }
     fn cote(&self) -> Cote {
-        Cote::Discussion
+        self.cote
     }
     fn distant(&self) -> Option<&str> {
+        if self.cote == Cote::Code {
+            return self.cible_code.as_deref();
+        }
         self.distant.as_deref()
     }
     fn fil(&self) -> &Fil {
@@ -1446,7 +1644,8 @@ impl Vue for Discussion {
         self.histo_cache()
     }
     fn projets(&self) -> Vec<String> {
-        vec![]
+        let _ = self.histo_cache();
+        self.histo.as_ref().and_then(|h| h.cache.borrow().as_ref().map(|(_, _, p)| p.clone())).unwrap_or_default()
     }
     fn appareils_lies(&self) -> bool {
         !self.lies.is_empty()
@@ -1524,9 +1723,39 @@ mod tests {
         d.entree();
         assert_ne!(d.fil.id, id);
         assert_eq!(d.entries.len(), 1);
-        // Le côté Code est refusé avec une explication.
+        // La section Code s'ouvre sur son propre fil et explique ce qu'elle fait.
+        let disc = d.fil.id.clone();
         d.basculer_cote(Cote::Code);
+        assert_eq!(d.cote(), Cote::Code);
+        assert!(d.fil.id != disc && d.fil.cote == Cote::Code);
+        assert!(matches!(d.entries.as_slice(), [Entry::Info(_)]));
+        // Sans ordinateur lié, une question ne part nulle part et le dit.
+        d.taper("range ce dossier");
+        d.entree();
+        for _ in 0..50 {
+            d.poll();
+            if !d.busy {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        assert!(!d.busy && matches!(d.entries.last(), Some(Entry::Error(_))), "{:?}", d.entries.last());
+        // Un projet de l'ordinateur : chemin de là-bas, jamais la racine ni un retour en arrière.
+        assert!(Discussion::chemin_projet("/").is_err() && Discussion::chemin_projet("~/a/../..").is_err() && Discussion::chemin_projet("projet").is_err());
+        d.taper("/dossier ~/GitHub/essai/");
+        d.entree();
+        assert_eq!(d.fil.dossier.as_deref(), Some("~/GitHub/essai"));
+        assert_eq!(d.cote(), Cote::Code);
+        // Retour à la discussion : son fil est rouvert.
+        d.basculer_cote(Cote::Discussion);
         assert_eq!(d.cote(), Cote::Discussion);
+        // (Le fil de départ, sans question, n'a pas été gardé : un fil neuf l'accueille.)
+        assert!(d.fil.cote == Cote::Discussion && matches!(d.entries.first(), Some(Entry::Maki(_))));
+        // Le fil de la section Code, lui, a une question : il est rouvert tel quel.
+        d.basculer_cote(Cote::Code);
+        assert_eq!(d.fil.dossier, None);
+        assert!(d.entries.iter().any(|e| matches!(e, Entry::User(t) if t == "range ce dossier")), "{:?}", d.entries);
+        d.basculer_cote(Cote::Discussion);
         // L'historique prend la saisie tant qu'il est ouvert.
         d.basculer_histo();
         d.taper("abc");

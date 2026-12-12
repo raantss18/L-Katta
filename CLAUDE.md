@@ -299,3 +299,11 @@
   qui vient d'un ordinateur lié va dans ce journal, jamais dans `entries`. Essais qui touchent
   au journal : `crate::essai::seul()`. Aperçus : `LKATTA_APERCU_AVIS=x.png cargo test -p
   lkatta-android segment`.
+  Section Code de l'app (bloc A2) : `Discussion::cote` / `cible_code` / `ordinateur_code`,
+  `basculer_cote` rouvre le dernier fil de la section ; la question part avec `"cote": "code"`
+  et `"dossier"` (chemin de l'ordinateur, forme vérifiée par `chemin_projet`, existence par
+  `dossier_demande` dans src/liaison.rs). Rien ne s'exécute sur la tablette. Essai réel : profil
+  d'essai avec le moteur intégré désactivé (`[[moteur]] url = "integre"`, `actif = false`) et un
+  seul moteur Ollama ; ne jamais accepter une écriture hors du dossier d'essai (HOME reste le
+  vrai). Pendant qu'une autre session publie depuis `~/GitHub/L-Katta-publication`, ne pas y
+  toucher.

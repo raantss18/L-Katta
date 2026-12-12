@@ -218,11 +218,18 @@ Ordre proposé (à confirmer par Antsa ; après 6j, qui touche les mêmes fichie
         téléphone), avec le nombre de lignes pas encore vues ; les notifications des
         ordinateurs liés, les accords « L'accepter ? » / « Le copier ? » et la suite des
         réceptions y sont rangés avec leur heure, plus dans la discussion (journal `avis.json`,
-        200 lignes). Essayé sur `lkatta_tab` (2026-12-11). Reste pour A1 : l'état des appareils
-        (batterie, connecté ou non, envois en cours), un bouton « Tout effacer », et un titre
-        propre à la section à la place du titre du fil.
-  - [ ] A2. Code : parler au côté Code du maki d'un ordinateur lié (il travaille là-bas, accords
-        demandés ici)
+        200 lignes). Essayé sur `lkatta_tab` (2026-12-11). Fini le 2026-12-11 : état de chaque
+        ordinateur lié en tête (redemandé chaque minute tant que la section est ouverte),
+        « Tout effacer », titre propre à la section. Reste : les envois en cours.
+  - [x] A2. Code : la section Code de la tablette parle au côté Code du maki d'un ordinateur
+        lié (pastille « sur : … » pour en changer), dans un projet de là-bas (`/dossier`,
+        Historique › projets et « autre dossier ») ; l'ordinateur vérifie le dossier
+        (`dossier_demande`). Chaque section a ses fils. Essai réel le 2026-12-11 (émulateur +
+        profil d'essai, modèle local) : question partie, réponse reçue, dossier de travail
+        bien celui du projet. Pas vu pendant l'essai : une demande d'accord (le petit modèle
+        local n'a appelé aucun outil d'écriture) ; ce chemin est celui de 6c, déjà essayé.
+        À revoir : sur la section Code, la pastille du modèle montre encore le choix de la
+        tablette alors que c'est le modèle de l'ordinateur qui répond.
   - [ ] A3. Temps réel : connexion gardée ouverte avec l'ordinateur tant que l'app vit (au lieu
         du relevé toutes les 2 minutes) ; mesurer la batterie
   - [ ] A4. Notifications de la tablette triées par le maki (= 6d ; autorisation « accès aux

@@ -2,6 +2,17 @@
 
 Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
+## Pas encore publié
+
+- App Android : la section Code fonctionne. Elle fait travailler le maki d'un ordinateur lié
+  sur ses fichiers, dans le projet que tu choisis (bouton Historique ou `/dossier ~/chemin`) ;
+  chaque changement qu'il veut faire t'est demandé sur la tablette. Chaque section garde ses
+  propres fils.
+- App Android : la section Notifications montre en tête l'état de chaque ordinateur lié
+  (joignable ou non, processeur, mémoire, batterie), a son titre et un bouton « Tout effacer ».
+- Bureau : le projet demandé par un appareil lié pour le côté Code est vérifié ici (il doit
+  exister, jamais un dossier système).
+
 ## 0.4.1 — 2026-12-11
 
 - App Android : l'APK est signé par la clé de l'app et joint aux versions, au même numéro que

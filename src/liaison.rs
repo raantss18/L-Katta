@@ -1202,6 +1202,15 @@ impl crate::brain::Host for Demandeur<'_> {
     }
 }
 
+/// Projet demandé par l'autre appareil pour le côté Code : vérifié ici par `dossier_valide`.
+fn dossier_demande(m: &Value, cote: crate::fils::Cote) -> Result<Option<String>, String> {
+    match m["dossier"].as_str().filter(|_| cote == crate::fils::Cote::Code) {
+        Some(d) if d.chars().count() <= 300 && !d.split('/').any(|x| x == "..") => crate::fils::dossier_valide(d).map(Some),
+        Some(_) => Err(t!("Donne le chemin d'un dossier (ex. ~/GitHub/mon-projet).").into()),
+        None => Ok(None),
+    }
+}
+
 /// Le vrai travail d'une question venue d'ailleurs : le cerveau d'ici, outils d'écran retirés.
 fn repondre_ici(de: &str, m: &Value, hist: &mut Vec<Value>, host: &mut dyn crate::brain::Host) -> Result<String, String> {
     let n = crate::controle::nouvelle_demande();
@@ -1213,9 +1222,12 @@ fn repondre_ici(de: &str, m: &Value, hist: &mut Vec<Value>, host: &mut dyn crate
     };
     let cote = if m["cote"] == "code" { crate::fils::Cote::Code } else { crate::fils::Cote::Discussion };
     let mode = if cote == crate::fils::Cote::Code && mode == crate::brain::Mode::Discussion { crate::brain::Mode::Agent } else { mode };
+    // Côté Code : le projet demandé par l'autre appareil, vérifié ici (il doit exister, jamais
+    // un dossier système) ; refusé, rien ne commence.
+    let dossier = dossier_demande(m, cote)?;
     let cfg = crate::config::Config::load();
     let terminal = cfg.liaison.terminal && crate::console::disponible();
-    crate::brain::Brain::new(cfg).with_mode(mode).with_cote(cote, None).with_distant(de, terminal).reply(hist, host)
+    crate::brain::Brain::new(cfg).with_mode(mode).with_cote(cote, dossier).with_distant(de, terminal).reply(hist, host)
 }
 
 type Repondeur = dyn Fn(&str, &Value, &mut Vec<Value>, &mut dyn crate::brain::Host) -> Result<String, String>;
@@ -1524,6 +1536,23 @@ mod tests {
                 break;
             }
         }
+    }
+
+    /// Le projet demandé par une tablette est vérifié ici : il doit exister, jamais un dossier
+    /// système ni un retour en arrière ; ignoré hors du côté Code.
+    #[test]
+    fn projet_demande_verifie() {
+        use crate::fils::Cote;
+        let d = std::env::temp_dir().join(format!("lkatta-projet-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        let bon = d.display().to_string();
+        assert!(dossier_demande(&json!({"dossier": bon}), Cote::Code).unwrap().is_some());
+        assert_eq!(dossier_demande(&json!({"dossier": bon}), Cote::Discussion), Ok(None));
+        assert_eq!(dossier_demande(&json!({}), Cote::Code), Ok(None));
+        for mauvais in ["/", "/etc", "/dossier/qui/n/existe/pas", &format!("{bon}/../..")] {
+            assert!(dossier_demande(&json!({"dossier": mauvais}), Cote::Code).is_err(), "{mauvais}");
+        }
+        let _ = std::fs::remove_dir(&d);
     }
 
     #[test]

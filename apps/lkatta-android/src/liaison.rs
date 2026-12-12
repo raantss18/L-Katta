@@ -231,6 +231,26 @@ pub fn tableau() -> String {
     blocs.join("\n\n")
 }
 
+/// État en bref de chaque ordinateur lié, pour la section Notifications : joignable ? et sa
+/// ligne d'état (processeur, mémoire, batterie…). Tous interrogés en même temps ; un
+/// ordinateur éteint ne retarde pas les autres au-delà de son délai.
+pub fn etats() -> Vec<(bool, String)> {
+    let Ok(l) = locale() else { return vec![] };
+    let fils: Vec<_> = l
+        .appareils()
+        .into_iter()
+        .filter(|a| a.genre.ordinateur())
+        .map(|a| {
+            let l = l.clone();
+            std::thread::spawn(move || match voir_de(&l, &a, "etat") {
+                Ok(e) => (true, format!("{} — {}", a.nom, lkatta_coeur::vues::ligne_etat(&e))),
+                Err(_) => (false, format!("{} — {}", a.nom, t!("hors ligne ou injoignable"))),
+            })
+        })
+        .collect();
+    fils.into_iter().filter_map(|f| f.join().ok()).collect()
+}
+
 /// Faut-il montrer ici une notification relevée ? Réglages `[liaison]` (recevoir, et le genre),
 /// et jamais deux fois la même.
 fn a_montrer(cfg: &lkatta_coeur::config::LiaisonCfg, n: &lkatta_liaison::Notif) -> bool {

@@ -223,7 +223,9 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
 - **Trois sections (bloc A, demandé le 2026-12-11)** : Discussion, Code, Notifications. Fait
   (A1) : la section Notifications (`avis.rs`) garde avec leur heure les notifications des
   ordinateurs liés, les accords sur ce qu'ils envoient et la suite des réceptions ; la
-  discussion n'en reçoit plus. Suite dans docs/TODO.md (A2 à A5).
+  discussion n'en reçoit plus ; en tête, l'état de chaque ordinateur lié. Fait (A2) : la section
+  Code fait travailler le maki d'un ordinateur lié dans un projet de là-bas, accords demandés
+  sur la tablette. Suite dans docs/TODO.md (A3 à A5).
 - **6d. Notifications d'Android** : écoute, tri, résumés, bulles urgentes, `/notifs`.
 - **6e. Messages** : répondre aux notifications, SMS, message préparé, contacts.
 - **6f. Réglages, alarmes, état de l'appareil, apps.**

@@ -723,6 +723,8 @@ pub struct ChatLayout {
     pub cotes: Vec<(R, lkatta_coeur::fils::Cote)>,
     /// Segment « Notifications » (Android), s'il est dessiné.
     pub avis: Option<R>,
+    /// « Tout effacer », dans la section Notifications ouverte.
+    pub avis_effacer: Option<R>,
     /// Bouton de l'historique des fils, et ligne du fil ouvert (un clic ouvre l'historique).
     pub histo_btn: R,
     pub fil: R,
@@ -1314,8 +1316,9 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
         let fy = ty0 + 24.0 * s;
         let fz = size * 0.78;
         let mut fx = x + pad;
-        lay.fil = (x + pad, fy - 2.0 * s, inner, FIL_H * s);
-        if chat.cote() == lkatta_coeur::fils::Cote::Code {
+        // Section Notifications : son titre à la place de celui du fil (pas d'historique ici).
+        lay.fil = (x + pad, fy - 2.0 * s, if avis_ouverts { 0.0 } else { inner }, FIL_H * s);
+        if chat.cote() == lkatta_coeur::fils::Cote::Code && !avis_ouverts {
             let projet = chat.fil().dossier.as_deref().map(lkatta_coeur::fils::nom_projet).unwrap_or_else(|| "~".into());
             dossier_ico(pm, fx + 6.0 * s, fy + text.line_height(fz) / 2.0, 5.5 * s, th().acc, s);
             fx += 15.0 * s;
@@ -1326,7 +1329,15 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
         // Qui répond : « sur : ici » ou « sur : portable » (appareils liés seulement) ; un clic
         // passe à l'appareil suivant, puis revient ici.
         let mut droite = x + pad + inner;
-        if chat.distant().is_some() || chat.appareils_lies() {
+        if avis_ouverts {
+            let lab = t!("Tout effacer");
+            let lw = text.width(fz * 0.95, lab);
+            let r = (droite - lw - 14.0 * s, fy - 3.0 * s, lw + 14.0 * s, text.line_height(fz) + 6.0 * s);
+            rrect(pm, r, r.3 / 2.0, &paint(th().chip), Some((th().field_border, 1.0)));
+            text.draw(pm, fz * 0.95, r.0 + 7.0 * s, fy + 0.5 * s, lab, th().chip_text);
+            lay.avis_effacer = Some(r);
+            droite = r.0 - 8.0 * s;
+        } else if chat.distant().is_some() || chat.appareils_lies() {
             let lab = match chat.distant() {
                 Some(nom) => t!("sur : {}", nom),
                 None => t!("sur : ici").to_string(),
@@ -1340,7 +1351,9 @@ pub fn chat_bubble(pm: &mut Pixmap, text: &Text, chat: &dyn Vue, ax: f32, ay: f3
             lay.distant = Some(r);
             droite = r.0 - 8.0 * s;
         }
-        let titre = if chat.fil().titre.trim().is_empty() {
+        let titre = if avis_ouverts {
+            t!("Ce qui arrive de tes ordinateurs liés").to_string()
+        } else if chat.fil().titre.trim().is_empty() {
             if chat.entries().iter().any(|e| matches!(e, crate::etat::Entry::User(_))) { t!("Fil en cours").to_string() } else { t!("Nouveau fil").to_string() }
         } else {
             chat.fil().titre.clone()
