@@ -1023,6 +1023,81 @@ pub fn complete(messages: &[Value], tools: &Value, preferred: &str, opts: &Optio
     Err(t!("Les modèles gratuits n'ont pas répondu ({}) :\n{}", cat, errors.join("\n")))
 }
 
+// --- contexte court pour le local (F6) -------------------------------------------------
+
+/// Historique gardé pour un modèle local (caractères, hors consignes) : un quart du budget
+/// en ligne ; le local lit tout avant d'écrire, chaque millier de caractères se paie.
+const BUDGET_LOCAL: usize = 12_000;
+/// Outils proposés au plus à un modèle local.
+const OUTILS_LOCAL: usize = 12;
+/// Résultat d'outil gardé au plus pour un modèle local (caractères).
+const SORTIE_LOCAL: usize = 3_000;
+
+/// Mots utiles d'un texte (4 lettres et plus, en minuscules).
+fn mots(t: &str) -> std::collections::HashSet<String> {
+    t.to_lowercase().split(|c: char| !c.is_alphanumeric()).filter(|w| w.chars().count() >= 4).map(String::from).collect()
+}
+
+/// Contexte court pour un modèle local : les derniers échanges seulement (les questions plus
+/// anciennes sont rappelées en une ligne chacune dans les consignes), les résultats d'outils
+/// raccourcis, et les outils les plus utiles à cette question (ceux déjà appelés, puis ceux
+/// dont la description partage des mots avec la question), dans leur ordre d'origine.
+pub fn alleger(messages: &[Value], tools: &Value) -> (Vec<Value>, Value) {
+    let (systeme, reste): (Vec<&Value>, Vec<&Value>) = messages.iter().partition(|m| m["role"] == "system");
+    let reste: Vec<Value> = reste
+        .into_iter()
+        .map(|m| {
+            let mut m = m.clone();
+            if m["role"] == "tool"
+                && let Some(c) = m["content"].as_str()
+                && c.chars().count() > SORTIE_LOCAL
+            {
+                m["content"] = json!(format!("{}\n…(coupé)", c.chars().take(SORTIE_LOCAL).collect::<String>()));
+            }
+            m
+        })
+        .collect();
+    let garde = crate::brain::Brain::ajuster(&reste, BUDGET_LOCAL);
+    let omis = &reste[..reste.len() - garde.len()];
+    let anciennes: Vec<String> = omis
+        .iter()
+        .filter(|m| m["role"] == "user")
+        .filter_map(|m| m["content"].as_str())
+        .map(|q| q.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(150).collect())
+        .collect();
+    let mut sortie: Vec<Value> = systeme.into_iter().cloned().collect();
+    if !anciennes.is_empty() {
+        let rappel = format!("\n\nQuestions plus anciennes de cette conversation (résumé) :\n- {}", anciennes[anciennes.len().saturating_sub(6)..].join("\n- "));
+        match sortie.first_mut() {
+            Some(s) => s["content"] = json!(format!("{}{rappel}", s["content"].as_str().unwrap_or(""))),
+            None => sortie.push(json!({"role": "system", "content": rappel.trim()})),
+        }
+    }
+    sortie.extend(garde);
+    // Outils : ceux déjà appelés d'abord, puis les plus proches de la question.
+    let Some(liste) = tools.as_array().filter(|l| l.len() > OUTILS_LOCAL) else { return (sortie, tools.clone()) };
+    let appeles: std::collections::HashSet<String> = sortie
+        .iter()
+        .flat_map(|m| m["tool_calls"].as_array().cloned().unwrap_or_default())
+        .filter_map(|c| c["function"]["name"].as_str().map(String::from))
+        .collect();
+    let question = mots(sortie.iter().rev().find(|m| m["role"] == "user").and_then(|m| m["content"].as_str()).unwrap_or(""));
+    let mut notes: Vec<(usize, i64)> = liste
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            let nom = t["function"]["name"].as_str().unwrap_or("");
+            let texte = format!("{} {}", nom.replace('_', " "), t["function"]["description"].as_str().unwrap_or(""));
+            let communs = mots(&texte).intersection(&question).count() as i64;
+            (i, if appeles.contains(nom) { 1000 } else { 0 } + communs * 10 - i as i64 / 10)
+        })
+        .collect();
+    notes.sort_by_key(|(_, n)| -n);
+    let mut gardes: Vec<usize> = notes.into_iter().take(OUTILS_LOCAL).map(|(i, _)| i).collect();
+    gardes.sort();
+    (sortie, Value::Array(gardes.into_iter().map(|i| liste[i].clone()).collect()))
+}
+
 /// Fin d'un essai sur un modèle.
 enum Issue {
     /// Réponse et « fournisseur · modèle ».
@@ -1040,6 +1115,13 @@ enum Issue {
 /// Un essai sur un modèle : demande en flux, puis renvoi sans « temperature » ou sans outils
 /// si le modèle les refuse (une fois chacun). Le texte arrive dans `on_delta`.
 fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts: &Options, tous: &[Modele], on_delta: &mut dyn FnMut(&str)) -> Issue {
+    let court;
+    let (messages, tools) = if m.local {
+        court = alleger(messages, tools);
+        (&court.0[..], &court.1)
+    } else {
+        (messages, tools)
+    };
     let mut body = json!({
         "model": m.model_id,
         "messages": messages,
@@ -1433,6 +1515,41 @@ mod tests {
         let c = catalogue();
         println!("local choisi : {:?}", local_du_moment(&c, "chat").map(|m| m.model_id));
         println!("mesures : {:?}", mesures());
+    }
+
+    #[test]
+    fn contexte_court_pour_le_local() {
+        let mut h = vec![json!({"role": "system", "content": "Consignes."})];
+        for i in 0..20 {
+            h.push(json!({"role": "user", "content": format!("question numéro {i} {}", "x".repeat(1500))}));
+            h.push(json!({"role": "assistant", "content": "y".repeat(1500)}));
+        }
+        h.push(json!({"role": "user", "content": "Quel temps fait-il demain à Antananarivo ?"}));
+        h.push(json!({"role": "assistant", "content": "", "tool_calls": [{"id": "1", "type": "function", "function": {"name": "lire_fichier", "arguments": "{}"}}]}));
+        h.push(json!({"role": "tool", "tool_call_id": "1", "name": "lire_fichier", "content": "z".repeat(10_000)}));
+        let outil = |n: &str, d: &str| json!({"type": "function", "function": {"name": n, "description": d}});
+        let mut outils: Vec<Value> = (0..30).map(|i| outil(&format!("outil_{i}"), "fait autre chose")).collect();
+        outils.push(outil("meteo", "Donne le temps qu'il fera demain dans une ville"));
+        outils.push(outil("lire_fichier", "Lit un fichier"));
+        let (m, t) = alleger(&h, &json!(outils));
+        // Taille tenue, consignes en tête avec le rappel des anciennes questions.
+        let taille: usize = m.iter().skip(1).map(|x| x.to_string().len()).sum();
+        assert!(taille <= BUDGET_LOCAL + 200, "{taille}");
+        let sys = m[0]["content"].as_str().unwrap();
+        assert!(sys.starts_with("Consignes.") && sys.contains("question numéro"), "{sys}");
+        // La dernière question et le résultat d'outil, raccourci, sont là.
+        assert!(m.iter().any(|x| x["content"].as_str().is_some_and(|c| c.contains("Antananarivo"))));
+        let sortie = m.iter().find(|x| x["role"] == "tool").unwrap()["content"].as_str().unwrap();
+        assert!(sortie.chars().count() < SORTIE_LOCAL + 20);
+        // Outils : 12 au plus, l'outil déjà appelé et celui qui parle du temps de demain gardés.
+        let noms: Vec<&str> = t.as_array().unwrap().iter().map(|x| x["function"]["name"].as_str().unwrap()).collect();
+        assert_eq!(noms.len(), OUTILS_LOCAL);
+        assert!(noms.contains(&"meteo") && noms.contains(&"lire_fichier"), "{noms:?}");
+        // Court déjà : rien ne change.
+        let peu = vec![h[0].clone(), json!({"role": "user", "content": "salut"})];
+        let (m2, t2) = alleger(&peu, &json!([outil("a", "b")]));
+        assert_eq!(m2, peu);
+        assert_eq!(t2.as_array().unwrap().len(), 1);
     }
 
     #[test]

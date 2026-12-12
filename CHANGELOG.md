@@ -4,6 +4,9 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- Le modèle local reçoit un contexte court pour répondre plus vite : les derniers échanges
+  seulement (les questions plus anciennes rappelées en une ligne), les résultats d'outils
+  raccourcis, et 12 outils au plus, choisis d'après la question.
 - Le modèle local est choisi d'après ce qu'il coûte sur ta machine, mesuré à chaque réponse
   (attente du premier mot à froid et à chaud, vitesse, mémoire prise) et d'après la mémoire
   libre du moment : un modèle déjà chargé passe devant, un modèle qui ne tient pas ou trop

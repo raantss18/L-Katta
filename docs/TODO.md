@@ -360,7 +360,15 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
   - [ ] Reste : les réglages (part sur la carte graphique `num_gpu`, contexte `num_ctx`)
         demandent l'API propre d'Ollama (`/api/chat`, `options`) ; l'API compatible OpenAI ne
         les prend pas. Contexte raccourci côté L Katta : F6.
-- [ ] F6. Contexte court pour le local : historique résumé, moins d'outils, pour répondre vite
+- [x] F6. Contexte court pour le local : historique résumé, moins d'outils, pour répondre vite.
+      Fait le 2026-12-12 : `moteur::alleger`, appliqué dans `essayer` (modèle local du
+      moteur intégré, course comprise) et dans `Brain::try_engine` (moteurs configurés sur
+      la machine). Historique : `BUDGET_LOCAL` 12 000 caractères (contre 48 000), tours
+      entiers par `Brain::ajuster` ; les 6 dernières questions omises rappelées en une ligne
+      à la fin des consignes (résumé sans modèle) ; résultats d'outils coupés à 3 000
+      caractères. Outils : 12 au plus (déjà appelés d'abord, puis mots communs entre la
+      description et la question), ordre d'origine gardé. Pas d'essai sur un vrai modèle
+      (Ollama servait un autre modèle) ; à mesurer ensuite avec les mesures de F5.
 - [ ] F7. Fiabilité : essai du modèle après installation, délai de garde sur le premier mot,
       reprise des téléchargements, et toujours dire quel modèle a répondu (jamais de repli
       silencieux vers un modèle plus faible)

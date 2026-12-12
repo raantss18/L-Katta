@@ -366,6 +366,14 @@ impl Brain {
             return crate::moteur::complete(messages, schemas, &m.modele, &self.options(), on_delta);
         }
         on_delta("");
+        // Moteur de la machine : contexte court, pour répondre vite (comme le local intégré).
+        let court;
+        let (messages, schemas) = if moteur_local(m) {
+            court = crate::moteur::alleger(messages, schemas);
+            (&court.0[..], &court.1)
+        } else {
+            (messages, schemas)
+        };
         let key = m.cle();
         if m.url.starts_with("https://") && key.is_none() {
             return Err(t!("pas de clé").into());
