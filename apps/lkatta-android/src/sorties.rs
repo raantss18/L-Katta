@@ -21,6 +21,10 @@ pub enum Sortie {
     Superposition,
     /// Ouvrir la page d'Android de « l'accès aux notifications » (bloc A4).
     PageNotifs,
+    /// Choisir le dossier d'un projet de cette tablette (bloc A5) : Java demande d'abord
+    /// « l'accès à tous les fichiers » s'il manque, puis ouvre le sélecteur de dossier et rend
+    /// le chemin par `Natif.dossier`.
+    Dossier,
     /// La langue vient de changer (« fr », « en ») : Java refait ses textes (notification).
     Langue(String),
     /// Lire le texte copié (Java le rend par `Natif.presse`) : seulement à la demande.
@@ -60,6 +64,7 @@ pub fn encoder(v: &[Sortie]) -> String {
             Sortie::Flottant(o) => format!("flottant\u{2}{}", if *o { "1" } else { "0" }),
             Sortie::Superposition => "superposition\u{2}".to_string(),
             Sortie::PageNotifs => "pagenotifs\u{2}".to_string(),
+            Sortie::Dossier => "dossier\u{2}".to_string(),
             Sortie::Langue(l) => format!("langue\u{2}{l}"),
             Sortie::Identite => "identite\u{2}".to_string(),
             Sortie::LirePresse => "presse\u{2}".to_string(),

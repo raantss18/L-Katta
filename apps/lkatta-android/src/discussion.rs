@@ -30,6 +30,8 @@ pub const ONGLETS: [&str; 4] = ["Toi", "Apparence", "Appareils", "À propos"];
 /// Adresse spéciale du bouton « Autoriser… » : la page d'Android de la superposition.
 const PAGE_SUPERPOSITION: &str = "android:superposition";
 const PAGE_NOTIFS: &str = "android:notifications";
+/// Choisir le dossier d'un projet de cette tablette (bloc A5).
+const PAGE_DOSSIER: &str = "android:dossier";
 
 enum Work {
     Ev(Event),
@@ -116,6 +118,9 @@ pub struct Discussion {
     cote: Cote,
     /// Section Code : l'ordinateur qui travaille.
     cible_code: Option<String>,
+    /// Section Code : le maki de cette tablette travaille sur ses fichiers (bloc A5) plutôt
+    /// qu'un ordinateur lié. Toujours vrai sans ordinateur lié.
+    code_ici: bool,
     /// Ordinateurs liés (relus après chaque appairage ou retrait).
     lies: Vec<String>,
     /// Dernier état de l'appairage montré (pour redessiner quand il change).
@@ -204,6 +209,7 @@ impl Discussion {
             distant: None,
             cote: Cote::Discussion,
             cible_code: None,
+            code_ici: false,
             lies: crate::liaison::appareils().into_iter().map(|a| a.nom).collect(),
             etat_vu: String::new(),
             test_rx: None,
@@ -408,6 +414,10 @@ impl Discussion {
         self.mode = Mode::Discussion;
         self.scroll = 0;
         self.cote = self.fil.cote;
+        // Un projet de cette tablette se travaille ici ; un projet d'ordinateur, là-bas.
+        if let Some(d) = self.fil.dossier.as_deref().filter(|_| self.cote == Cote::Code) {
+            self.code_ici = crate::fichiers::est_local(d);
+        }
         fils::retenir_cote(self.cote);
         self.non_lus.remove(&self.fil.id);
         self.colonne.replace(None);
@@ -437,8 +447,20 @@ impl Discussion {
         self.cible_code.clone()
     }
 
-    /// Ce que fait la section Code, et sur quel ordinateur.
+    /// Section Code : le maki de cette tablette travaille (sans ordinateur lié, toujours).
+    fn ici_code(&self) -> bool {
+        self.code_ici || self.lies.is_empty()
+    }
+
+    /// Ce que fait la section Code, et sur quel appareil.
     fn aide_code(&self) -> String {
+        if self.ici_code() {
+            let acces = if crate::fichiers::acces() { String::new() } else { format!(" {}", t!("Android te demandera d'abord « l'accès à tous les fichiers » : le maki s'en sert seulement pour le dossier choisi.")) };
+            return match self.fil.dossier.as_deref().filter(|d| crate::fichiers::est_local(d)) {
+                Some(d) => t!("Section Code sur cette tablette, projet {} : le maki lit et modifie les fichiers de ce dossier, rien en dehors. Chaque changement te sera demandé ici.", fils::nom_projet(d)),
+                None => format!("{}{acces}", t!("Section Code sur cette tablette : choisis le dossier du projet par /dossier (sans rien après) ou Réglages › Toi. Le maki n'y lira et n'y changera rien d'autre, et chaque changement te sera demandé.")),
+            };
+        }
         let cible = self.cible_code.clone().filter(|c| self.lies.contains(c)).or_else(|| self.distant.clone().filter(|d| self.lies.contains(d))).or_else(|| self.lies.first().cloned());
         match (cible, self.fil.dossier.clone()) {
             (None, _) => t!("La section Code fait travailler le maki d'un ordinateur lié sur ses fichiers. Lie d'abord un ordinateur : Réglages › Appareils.").into(),
@@ -449,6 +471,9 @@ impl Discussion {
 
     /// Chemin d'un projet sur l'ordinateur (il n'existe pas ici : c'est lui qui le vérifie).
     fn chemin_projet(chemin: &str) -> Result<String, String> {
+        if crate::fichiers::est_local(chemin.trim()) {
+            return crate::fichiers::projet_valide(chemin);
+        }
         let c = chemin.trim().trim_end_matches('/');
         let c = if c.is_empty() && chemin.trim().starts_with('/') { "/" } else { c };
         if !(c == "~" || c.starts_with("~/") || c.starts_with('/')) || c == "/" || c.chars().count() > 300 || c.split('/').any(|x| x == "..") {
@@ -748,12 +773,18 @@ impl Discussion {
                 self.basculer_cote(Cote::Discussion);
                 return;
             }
-            "/dossier" | "/projet" | "/folder" | "/project" if !rest.is_empty() => {
+            "/dossier" | "/projet" | "/folder" | "/project" if rest.is_empty() => {
+                // Sans chemin : un dossier de cette tablette, par le sélecteur d'Android.
+                self.choisir_dossier();
+                return;
+            }
+            "/dossier" | "/projet" | "/folder" | "/project" => {
                 match Self::chemin_projet(rest) {
                     Ok(d) => {
                         if self.cote != Cote::Code {
                             self.basculer_cote(Cote::Code);
                         }
+                        self.code_ici = crate::fichiers::est_local(&d);
                         self.nouveau_fil_dans(Some(d));
                     }
                     Err(e) => self.bref(e),
@@ -804,7 +835,7 @@ impl Discussion {
             }
             "/aide" | "/help" => {
                 self.entries.push(Entry::User(text.clone()));
-                self.entries.push(Entry::Info(t!("Sur Android : /nouveau (nouveau fil), /code et /discussion (sections), /dossier ~/chemin (projet de l'ordinateur, section Code), /cherche question (recherche approfondie), /parler ordinateur et /ici (qui répond), /envoie ordinateur (les fichiers joints, sinon le texte qui suit, sinon le texte copié), /appareils (tableau de bord), /etat /services /journal /processus /terminal [ordinateur]. Le reste arrive avec les prochaines versions.").into()));
+                self.entries.push(Entry::Info(t!("Sur Android : /nouveau (nouveau fil), /code et /discussion (sections), /dossier ~/chemin (projet de l'ordinateur, section Code), /dossier seul (dossier de cette tablette), /cherche question (recherche approfondie), /parler ordinateur et /ici (qui répond), /envoie ordinateur (les fichiers joints, sinon le texte qui suit, sinon le texte copié), /appareils (tableau de bord), /etat /services /journal /processus /terminal [ordinateur]. Le reste arrive avec les prochaines versions.").into()));
                 return;
             }
             "/cherche" | "/recherche" | "/research" if !rest.is_empty() => {
@@ -1023,6 +1054,35 @@ impl Discussion {
 
     /// Code QR lu par l'appareil photo (`Scan.java`, déjà reconnu par `qr::lire`) : la tablette
     /// rejoint l'ordinateur ; la clé de l'ordinateur est vérifiée en plus des 6 chiffres.
+    /// Ouvre le sélecteur de dossier d'Android (après l'accès aux fichiers, s'il manque).
+    pub fn choisir_dossier(&mut self) {
+        self.panneau = None;
+        self.picker = None;
+        self.histo = None;
+        sorties::pousser(Sortie::Dossier);
+    }
+
+    /// Java rend le dossier choisi (`Dossier.java`) : un fil neuf de la section Code, sur ce
+    /// dossier de la tablette. Vide : rien de choisi ; « ! » : pas d'accès aux fichiers.
+    pub fn dossier_choisi(&mut self, chemin: &str) {
+        match chemin {
+            "" => self.bref(t!("Aucun dossier choisi.")),
+            "!" => self.bref(t!("Sans « l'accès à tous les fichiers », le maki ne peut pas travailler sur les fichiers de cette tablette.")),
+            "?" => self.bref(t!("Ce dossier n'est pas sur cette tablette : choisis un dossier de son stockage ou de sa carte SD.")),
+            c => match crate::fichiers::projet_valide(c) {
+                Ok(d) => {
+                    if self.cote != Cote::Code {
+                        self.basculer_cote(Cote::Code);
+                    }
+                    self.avis_ouverts = false;
+                    self.code_ici = true;
+                    self.nouveau_fil_dans(Some(d));
+                }
+                Err(e) => self.bref(e),
+            },
+        }
+    }
+
     pub fn qr_lu(&mut self, texte: &str) {
         if lkatta_liaison::lire_qr(texte).is_none() {
             return;
@@ -1180,13 +1240,29 @@ impl Discussion {
     pub fn appareil_suivant(&mut self) {
         self.relire_lies();
         if self.cote == Cote::Code {
-            // Section Code : toujours un ordinateur, on passe au suivant puis on revient au premier.
-            let i = self.cible_code.as_ref().and_then(|c| self.lies.iter().position(|n| n == c)).map_or(0, |i| i + 1);
-            self.cible_code = self.lies.get(i).or(self.lies.first()).cloned();
-            if self.lies.len() > 1 {
-                let a = self.aide_code();
-                self.bref(a);
+            // Section Code : les ordinateurs liés l'un après l'autre, puis cette tablette.
+            if self.ici_code() {
+                self.code_ici = false;
+                self.cible_code = self.lies.first().cloned();
+            } else {
+                let i = self.cible_code.as_ref().and_then(|c| self.lies.iter().position(|n| n == c)).map_or(0, |i| i + 1);
+                match self.lies.get(i) {
+                    Some(n) => self.cible_code = Some(n.clone()),
+                    None => self.code_ici = true,
+                }
             }
+            // Un projet de l'autre appareil ne suit pas : fil neuf, sans projet.
+            let local = self.fil.dossier.as_deref().map(crate::fichiers::est_local);
+            let ici = self.ici_code();
+            if local.is_some_and(|l| l != ici) {
+                let mut f = fils::nouveau(Cote::Code, None);
+                if f.dossier.as_deref().map(crate::fichiers::est_local).is_some_and(|l| l != ici) {
+                    f.dossier = None;
+                }
+                self.charger_fil(f);
+            }
+            let a = self.aide_code();
+            self.bref(a);
             return;
         }
         let suivant = match &self.distant {
@@ -1382,6 +1458,7 @@ impl Discussion {
             }
             Act::Ouvrir(PAGE_SUPERPOSITION) => sorties::pousser(Sortie::Superposition),
             Act::Ouvrir(PAGE_NOTIFS) => sorties::pousser(Sortie::PageNotifs),
+            Act::Ouvrir(PAGE_DOSSIER) => self.choisir_dossier(),
             Act::Ouvrir(u) | Act::OuvrirLien(u) => sorties::pousser(Sortie::Ouvrir(u.to_string())),
             _ => {}
         }
@@ -1418,12 +1495,31 @@ impl Discussion {
         self.busy = true;
         let mut hist = self.history.clone();
         let cfg = self.cfg.clone();
-        let cible = if self.cote == Cote::Code { self.ordinateur_code() } else { self.distant.clone() };
-        if self.cote == Cote::Code && cible.is_none() {
-            // Rien ne s'exécute sur la tablette : sans ordinateur lié, la section Code le dit.
-            let _ = tx.send(Work::Done(Err(t!("Aucun ordinateur lié : Réglages › Appareils pour en lier un.").into()), hist));
+        if self.cote == Cote::Code {
+            self.relire_lies();
+        }
+        if self.cote == Cote::Code && self.ici_code() {
+            // Section Code sur cette tablette : ses fichiers, dans le dossier du projet seulement.
+            let projet = self.fil.dossier.clone().filter(|d| crate::fichiers::est_local(d));
+            let erreur = match &projet {
+                None => Some(t!("Choisis d'abord le dossier du projet sur cette tablette : /dossier (sans rien après) ouvre le sélecteur.").to_string()),
+                Some(_) if !crate::fichiers::acces() => Some(t!("Android refuse l'accès aux fichiers : accorde « l'accès à tous les fichiers » à L Katta (Réglages › Toi).").to_string()),
+                Some(d) if !std::path::Path::new(d).is_dir() => Some(t!("Le dossier {} n'est plus là.", d)),
+                Some(_) => None,
+            };
+            if let Some(e) = erreur {
+                let _ = tx.send(Work::Done(Err(e), hist));
+                return;
+            }
+            std::thread::spawn(move || {
+                demandes::adopter(n);
+                let mut host = WorkHost(tx.clone());
+                let r = Brain::new(cfg).with_mode(mode).with_cote(Cote::Code, projet).reply(&mut hist, &mut host);
+                let _ = tx.send(Work::Done(r, hist));
+            });
             return;
         }
+        let cible = if self.cote == Cote::Code { self.ordinateur_code() } else { self.distant.clone() };
         if let Some(nom) = cible {
             // Le maki d'un ordinateur lié répond : ses étapes et ses demandes d'accord arrivent ici.
             let mut q = lkatta_coeur::distant::demande(&hist, self.cote, mode);
@@ -1812,7 +1908,11 @@ impl Vue for Discussion {
     }
     fn distant(&self) -> Option<&str> {
         if self.cote == Cote::Code {
-            return self.cible_code.as_deref();
+            if self.ici_code() {
+                return None;
+            }
+            // L'ordinateur choisi, sinon celui qui travaillera (le premier lié).
+            return self.cible_code.as_deref().filter(|c| self.lies.iter().any(|n| n == c)).or(self.lies.first().map(String::as_str));
         }
         self.distant.as_deref()
     }
@@ -1900,6 +2000,12 @@ impl Vue for Discussion {
                     ui.note(t!("Je peux lire tes notifications et les trier : l'urgent tout de suite dans la section Notifications, le reste en un résumé régulier. Elles resteraient sur cet appareil : aucun modèle d'IA ni aucun ordinateur ne les lirait. Android doit d'abord me donner « l'accès aux notifications »."));
                     ui.buttons(&[(t!("Autoriser…"), Act::Ouvrir(PAGE_NOTIFS), true)]);
                 }
+                ui.section(t!("Fichiers de cette tablette"));
+                ui.note(t!("Dans la section Code, le maki peut travailler sur un dossier de cette tablette : lire, chercher, créer et modifier des fichiers, avec ton accord à chaque changement. Il ne touche à rien hors du dossier choisi."));
+                if !crate::fichiers::acces() {
+                    ui.note(t!("Android doit d'abord lui donner « l'accès à tous les fichiers » ; il s'en sert seulement pour le dossier choisi."));
+                }
+                ui.buttons(&[(t!("Choisir un dossier…"), Act::Ouvrir(PAGE_DOSSIER), true)]);
             }
             1 => {
                 reglages::allure(ui, cfg, t!("Comme Android"));
@@ -2018,6 +2124,53 @@ mod tests {
         // L'accord donné va dans la ligne d'état, pas dans le fil.
         assert!(!d.entries.iter().any(|e| matches!(e, Entry::Info(t) if t.contains("Accepté"))));
         assert!(Vue::statut(&d).is_some_and(|t| t.contains("Accepté")));
+    }
+
+    /// Section Code sans ordinateur lié : elle travaille sur cette tablette. Sans dossier, elle
+    /// le demande ; /dossier seul ouvre le sélecteur ; le dossier choisi ouvre un fil sur lui ;
+    /// un chemin de l'ordinateur ne passe pas pour un dossier d'ici.
+    #[test]
+    fn code_sur_la_tablette() {
+        let _g = crate::essai::seul();
+        crate::essai::hote();
+        let mut d = Discussion::new(Config::default());
+        d.basculer_cote(Cote::Code);
+        d.fil.dossier = None;
+        assert!(d.ici_code() && Vue::distant(&d).is_none());
+        assert!(d.aide_code().contains("cette tablette"), "{}", d.aide_code());
+        d.taper("range mes notes");
+        d.entree();
+        for _ in 0..50 {
+            d.poll();
+            if !d.busy {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(d.entries.iter().any(|e| matches!(e, Entry::Error(t) if t.contains("/dossier"))), "{:?}", d.entries);
+        let _ = sorties::prendre();
+        d.taper("/dossier");
+        d.entree();
+        assert!(sorties::prendre().contains(&Sortie::Dossier));
+        d.dossier_choisi("/storage/emulated/0/Documents/cours");
+        assert_eq!(d.fil.dossier.as_deref(), Some("/storage/emulated/0/Documents/cours"));
+        assert!(d.aide_code().contains("cours"), "{}", d.aide_code());
+        d.dossier_choisi("/storage/emulated/0");
+        assert_eq!(d.fil.dossier.as_deref(), Some("/storage/emulated/0/Documents/cours"));
+        d.dossier_choisi("");
+        assert!(Vue::statut(&d).is_some_and(|t| t.contains("Aucun dossier")));
+        // Un projet de l'ordinateur, puis retour : l'appareil suit le dossier du fil.
+        d.lies = vec!["pc".into()];
+        d.taper("/dossier ~/GitHub/essai");
+        d.entree();
+        assert!(!d.ici_code() && Vue::distant(&d) == Some("pc"));
+        d.appareil_suivant();
+        assert!(d.ici_code() && d.fil.dossier.as_deref().is_none_or(crate::fichiers::est_local));
+        // Les fils de cet essai ne restent pas pour les autres.
+        drop(d);
+        for r in fils::liste(Cote::Code) {
+            fils::supprimer(&r.id);
+        }
     }
 
     /// Une discussion neuve accueille, la saisie part dans la question, /nouveau ouvre un fil vide.

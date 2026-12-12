@@ -272,11 +272,12 @@ Ordre proposé (à confirmer par Antsa ; après 6j, qui touche les mêmes fichie
         Changer de fil pendant une réponse ne l'arrête plus : elle continue en arrière-plan
         et arrive dans son fil (`EnFond`, `demandes::arreter_numero`) ; un accord demandé
         entre-temps attend dans son fil (point rouge). Essayé sur lkatta_tab le 2026-12-12.
-  - [ ] A5. Code sur les fichiers de la tablette (dossier choisi par la personne). Choix
+  - [x] A5. Code sur les fichiers de la tablette (dossier choisi par la personne). Choix
         d'Antsa (2026-12-12) : « accès à tous les fichiers » d'Android, le maki se limitant par
-        son code au dossier choisi. Commencé : `paths::set_travail` réglé avant les outils
-        (brain.rs), pour qu'un hôte ne propose les siens que dans un projet. Mis en pause
-        pour A6.
+        son code au dossier choisi (`fichiers.rs`, `Dossier.java`). Fait le 2026-12-12, essayé
+        sur lkatta_tab avec un modèle Ollama local (les modèles gratuits étaient au quota) :
+        lecture, accord, fichier modifié, ancienne version gardée. Reste : l'en-tête montre
+        « 📁 ~ » dans la section Code de la tablette tant qu'aucun dossier n'est choisi.
 - [ ] B. Presse-papiers partagé : ce qui est copié sur un appareil se colle sur l'autre, jamais
       un secret (`secret`). Limite d'Android : une app ne lit le presse-papiers que lorsqu'elle
       est à l'écran ; de la tablette vers l'ordinateur, ce sera donc à l'ouverture de la bulle

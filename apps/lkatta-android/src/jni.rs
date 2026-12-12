@@ -150,6 +150,20 @@ pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_ecoute(_: JNIEnv, _
     crate::ecoute::regler_acces(oui != 0);
 }
 
+/// Android donne-t-il « l'accès à tous les fichiers » ? (bloc A5, dit à chaque retour à l'écran)
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_fichiers(_: JNIEnv, _: JClass, oui: jboolean) {
+    crate::fichiers::regler_acces(oui != 0);
+}
+
+/// Dossier de projet choisi sur cette tablette (`Dossier.java`) ; vide : rien de choisi, « ! » :
+/// l'accès aux fichiers n'a pas été donné.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_io_github_raantss18_lkatta_Natif_dossier(mut env: JNIEnv, _: JClass, chemin: JString) {
+    let c = chaine(&mut env, &chemin);
+    avec(|e| e.discussion.dossier_choisi(&c));
+}
+
 /// Attend au plus `ms` qu'un ordinateur lié fasse signe (bloc A3, fil du relevé de Java) ;
 /// vrai s'il faut relever maintenant.
 #[unsafe(no_mangle)]

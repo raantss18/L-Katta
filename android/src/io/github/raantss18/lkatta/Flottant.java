@@ -325,6 +325,7 @@ public final class Flottant extends Service implements Hote {
         ouverte = true;
         Natif.superposition(true);
         Natif.ecoute(Hote.Outils.ecoute(this));
+        Natif.fichiers(Hote.Outils.fichiers(this));
         Natif.montrer(true);
         bulle.requestFocus();
         bulle.redisposer();
@@ -365,6 +366,13 @@ public final class Flottant extends Service implements Hote {
         // La bulle cacherait le sélecteur : elle se ferme et se rouvre ensuite.
         fermer();
         Outils.choisir(this, true, envoi);
+    }
+
+    @Override
+    public void dossier() {
+        // La bulle cacherait le sélecteur : elle se ferme et se rouvre ensuite.
+        fermer();
+        Outils.dossier(this, true);
     }
 
     @Override

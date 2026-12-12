@@ -10,6 +10,7 @@ pub mod bord;
 pub mod discussion;
 pub mod ecoute;
 pub mod ecran;
+pub mod fichiers;
 pub mod hote;
 pub mod jni;
 pub mod liaison;

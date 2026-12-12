@@ -67,6 +67,12 @@ final class Natif {
     /** Android donne-t-il l'accès aux notifications ? */
     static native void ecoute(boolean oui);
 
+    /** Android donne-t-il « l'accès à tous les fichiers » ? (bloc A5) */
+    static native void fichiers(boolean oui);
+
+    /** Dossier de projet choisi sur la tablette (vide : rien ; « ! » : pas d'accès ; « ? » : pas sur la tablette). */
+    static native void dossier(String chemin);
+
     /** Attend au plus {@code ms} qu'un ordinateur lié fasse signe ; vrai s'il faut relever. */
     static native boolean veille(long ms);
 

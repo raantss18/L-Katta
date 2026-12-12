@@ -230,6 +230,18 @@ Chaque étape finit par quelque chose qui marche et s'essaie.
   discussion n'en reçoit plus ; en tête, l'état de chaque ordinateur lié. Fait (A2) : la section
   Code fait travailler le maki d'un ordinateur lié dans un projet de là-bas, accords demandés
   sur la tablette. Suite dans docs/TODO.md (A3 à A5).
+- **Code sur les fichiers de la tablette (A5)** : choix d'Antsa, « l'accès à tous les fichiers »
+  (`MANAGE_EXTERNAL_STORAGE`, demandé seulement au choix d'un dossier ; avant Android 11, la
+  permission de stockage). `Dossier.java` : page de l'accès s'il manque, puis sélecteur de
+  dossier (`ACTION_OPEN_DOCUMENT_TREE`, chemin tiré de l'identifiant du stockage) → `Natif.dossier`
+  → `Discussion::dossier_choisi`. `fichiers.rs` : outils lister, lire, chercher (noms, texte),
+  créer, modifier (passage exact), créer un dossier, déplacer, supprimer (fichier seulement) ;
+  chaque chemin est résolu, liens compris, et refusé hors du projet ; tout changement est demandé
+  et l'ancienne version gardée dans `anciennes/` (dossier privé de l'app). Proposés par
+  `hote::Android::outils` seulement quand le fil travaille dans un projet de la tablette
+  (`paths::projet`, réglé avant les outils dans brain.rs). Aucun programme n'est lancé. La
+  section Code travaille ici sans ordinateur lié ; la pastille « sur : … » passe des ordinateurs
+  liés à cette tablette ; `/dossier` seul ouvre le sélecteur, Réglages › Toi aussi.
 - **Fils rangés (A6)** : `Vue::colonne_fils` / `fils_colonne` / `marque_fil` / `non_lus` /
   `statut` (défauts vides : le bureau ne change pas) ; `draw_colonne` dans lkatta-bulle, montrée
   seulement si la bulle fait au moins 640 px logiques. Côté app : `Discussion::bref` (ligne

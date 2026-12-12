@@ -30,6 +30,9 @@ interface Hote {
     /** Appareil photo : lire le code QR de l'ordinateur à lier. */
     void scanner();
 
+    /** Section Code : choisir le dossier d'un projet de cette tablette (bloc A5). */
+    void dossier();
+
     /** Le réglage « maki flottant » vient de changer. */
     void flottant(boolean oui);
 
@@ -48,6 +51,22 @@ interface Hote {
         static boolean ecoute(Context c) {
             String s = Settings.Secure.getString(c.getContentResolver(), "enabled_notification_listeners");
             return s != null && s.contains(new ComponentName(c, Ecoute.class).flattenToString());
+        }
+
+        /** L Katta a-t-il « l'accès à tous les fichiers » (bloc A5) ? */
+        static boolean fichiers(Context c) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                return android.os.Environment.isExternalStorageManager();
+            }
+            return c.checkSelfPermission(android.Manifest.permission.WRITE_EXTERNAL_STORAGE) == android.content.pm.PackageManager.PERMISSION_GRANTED;
+        }
+
+        static void dossier(Context c, boolean rouvrir) {
+            Intent i = new Intent(c, Dossier.class).putExtra(Dossier.ROUVRIR, rouvrir);
+            if (!(c instanceof Activity)) {
+                i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            }
+            c.startActivity(i);
         }
 
         /** Page d'Android : « accès aux notifications », celle de L Katta si Android le permet. */

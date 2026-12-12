@@ -217,6 +217,9 @@ impl Brain {
         if self.mode == Mode::Recherche {
             return crate::recherche::approfondie(self, history, host);
         }
+        // Côté Code : commandes et chemins relatifs partent du dossier du projet (pour ce fil).
+        // Réglé avant les outils : un hôte peut ne proposer les siens que dans un projet.
+        crate::paths::set_travail(if self.cote == Cote::Code { self.dossier.as_deref().map(crate::paths::expand) } else { None });
         let mut schemas = crate::hote::hote().outils();
         if let Some(a) = schemas.as_array_mut() {
             let disc = self.cote == Cote::Discussion;
@@ -225,8 +228,6 @@ impl Brain {
                 !(disc && OUTILS_CODE.contains(&n)) && !self.interdit_a_distance(n)
             });
         }
-        // Côté Code : commandes et chemins relatifs partent du dossier du projet (pour ce fil).
-        crate::paths::set_travail(if self.cote == Cote::Code { self.dossier.as_deref().map(crate::paths::expand) } else { None });
         let mut system = crate::hote::hote().consignes(&self.cfg);
         system.push_str(&self.consignes_cote());
         if let Some(de) = &self.distant {

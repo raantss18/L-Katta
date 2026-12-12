@@ -26,6 +26,8 @@ tiny-skia = { version = "0.11", default-features = false, features = ["std", "si
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 fastrand = "2"
+# Dates des fichiers de la section Code (bloc A5) ; déjà là par lkatta-coeur.
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
 jni = { version = "0.21", default-features = false }
 # Code QR de l'ordinateur lu par l'appareil photo (6c-2b) : décodeur en Rust, sans Google.
 rqrr = { version = "0.11", default-features = false }

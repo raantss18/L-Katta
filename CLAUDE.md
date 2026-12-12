@@ -326,3 +326,11 @@
   ligne d'état (`Vue::statut`, `Discussion::bref` / `info` : jamais d'`Entry::Info` passagère
   dans le fil), réponses en arrière-plan (`EnFond` ; changer de fil appelle `detacher`, jamais
   `arreter` ; « Arrêter » passe par `demandes::arreter_numero`, qui laisse les autres fils).
+  Code sur les fichiers de la tablette (A5) : `apps/lkatta-android/src/fichiers.rs` (outils limités
+  au dossier du projet, `dans_projet` résout les liens ; changement = accord + copie dans
+  `anciennes/`), `Dossier.java` (accès à tous les fichiers puis sélecteur → `Natif.dossier`),
+  `Discussion::code_ici` / `ici_code` / `dossier_choisi`. Un projet de la tablette commence par
+  `/storage/` ou `/sdcard` (`fichiers::est_local`) ; jamais la racine d'un stockage ni
+  `Android/data`. Essai réel : l'app n'a pas de réglage de moteur ; une construction de test
+  avec `android:debuggable="true"` (manifeste remis aussitôt) permet `run-as` pour poser un
+  `config.toml` avec un `[[moteur]]` Ollama `http://10.0.2.2:11434/v1` ; reconstruire l'APK ensuite.

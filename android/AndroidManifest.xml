@@ -22,11 +22,19 @@
     <!-- Mise à jour de l'app (6j) : l'APK vérifié est remis à l'installeur d'Android, qui
          demande son accord à la personne à chaque fois. -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <!-- Section Code sur les fichiers de la tablette (bloc A5, choix d'Antsa) : « l'accès à
+         tous les fichiers », demandé seulement quand la personne choisit un dossier de projet ;
+         le maki se limite lui-même à ce dossier (fichiers.rs). Avant Android 11 : la
+         permission de stockage. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
+    <uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="29" />
 
     <application
         android:label="L Katta"
         android:icon="@mipmap/icone"
         android:allowBackup="false"
+        android:requestLegacyExternalStorage="true"
         android:extractNativeLibs="false"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <activity
@@ -42,6 +50,11 @@
         </activity>
         <activity
             android:name=".Choix"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar" />
+        <activity
+            android:name=".Dossier"
             android:exported="false"
             android:excludeFromRecents="true"
             android:theme="@android:style/Theme.Translucent.NoTitleBar" />

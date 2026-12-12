@@ -4,6 +4,11 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- App Android : la section Code peut travailler sur un dossier de la tablette elle-même. Tu
+  choisis le dossier (`/dossier` seul, ou Réglages › Toi) ; Android demande d'abord « l'accès à
+  tous les fichiers », dont le maki ne se sert que pour ce dossier. Il y lit, cherche, crée,
+  modifie, déplace ou supprime des fichiers, chaque changement avec ton accord, et garde
+  l'ancienne version ; tout chemin qui sort du dossier est refusé.
 - App Android : la section Code fonctionne. Elle fait travailler le maki d'un ordinateur lié
   sur ses fichiers, dans le projet que tu choisis (bouton Historique ou `/dossier ~/chemin`) ;
   chaque changement qu'il veut faire t'est demandé sur la tablette. Chaque section garde ses

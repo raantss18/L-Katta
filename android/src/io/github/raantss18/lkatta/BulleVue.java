@@ -158,6 +158,10 @@ final class BulleVue extends View {
                 case "pagenotifs":
                     Hote.Outils.pageNotifs(getContext());
                     break;
+                case "dossier":
+                    montrerClavier(false);
+                    hote.dossier();
+                    break;
                 case "langue":
                     hote.langue();
                     break;

@@ -49,6 +49,7 @@ public final class Principale extends Activity implements Hote {
         boolean permis = Outils.superposition(this);
         Natif.superposition(permis);
         Natif.ecoute(Hote.Outils.ecoute(this));
+        Natif.fichiers(Hote.Outils.fichiers(this));
         if (Natif.flottant() && permis) {
             Outils.lancerFlottant(this, true);
             finish();
@@ -113,6 +114,11 @@ public final class Principale extends Activity implements Hote {
     @Override
     public void choisir(boolean envoi) {
         Outils.choisir(this, false, envoi);
+    }
+
+    @Override
+    public void dossier() {
+        Outils.dossier(this, false);
     }
 
     @Override
