@@ -1268,11 +1268,11 @@ fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts:
                         record(&key, true, status, "");
                         if m.local {
                             noter_usage_local();
-                            if let Some(r) = &ollama {
-                                let flux = premier.map(|p| depart.elapsed().saturating_sub(p)).unwrap_or_default();
-                                let memoire = ollama_ps(r).and_then(|c| c.into_iter().find(|(n, _, _)| *n == m.model_id)).map(|(_, a, b)| (a, b));
-                                noter_mesure(&key, froid, premier, morceaux, flux, memoire);
-                            }
+                            // Tout local est mesuré (Colibrì garde son modèle chargé : à
+                            // chaud) ; la mémoire n'est connue que par Ollama.
+                            let flux = premier.map(|p| depart.elapsed().saturating_sub(p)).unwrap_or_default();
+                            let memoire = ollama.as_ref().and_then(|r| ollama_ps(r)).and_then(|c| c.into_iter().find(|(n, _, _)| *n == m.model_id)).map(|(_, a, b)| (a, b));
+                            noter_mesure(&key, froid, premier, morceaux, flux, memoire);
                         } else {
                             noter_reseau(true);
                         }

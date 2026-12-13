@@ -379,8 +379,8 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
       « repli » dans le fil quand le local répond à la place des modèles en ligne, ou un autre
       modèle à la place de celui choisi exprès, ou un autre moteur configuré
       (`Brain::complete`). Pas d'essai réel (Ollama servait un autre modèle).
-- [ ] F8. Colibrì comme moteur local facultatif (étude du 2026-12-11, d'après son README ;
-      rien n'a été téléchargé ni essayé) :
+- [ ] F8. Colibrì comme moteur local facultatif (étude du 2026-12-11, essai réel le
+      2026-12-13, voir F8b) :
   - Il sert une API compatible OpenAI sur `http://127.0.0.1:8000/v1` (`coli serve` ;
     `/v1/chat/completions` en flux, `/v1/models`, outils sur presque tous ses moteurs) : il se
     branche donc comme Ollama, par un fournisseur local de plus dans `moteur.rs`.
@@ -399,8 +399,28 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
         Constat sur la machine d'Antsa : le port 8000 est pris par un uvicorn (404 sur
         `/v1/models`), bien écarté. Les mesures de F5 et l'entretien de F4 restent propres à
         Ollama (`/api/ps`).
-  - [ ] F8b. Essai réel sur la machine d'Antsa (téléchargement à accorder : dépôt + un petit
-        modèle), mesures à froid et à chaud contre Ollama, vérifier la licence et les outils
+  - [x] F8b. Essai réel sur la machine d'Antsa (téléchargement à accorder : dépôt + un petit
+        modèle), mesures à froid et à chaud contre Ollama, vérifier la licence et les outils.
+        Fait le 2026-12-13 (accord d'Antsa) dans ~/essais/colibri (HOME d'essai, port 8011) :
+        - Licence Apache-2.0 (moteur et Ternary-Bonsai). Disque : dépôt 83 Mo + bonsai-4b
+          1,2 Go ; les « 22 Go » du README visent ses gros modèles MoE, pas bonsai.
+        - `coli setup --model bonsai-4b --yes --no-start --no-browser --port 8011` : moteur
+          compilé avec CUDA (RTX 4060, CUDA 13.5) en quelques minutes, modèle téléchargé avec
+          reprise. Le moteur `qwen36` prend 1,5 Go de mémoire vive ; il a tourné sur le
+          processeur (la carte était remplie par phi4-reasoning-plus, chargé par un autre outil).
+        - Même script de mesure (flux, température 0) : bonsai-4b sous Colibrì, premier mot
+          0,76 s juste après le démarrage (modèle chargé au lancement du serveur), 0,01 s à
+          chaud, ~29 morceaux/s, appel d'outil natif (`meteo`). phi4-mini sous Ollama (sur la
+          carte) : 22,3 s à froid, 0,12 s à chaud, ~80 morceaux/s, outil écrit en texte, pas
+          appelé. Qualité : les deux se trompent sur les lémuriens (petits modèles).
+        - Par L Katta (réglage `colibri` = adresse d'essai) : reconnu (`owned_by` « colibri »,
+          id `ternary-bonsai-2-4b-colibri`), réponse par `moteur::complete`. Les mesures de F5
+          valent maintenant pour tout local (premier mot et débit ; mémoire par Ollama seul) :
+          0,27 s, 27 morceaux/s.
+        - Pièges pour F8c : `coli start` relance `coli web`, qui OUVRE LE NAVIGATEUR (ici l'app
+          ChatGPT, fermée par son PID) : n'utiliser que `coli serve`, jamais `coli web`. Le
+          port 8000 par défaut est souvent pris : choisir un port libre et le noter dans le
+          réglage `colibri`. Pas d'Ollama `/api/ps` : ni préchargement ni entretien (F2, F4).
   - [ ] F8c. Si l'essai est bon : le proposer dans Réglages › Modèles locaux (un clic, jamais
         installé tout seul), choisi d'après la mémoire de la machine
 
