@@ -26,6 +26,27 @@ pub(crate) fn section_local(ui: &mut Ui) {
                 ui.note(t!("Il faut d'abord installer Ollama (gratuit), puis revenir ici pour télécharger le modèle."));
                 ui.buttons(&[(t!("Installer Ollama…"), Act::Ouvrir("https://ollama.com/download/linux"), true)]);
             }
+            section_colibri(ui, &e);
+        }
+    }
+}
+
+/// Colibrì (F8c) : un autre moteur local, facultatif, proposé d'après la mémoire de la
+/// machine ; installé seulement sur un clic, la taille et la source annoncées.
+fn section_colibri(ui: &mut Ui, e: &crate::local::Etat) {
+    use crate::chat::Act;
+    match &e.colibri {
+        Some((i, tourne)) => {
+            let nom = if i.modele_id.is_empty() { i.catalogue.as_str() } else { i.modele_id.as_str() };
+            ui.note(&t!("Colibrì installé ({}) : je le lance quand il sert, et je l'arrête après un long repos.", nom));
+            ui.note(if *tourne { t!("Colibrì tourne en ce moment.") } else { t!("Colibrì dort (il démarre en quelques secondes).") });
+        }
+        None => {
+            let vram = e.machine.gpu.as_ref().map(|g| g.1);
+            if let Some((id, go)) = crate::colibri::conseil(e.machine.ram_go, vram) {
+                ui.note(&t!("Facultatif : Colibrì, un autre moteur local (licence Apache-2.0, github.com/JustVugg/colibri). Il démarre en quelques secondes et sait appeler les outils. Conseillé ici : {} ({} Go à télécharger, plus le moteur construit sur ta machine).", id, format!("{go:.1}")));
+                ui.buttons(&[(&t!("Installer Colibrì ({})", id), Act::InstallerColibri(id), false)]);
+            }
         }
     }
 }

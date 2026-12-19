@@ -2264,6 +2264,10 @@ impl Chat {
                 Ok(m) => (true, m),
                 Err(e) => (false, t!("Téléchargement impossible : {}", e)),
             }),
+            Act::InstallerColibri(id) => self.panel_background(t!("J'installe Colibrì : récupération, construction pour ta machine, téléchargement du modèle (plusieurs minutes, tu peux continuer à travailler)…"), move || match crate::local::installer_colibri(id) {
+                Ok(m) => (true, m),
+                Err(e) => (false, t!("Installation de Colibrì impossible : {}", e)),
+            }),
             Act::RafraichirCatalogue => self.panel_background(t!("Je rafraîchis la liste des modèles…"), || match crate::moteur::refresh() {
                 Ok(n) => (true, t!("{} modèles gratuits disponibles.", n)),
                 Err(e) => (false, e),

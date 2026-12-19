@@ -208,6 +208,130 @@ fn reprendre_apres(erreur: &str) -> bool {
     !["not found", "file does not exist", "no space", "invalid model", "pull model manifest: file"].iter().any(|k| e.contains(k))
 }
 
+// --- Colibrì (F8c) -----------------------------------------------------------------------
+
+/// Dépôt de Colibrì (licence Apache-2.0).
+pub const COLIBRI_DEPOT: &str = "https://github.com/JustVugg/colibri";
+
+/// Ce qui manque sur la machine pour construire Colibrì (git, Python 3.10+, compilateur C,
+/// make). Vide : tout y est.
+pub fn colibri_manque() -> Vec<&'static str> {
+    let mut m = vec![];
+    for p in ["git", "make"] {
+        if !crate::config::which(p) {
+            m.push(p);
+        }
+    }
+    if !crate::config::which("cc") && !crate::config::which("gcc") {
+        m.push("gcc");
+    }
+    let python = crate::hote::commande("python3")
+        .args(["-c", "import sys; sys.exit(0 if sys.version_info >= (3, 10) else 1)"])
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .is_ok_and(|s| s.success());
+    if !python {
+        m.push("python3 (3.10+)");
+    }
+    m
+}
+
+/// Le compilateur CUDA, s'il est là : le Makefile de Colibrì ne le cherche pas dans le PATH
+/// (il veut `NVCC` ou `CUDA_HOME`).
+fn nvcc() -> Option<std::path::PathBuf> {
+    let o = crate::hote::commande("sh").args(["-c", "command -v nvcc || ls /opt/cuda/bin/nvcc /usr/local/cuda/bin/nvcc 2>/dev/null"]).output().ok()?;
+    let l = String::from_utf8_lossy(&o.stdout).lines().next()?.trim().to_string();
+    (!l.is_empty()).then(|| std::path::PathBuf::from(l))
+}
+
+/// Un port libre pour son serveur (8011 à 8099 ; le 8000 de Colibrì est souvent pris).
+fn port_libre() -> Option<u16> {
+    (8011..8100).find(|p| std::net::TcpListener::bind(("127.0.0.1", *p)).is_ok())
+}
+
+/// Installe Colibrì et son modèle `id` (long : à lancer dans un fil) : dépôt cloné (ou mis à
+/// jour), moteur construit pour la machine, modèle téléchargé (reprise comprise), puis essai.
+/// Tout va dans le dossier de données de L Katta ; jamais `coli web` (navigateur).
+pub fn installer_colibri(id: &str) -> Result<String, String> {
+    use std::ffi::OsString;
+    let manque = colibri_manque();
+    if !manque.is_empty() {
+        return Err(t!("il manque sur la machine : {} (à installer avec le gestionnaire de paquets, puis recommence).", manque.join(", ")));
+    }
+    let racine = crate::colibri::racine();
+    let src = crate::colibri::source();
+    std::fs::create_dir_all(crate::colibri::maison()).map_err(|e| e.to_string())?;
+    let journal = || -> std::process::Stdio {
+        std::fs::OpenOptions::new().create(true).append(true).open(racine.join("installation.log")).map(std::process::Stdio::from).unwrap_or_else(|_| std::process::Stdio::null())
+    };
+    let ok = if src.join(".git").is_dir() {
+        crate::hote::commande("git").arg("-C").arg(&src).args(["pull", "--ff-only", "-q"]).stdin(std::process::Stdio::null()).stdout(journal()).stderr(journal()).status()
+    } else {
+        crate::hote::commande("git").args(["clone", "-q", "--depth", "1", COLIBRI_DEPOT]).arg(&src).stdin(std::process::Stdio::null()).stdout(journal()).stderr(journal()).status()
+    };
+    if !ok.is_ok_and(|s| s.success()) {
+        return Err(t!("le dépôt de Colibrì n'a pas pu être récupéré (réseau ?).").into());
+    }
+    let port = crate::colibri::installe().map(|i| i.port).or_else(port_libre).ok_or_else(|| t!("aucun port libre entre 8011 et 8099.").to_string())?;
+    let modeles = racine.join("modeles");
+    let mut env: Vec<OsString> = crate::colibri::env_maison();
+    if let Some(n) = nvcc() {
+        let mut a = OsString::from("NVCC=");
+        a.push(&n);
+        env.push(a);
+        if let Some(base) = n.parent().and_then(|b| b.parent()) {
+            let mut c = OsString::from("CUDA_HOME=");
+            c.push(base);
+            env.push(c);
+        }
+    }
+    let port_s = port.to_string();
+    let fait = crate::hote::commande("env")
+        .args(&env)
+        .arg("python3")
+        .arg(src.join("c/coli"))
+        .args(["setup", "--model", id, "--yes", "--no-start", "--no-browser", "--host", "127.0.0.1", "--port", &port_s, "--dir"])
+        .arg(&modeles)
+        .stdin(std::process::Stdio::null())
+        .stdout(journal())
+        .stderr(journal())
+        .status()
+        .map_err(|e| e.to_string())?;
+    if !fait.success() {
+        return Err(t!("l'installation de Colibrì a échoué (détails : {}).", racine.join("installation.log").display()));
+    }
+    let reglage: serde_json::Value = std::fs::read_to_string(crate::colibri::maison().join(".local/share/colibri/setup.json"))
+        .ok()
+        .and_then(|s| serde_json::from_str(&s).ok())
+        .unwrap_or_default();
+    let modele_dir = reglage["model_dir"].as_str().map(std::path::PathBuf::from).unwrap_or_else(|| modeles.join(id));
+    let taille = std::fs::read_dir(&modele_dir).map(|d| d.flatten().filter_map(|e| e.metadata().ok()).filter(|m| m.is_file()).map(|m| m.len()).sum()).unwrap_or(0);
+    let mut i = crate::colibri::Installe { catalogue: id.to_string(), modele_dir, port, modele_id: String::new(), taille };
+    crate::colibri::enregistrer(&i)?;
+    // Essai : lancé, nom du modèle lu, une question courte.
+    if !crate::colibri::demarrer(&i) {
+        return Err(t!("Colibrì est installé mais ne démarre pas (détails : {}).", racine.join("serve.log").display()));
+    }
+    i.modele_id = crate::colibri::modeles(&i).and_then(|l| l.into_iter().next()).unwrap_or_default();
+    crate::colibri::enregistrer(&i)?;
+    let _ = crate::moteur::refresh();
+    let debut = std::time::Instant::now();
+    let r = agent(300)
+        .post(format!("{}/chat/completions", i.url()))
+        .send_json(serde_json::json!({"model": i.modele_id, "messages": [{"role": "user", "content": "Réponds seulement : ok"}], "max_tokens": 20}))
+        .map_err(|e| e.to_string())
+        .and_then(|mut r| r.body_mut().read_json::<serde_json::Value>().map_err(|e| e.to_string()));
+    let duree = debut.elapsed().as_secs_f64();
+    match r {
+        Ok(v) if !crate::brain::clean(v["choices"][0]["message"]["content"].as_str().unwrap_or("")).trim().is_empty() => {
+            Ok(t!("Colibrì est installé et répond ({} s pour un premier essai) : je le lance quand il sert, et je l'arrête après un long repos.", format!("{duree:.1}")))
+        }
+        Ok(v) => Err(t!("Colibrì est installé, mais l'essai a échoué : {}", v["error"]["message"].as_str().map(String::from).unwrap_or_else(|| t!("réponse vide").to_string()))),
+        Err(e) => Err(t!("Colibrì est installé, mais l'essai a échoué : {}", e)),
+    }
+}
+
 /// Ce que le panneau de réglages montre (lu en arrière-plan, jamais pendant le dessin).
 #[derive(Debug, Clone)]
 pub struct Etat {
@@ -216,6 +340,8 @@ pub struct Etat {
     pub ollama: bool,
     /// Modèles installés (`None` : Ollama arrêté).
     pub installes: Option<Vec<String>>,
+    /// Colibrì installé par L Katta, et s'il tourne en ce moment.
+    pub colibri: Option<(crate::colibri::Installe, bool)>,
 }
 
 impl Etat {
@@ -240,7 +366,11 @@ pub fn etat() -> Option<Etat> {
         g.0 = Some(Instant::now());
         std::thread::spawn(|| {
             let machine = machine();
-            let e = Etat { conseil: conseil(&machine), machine, ollama: ollama_installe(), installes: installes() };
+            let colibri = crate::colibri::installe().map(|i| {
+                let tourne = crate::colibri::repond(&i);
+                (i, tourne)
+            });
+            let e = Etat { conseil: conseil(&machine), machine, ollama: ollama_installe(), installes: installes(), colibri };
             if let Some(c) = C.get() {
                 if let Ok(mut g) = c.lock() {
                     g.1 = Some(e);
@@ -281,3 +411,4 @@ mod tests {
         assert!(r.contains("16"));
     }
 }
+

@@ -195,6 +195,13 @@ fn local_du_moment(cat_: &Catalogue, cat: &str) -> Option<Modele> {
         }
         _ => (vec![], HashMap::new()),
     };
+    let (mut charges, mut tailles): (Vec<String>, HashMap<String, u64>) = (charges, tailles);
+    if let Some(i) = crate::colibri::installe().filter(|i| candidats.iter().any(|m| m.provider == "colibri_local" && m.model_id == i.modele_id)) {
+        if crate::colibri::repond(&i) {
+            charges.push(i.modele_id.clone());
+        }
+        tailles.insert(i.modele_id.clone(), i.taille);
+    }
     choisir_local(&candidats, cat, &mesures(), &charges, &tailles, memoire_dispo())
 }
 
@@ -331,6 +338,11 @@ fn adresse_colibri(reglage: &str) -> Option<(String, bool)> {
 /// Un Colibrì lancé sur cette machine : (adresse, modèles).
 fn colibri() -> Option<(String, Vec<String>)> {
     let (url, explicite) = adresse_colibri(&crate::config::Config::load().colibri)?;
+    // Installé par L Katta (F8c) : toujours au catalogue, même arrêté (il est lancé au
+    // moment où il sert).
+    if !explicite && let Some(i) = crate::colibri::installe().filter(|i| !i.modele_id.is_empty()) {
+        return Some((i.url(), vec![i.modele_id]));
+    }
     let v = get_json(&format!("{url}/models"), "")?;
     colibri_reconnu(&v, explicite).map(|ids| (url, ids))
 }
@@ -740,7 +752,9 @@ fn charges_par_nous() -> &'static Mutex<std::collections::HashSet<String>> {
 /// va servir, le rend quand il ne sert plus ou quand la mémoire libre manque.
 pub fn entretenir_local() {
     let cat_ = catalogue();
-    let Some(m) = local_du_moment(&cat_, "chat") else { return };
+    let choisi = local_du_moment(&cat_, "chat");
+    entretenir_colibri(&cat_, choisi.as_ref());
+    let Some(m) = choisi else { return };
     let Some(f) = cat_.fournisseurs.iter().find(|f| f.id == m.provider && f.id == "ollama_local") else { return };
     let racine = f.base_url.trim_end_matches('/').trim_end_matches("/v1").to_string();
     let noms = |v: Option<Value>| -> Vec<Value> { v.and_then(|v| v["models"].as_array().cloned()).unwrap_or_default() };
@@ -775,6 +789,29 @@ pub fn entretenir_local() {
     }
 }
 
+/// Colibrì installé par L Katta : lancé quand il va servir (mêmes règles que le modèle
+/// d'Ollama), arrêté après 15 min de repos sinon.
+fn entretenir_colibri(cat_: &Catalogue, choisi: Option<&Modele>) {
+    let Some(i) = crate::colibri::installe() else { return };
+    let f = cat_.fournisseurs.iter().find(|f| f.id == "colibri_local");
+    let lui = choisi.is_some_and(|m| m.provider == "colibri_local" && m.model_id == i.modele_id);
+    let (peine, usage) = etats().lock().map(|e| (e.peine, {
+        use chrono::Timelike;
+        usage_a(&e.heures, chrono::Local::now().hour() as usize)
+    })).unwrap_or((0.0, 0.0));
+    let place = match (choisi, f) {
+        (Some(m), Some(f)) => place_pour_local(m, f),
+        _ => false,
+    };
+    let chaud = lui && garder_chaud(place, now() - peine, usage);
+    let tourne = crate::colibri::repond(&i);
+    if chaud && !tourne {
+        crate::colibri::demarrer(&i);
+    } else if crate::colibri::a_arreter(tourne, crate::demandes::occupe(), chaud, crate::colibri::repos()) {
+        crate::colibri::arreter();
+    }
+}
+
 /// Sur secteur ? (ou sans batterie : ordinateur de bureau). Une course fait tourner la carte
 /// graphique pour rien si le modèle en ligne gagne : jamais sur batterie.
 fn secteur_depuis(sources: &[(String, bool)]) -> bool {
@@ -792,6 +829,9 @@ fn sur_secteur() -> bool {
 /// Le modèle local tient-il à côté de ce qui tourne ? Mêmes règles que le préchargement,
 /// mais déjà chargé, c'est encore mieux.
 fn place_pour_local(m: &Modele, f: &Fournisseur) -> bool {
+    if let Some(i) = colibri_de(f) {
+        return crate::colibri::repond(&i) || memoire_dispo().is_none_or(|d| d > i.taille + 512 * 1024 * 1024);
+    }
     if f.id != "ollama_local" {
         return true;
     }
@@ -803,6 +843,14 @@ fn place_pour_local(m: &Modele, f: &Fournisseur) -> bool {
     }
     let taille = noms(get_json(&format!("{racine}/api/tags"), "")).iter().find(|x| x["name"] == m.model_id.as_str()).and_then(|x| x["size"].as_u64());
     faut_precharger(&m.model_id, &charges, taille, memoire_dispo())
+}
+
+/// Le Colibrì installé par L Katta, si ce fournisseur est le sien.
+fn colibri_de(f: &Fournisseur) -> Option<crate::colibri::Installe> {
+    if f.id != "colibri_local" {
+        return None;
+    }
+    crate::colibri::installe().filter(|i| i.url() == f.base_url.trim_end_matches('/'))
 }
 
 /// Préchargement décidé ? Seulement si le modèle n'est pas déjà chargé, si aucun autre modèle
@@ -828,6 +876,15 @@ fn memoire_dispo() -> Option<u64> {
 /// (`/api/generate` sans texte). Une fois par modèle toutes les 4 minutes au plus.
 fn precharger(m: &Modele, f: &Fournisseur) {
     noter_peine();
+    if let Some(i) = colibri_de(f) {
+        // Colibrì dort : il démarre en quelques secondes, s'il a la place.
+        if !crate::colibri::repond(&i) && place_pour_local(m, f) {
+            std::thread::spawn(move || {
+                crate::colibri::demarrer(&i);
+            });
+        }
+        return;
+    }
     if f.id != "ollama_local" {
         return;
     }
@@ -1229,6 +1286,11 @@ fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts:
         body.as_object_mut().map(|o| o.remove("temperature"));
     }
     let key = m.key();
+    if let Some(i) = colibri_de(f)
+        && !crate::colibri::demarrer(&i)
+    {
+        return Issue::Echec(t!("Colibrì ne démarre pas.").into());
+    }
     for _essai in 0..3 {
         let agent = if m.local { agent_garde(300, garde_premier_mot_local(mesures().get(&key))) } else { agent(120) };
         let mut req = agent.post(format!("{}/chat/completions", f.base_url)).header("Content-Type", "application/json");
@@ -1268,6 +1330,9 @@ fn essayer(m: &Modele, f: &Fournisseur, messages: &[Value], tools: &Value, opts:
                         record(&key, true, status, "");
                         if m.local {
                             noter_usage_local();
+                            if f.id == "colibri_local" {
+                                crate::colibri::noter_usage();
+                            }
                             // Tout local est mesuré (Colibrì garde son modèle chargé : à
                             // chaud) ; la mémoire n'est connue que par Ollama.
                             let flux = premier.map(|p| depart.elapsed().saturating_sub(p)).unwrap_or_default();

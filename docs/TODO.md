@@ -379,8 +379,8 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
       « repli » dans le fil quand le local répond à la place des modèles en ligne, ou un autre
       modèle à la place de celui choisi exprès, ou un autre moteur configuré
       (`Brain::complete`). Pas d'essai réel (Ollama servait un autre modèle).
-- [ ] F8. Colibrì comme moteur local facultatif (étude du 2026-12-11, essai réel le
-      2026-12-13, voir F8b) :
+- [x] F8. Colibrì comme moteur local facultatif (étude du 2026-12-11, essai réel le
+      2026-12-13, proposé dans les réglages le 2026-12-19) :
   - Il sert une API compatible OpenAI sur `http://127.0.0.1:8000/v1` (`coli serve` ;
     `/v1/chat/completions` en flux, `/v1/models`, outils sur presque tous ses moteurs) : il se
     branche donc comme Ollama, par un fournisseur local de plus dans `moteur.rs`.
@@ -421,8 +421,25 @@ le modèle à ce moment-là). Priorité d'Antsa : vitesse et fiabilité. À fair
           ChatGPT, fermée par son PID) : n'utiliser que `coli serve`, jamais `coli web`. Le
           port 8000 par défaut est souvent pris : choisir un port libre et le noter dans le
           réglage `colibri`. Pas d'Ollama `/api/ps` : ni préchargement ni entretien (F2, F4).
-  - [ ] F8c. Si l'essai est bon : le proposer dans Réglages › Modèles locaux (un clic, jamais
-        installé tout seul), choisi d'après la mémoire de la machine
+  - [x] F8c. Si l'essai est bon : le proposer dans Réglages › Modèles locaux (un clic, jamais
+        installé tout seul), choisi d'après la mémoire de la machine. Fait le 2026-12-19 :
+        - Réglages › Modèles IA, sous le modèle Ollama : « Installer Colibrì (bonsai-4b) »
+          (bonsai-9b à partir de 15 Go de mémoire ou 6 Go de carte ; rien sous 5 Go), taille et
+          source annoncées. `local::installer_colibri` : prérequis (git, make, cc, Python
+          3.10+ ; jamais installés par nous), `git clone --depth 1` (ou `pull`), port libre
+          8011-8099, `coli setup --no-start --no-browser`, essai. NVCC/CUDA_HOME passés quand
+          `nvcc` existe (sinon la construction CUDA échoue : son Makefile ne lit pas le PATH).
+        - Tout dans `<données>/colibri/` (src, modeles, home) ; `colibri::env_maison` enferme
+          HOME et les dossiers XDG (il suit XDG_DATA_HOME : sans cela il écrivait chez la
+          personne). `colibri::installe()` lu dans `installe.json`.
+        - Démarrage à la demande (`colibri::demarrer`, `coli serve` seul, ~3 s) dans `essayer`
+          et `precharger` ; toujours au catalogue, même arrêté ; `entretenir_colibri` le lance
+          quand il va servir (mêmes règles que F4) et l'arrête (`coli stop`) après 15 min de
+          repos, jamais pendant une demande.
+        - Essai réel le 2026-12-19 (profil d'essai, dépôt et modèle recopiés) : installation
+          en 7,5 min (moteur CUDA), essai 0,3 s ; arrêté puis `moteur::complete` → relancé et
+          réponse en 1,2 s ; arrêté à la fin.
+        - Reste : bouton « Retirer Colibrì » (aujourd'hui : effacer `<données>/colibri`).
 
 Réponses d'Antsa (2026-12-11) : course entre en ligne et local seulement si la mémoire libre
 suffit et sur secteur (sinon préchargement) ; étudier Colibrì maintenant.

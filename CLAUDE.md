@@ -334,3 +334,9 @@
   `Android/data`. Essai réel : l'app n'a pas de réglage de moteur ; une construction de test
   avec `android:debuggable="true"` (manifeste remis aussitôt) permet `run-as` pour poser un
   `config.toml` avec un `[[moteur]]` Ollama `http://10.0.2.2:11434/v1` ; reconstruire l'APK ensuite.
+- Colibrì (F8c) : crates/lkatta-coeur/src/colibri.rs (`installe`, `demarrer` = `coli serve` seul,
+  `arreter` = `coli stop`, `env_maison` : HOME et XDG dans `<données>/colibri/home`) ; installation
+  sur un clic par `local::installer_colibri`. Jamais `coli web` ni `coli start` : ils ouvrent le
+  navigateur (l'app ChatGPT s'est ouverte pendant un essai). Essai : profil d'essai
+  (XDG_DATA_HOME…), dépôt et modèle recopiés dans `<données>/colibri/{src,modeles}` pour ne pas
+  retélécharger ; arrêter ensuite (`coli stop` dans ce profil).

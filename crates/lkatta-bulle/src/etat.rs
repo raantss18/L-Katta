@@ -144,6 +144,8 @@ pub enum Act {
     TelechargerLocal(&'static str),
     /// Télécharger le modèle d'embedding conseillé (recherche dans les documents par le sens).
     TelechargerEmbedding(&'static str),
+    /// Installe Colibrì et ce modèle de son catalogue (F8c).
+    InstallerColibri(&'static str),
     /// Assistant de premier lancement : aller à l'étape n.
     Etape(usize),
     /// Assistant de premier lancement terminé.

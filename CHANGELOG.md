@@ -4,6 +4,10 @@ Règle : chaque chiffre va de 0 à 9 (0.0.9 → 0.1.0, 0.9.9 → 1.0.0).
 
 ## Pas encore publié
 
+- Colibrì peut s'installer en un clic depuis Réglages › Modèles IA, comme second moteur
+  local facultatif : le petit modèle conseillé pour ta machine (bonsai-4b, 1,2 Go), le moteur
+  construit sur place. Le maki le lance quand il sert (quelques secondes) et l'arrête après un
+  long repos. Tout reste dans le dossier de L Katta.
 - Un modèle servi par Colibrì est mesuré comme ceux d'Ollama (attente du premier mot,
   vitesse) : le choix du modèle local en tient compte. Essayé sur une vraie machine avec le
   petit modèle bonsai-4b : premier mot en moins d'une seconde, outils compris.

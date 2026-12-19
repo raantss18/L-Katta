@@ -14,6 +14,7 @@ pub mod apropos;
 pub mod agenda;
 pub mod brain;
 pub mod cles;
+pub mod colibri;
 pub mod config;
 pub mod conseils;
 pub mod demandes;

@@ -4,7 +4,7 @@
 extern crate lkatta_coeur;
 // Modules du cœur partagé avec Android (crates/lkatta-coeur), sous leurs anciens noms.
 use lkatta_bulle::saisie;
-use lkatta_coeur::{afaire, agenda, brain, cles, config, conseils, demandes, echeances, fils, flux, fr, lang, markdown, memoire, moteur, paths, reminders, semantique, souvenirs, tri, web};
+use lkatta_coeur::{afaire, agenda, brain, cles, colibri, config, conseils, demandes, echeances, fils, flux, fr, lang, markdown, memoire, moteur, paths, reminders, semantique, souvenirs, tri, web};
 mod liaison;
 mod envoi;
 
